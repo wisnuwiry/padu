@@ -2151,9 +2151,9 @@ impl Padu {
         // A live rate only after the turn has run past two seconds, and only
         // while output is still being produced — the meter degrades to None.
         if let Some(session) = selected
-            && let Some(suffix) =
-                self.token_speed
-                    .suffix(session.id, unix_time_millis(), elapsed)
+            && let Some(suffix) = self
+                .token_speed
+                .suffix(session.id, unix_time_millis(), elapsed)
         {
             label.push_str(&suffix);
         }

@@ -21,13 +21,7 @@ const MIN_SPAN_MS: u64 = 1_000;
 
 pub(super) fn estimate_output_tokens(text: &str) -> f64 {
     text.chars()
-        .map(|character| {
-            if character.is_ascii() {
-                0.25
-            } else {
-                1.0
-            }
-        })
+        .map(|character| if character.is_ascii() { 0.25 } else { 1.0 })
         .sum()
 }
 
@@ -163,7 +157,10 @@ mod tests {
         let mut meter = TokenSpeedMeter::default();
         assert_eq!(meter.suffix(id(1), 0, 3), None);
         meter.record(id(1), Some(id(7)), 0, &"a".repeat(160));
-        assert_eq!(meter.suffix(id(1), 1_000, TOKEN_SPEED_MIN_ELAPSED_SECONDS), None);
+        assert_eq!(
+            meter.suffix(id(1), 1_000, TOKEN_SPEED_MIN_ELAPSED_SECONDS),
+            None
+        );
         assert_eq!(meter.suffix(id(1), 1_000, 3), Some(" · 40 tokens/s".into()));
         assert_eq!(meter.suffix(id(1), 1_001 + TOKEN_SPEED_IDLE_MS, 30), None);
         assert_eq!(
