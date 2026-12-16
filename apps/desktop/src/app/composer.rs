@@ -866,30 +866,16 @@ impl Padu {
                 let _ = reset_weak.update(cx, |this, cx| {
                     if open {
                         empty = this.model_picker_has_no_providers();
-                        let provider = this
-                            .selected_session()
-                            .map(|session| session.provider)
-                            .unwrap_or_default();
-                        // A draft can sit on a provider that was since switched
-                        // off; open onto the first usable provider instead of a
-                        // tab whose rows the filter would leave empty.
-                        let locked = this
-                            .selected_session()
-                            .is_some_and(|session| !session.messages.is_empty());
-                        let provider =
-                            if !locked && this.state.disabled_providers.contains(&provider) {
-                                ProviderKind::ALL
-                                    .into_iter()
-                                    .find(|kind| this.provider_enabled(*kind))
-                                    .unwrap_or(provider)
-                            } else {
-                                provider
-                            };
-                        this.model_picker_tab = ModelPickerTab::Provider(provider);
-                        // Opening re-runs the tab's catalog discovery so models
-                        // authored since launch appear without a restart; the
-                        // other rails refresh when selected, not all at once.
-                        this.refresh_provider_model_discovery(provider);
+                        let session = this.selected_session();
+                        let provider = session.map(|session| session.provider).unwrap_or_default();
+                        let locked = session.is_some_and(|session| !session.messages.is_empty());
+                        this.model_picker_tab = initial_model_picker_tab(locked, provider);
+                        if let ModelPickerTab::Provider(provider) = this.model_picker_tab {
+                            // Opening re-runs the tab's catalog discovery so models
+                            // authored since launch appear without a restart; the
+                            // other rails refresh when selected, not all at once.
+                            this.refresh_provider_model_discovery(provider);
+                        }
                         this.model_picker_highlight = None;
                         reset_search.update(cx, |search, cx| search.clear(cx));
                         this.reveal_selected_picker_model();
@@ -4089,6 +4075,14 @@ pub(super) fn next_picker_highlight(
         "down" => Some(current.map_or(0, |index| (index + 1) % len)),
         "up" => Some(current.map_or(len - 1, |index| (index + len - 1) % len)),
         _ => None,
+    }
+}
+
+pub(super) fn initial_model_picker_tab(locked: bool, provider: ProviderKind) -> ModelPickerTab {
+    if locked {
+        ModelPickerTab::Provider(provider)
+    } else {
+        ModelPickerTab::Favorites
     }
 }
 

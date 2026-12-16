@@ -2117,6 +2117,21 @@ fn model_picker_subtitle_deduplicates_the_provider_name() {
 }
 
 #[test]
+fn new_tasks_open_the_model_picker_on_favorites() {
+    use super::ModelPickerTab;
+    use super::composer::initial_model_picker_tab;
+
+    assert_eq!(
+        initial_model_picker_tab(false, ProviderKind::Cursor),
+        ModelPickerTab::Favorites
+    );
+    assert_eq!(
+        initial_model_picker_tab(true, ProviderKind::Cursor),
+        ModelPickerTab::Provider(ProviderKind::Cursor)
+    );
+}
+
+#[test]
 fn tab_cycle_walks_favorites_then_usable_providers_in_rail_order() {
     use super::ModelPickerTab;
     use super::composer::visible_picker_tabs;
