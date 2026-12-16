@@ -84,6 +84,8 @@
   --activity-active-surface: color-mix(in srgb, var(--background) 93.5%, var(--foreground) 6.5%);
   --success: #2f8f52;
   --warning: #a66b20;
+  --dot-unread: #16a34a;
+  --dot-approval: #ea580c;
   --provider-codex: #34363b;
   --danger-soft: rgb(198 74 66 / 10%);
   --code-text: #6d28d9;
@@ -129,6 +131,8 @@
   --activity-active-surface: color-mix(in srgb, var(--background) 93.5%, var(--foreground) 6.5%);
   --success: #62c987;
   --warning: #e0b36a;
+  --dot-unread: #4ade80;
+  --dot-approval: #fb923c;
   --provider-codex: #f3f3f3;
   --danger-soft: rgb(226 114 106 / 10%);
   --code-text: #c4b5fd;
@@ -326,6 +330,26 @@ html.dark[data-color-scheme="neutral"],
     box-shadow:
       0 10px 15px -3px rgb(0 0 0 / 10%),
       0 4px 6px -4px rgb(0 0 0 / 10%);
+  }
+
+  .padu-session-dot {
+    border-radius: 9999px;
+    background: var(--text-tertiary);
+  }
+
+  .padu-session-dot[data-dot="selected"] {
+    --dot-color: var(--ring);
+  }
+
+  .padu-session-dot[data-dot="approval"] {
+    --dot-color: var(--dot-approval);
+  }
+
+  .padu-session-dot:is([data-dot="selected"], [data-dot="approval"]) {
+    background: var(--dot-color);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--dot-color) 35%, transparent),
+      0 0 6px 2px color-mix(in srgb, var(--dot-color) 45%, transparent);
   }
 
   .padu-menu-surface {
@@ -537,6 +561,8 @@ html.dark[data-color-scheme="neutral"],
     --text-ghost: #575757;
     --success: #62c987;
     --warning: #e0b36a;
+    --dot-unread: #4ade80;
+    --dot-approval: #fb923c;
     --danger-soft: rgb(226 114 106 / 10%);
     --code-text: #c4b5fd;
     --code-wash: rgb(230 230 230 / 8%);

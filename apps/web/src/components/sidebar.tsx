@@ -2,6 +2,7 @@ import type { AgentSession, PaduClient, Project } from '@padu/client'
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Virtuoso } from 'react-virtuoso'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { ControlMenu, type ControlMenuItem } from '@/components/control-menu'
 import { HostDialog } from '@/components/host-dialog'
@@ -16,6 +17,7 @@ import { displayHost } from '@/lib/connection'
 import { displayTitle, type TaskState } from '@/lib/daemon-api'
 import { useDaemon } from '@/lib/daemon-context'
 import { useI18n } from '@/lib/i18n'
+import { useCopyFeedback } from '@/hooks/use-copy-feedback'
 import { usePrimaryShortcut } from '@/lib/platform'
 import {
   daemonGroupsToSessionGroups,
@@ -669,6 +671,20 @@ function SessionRow({
   const currentTitle = displayTitle(item.session)
   const isWorking = item.session.status === 'working' || item.session.status === 'connecting'
   const timeLabel = sessionTimeLabel(item.session, nowSeconds, t)
+  const copyFeedback = useCopyFeedback()
+  const cursor = item.session.provider_cursor
+  const sessionFile =
+    cursor &&
+    (cursor.provider === 'pi' ||
+      cursor.provider === 'piRust' ||
+      cursor.provider === 'ohMyPi')
+      ? (cursor.sessionFile ?? null)
+      : null
+  const dotState = selected
+    ? 'selected'
+    : item.session.status === 'waiting'
+      ? 'approval'
+      : 'default'
   const hoverStatusLabel = isWorking
     ? (sessionTimeLabel(item.session, nowSeconds, t) ?? t('sidebar.status_working'))
     : item.session.status === 'waiting'
@@ -744,7 +760,7 @@ function SessionRow({
           >
             <span className="flex min-w-0 w-full items-center gap-[5px] leading-[18px]">
               <span className="grid size-3.5 shrink-0 place-items-center">
-                <span className="size-1.5 rounded-full bg-primary" />
+                <span className="padu-session-dot size-1.5" data-dot={dotState} />
               </span>
               <Input
                 autoFocus
@@ -808,12 +824,7 @@ function SessionRow({
           >
             <span className="flex min-w-0 flex-1 items-center gap-[5px]">
               <span className="grid size-3.5 shrink-0 place-items-center">
-                <span
-                  className={cn(
-                    'size-1.5 rounded-full',
-                    selected ? 'bg-primary' : 'bg-[var(--text-tertiary)]',
-                  )}
-                />
+                <span className="padu-session-dot size-1.5" data-dot={dotState} />
               </span>
               {showProvider && <ProviderIcon className="size-3" provider={item.session.provider} />}
               <span
@@ -877,12 +888,7 @@ function SessionRow({
           >
             <span className="flex min-w-0 w-full items-center gap-[5px] leading-[18px]">
               <span className="grid size-3.5 shrink-0 place-items-center">
-                <span
-                  className={cn(
-                    'size-1.5 rounded-full',
-                    selected ? 'bg-primary' : 'bg-[var(--text-tertiary)]',
-                  )}
-                />
+                <span className="padu-session-dot size-1.5" data-dot={dotState} />
               </span>
               {showProvider && <ProviderIcon className="size-3" provider={item.session.provider} />}
               <span
@@ -940,6 +946,21 @@ function SessionRow({
               <PaduIcon className="size-3" name="package" /> {t('session.archive')}
             </ContextMenu.Item>
             <ContextMenu.Separator className="padu-menu-separator" />
+            <ContextMenu.Item
+              className="padu-menu-item"
+              disabled={!sessionFile}
+              onClick={() => {
+                restoreMenuFocus.current = true
+                setMenuOpen(false)
+                if (sessionFile) {
+                  void copyFeedback.copyText(sessionFile).then((ok) => {
+                    if (ok) toast.success(t('session.task_link_copied'))
+                  })
+                }
+              }}
+            >
+              <PaduIcon className="size-3" name="externalLink" /> {t('session.copy_task_link')}
+            </ContextMenu.Item>
             <ContextMenu.Item
               className="padu-menu-item text-destructive data-[highlighted]:bg-[var(--danger-soft)]"
               onClick={() => {

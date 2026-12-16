@@ -1502,6 +1502,10 @@ session.unpin:
   en: Unpin
 session.archive:
   en: Archive
+session.copy_task_link:
+  en: Copy Task Link
+session.task_link_copied:
+  en: Task link copied
 
 session.delete_title:
   en: Delete Conversation

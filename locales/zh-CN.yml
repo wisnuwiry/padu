@@ -1602,6 +1602,8 @@ sidebar.archive: 归档
 session.pin: 置顶
 session.unpin: 取消置顶
 session.archive: 归档
+session.copy_task_link: 复制任务链接
+session.task_link_copied: 已复制任务链接
 errors.update_task: "无法更新任务：%{error}"
 host.transport: 传输方式
 host.transport_default: 默认

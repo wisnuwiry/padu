@@ -1,6 +1,6 @@
 use bezel::ui::{context_menu::Place, icons::Icon, menu::Item};
 use chrono::{Datelike as _, Local, NaiveDate};
-use gpui::{KeyBinding, Point, actions};
+use gpui::{BoxShadow, KeyBinding, Point, actions};
 
 use super::*;
 use crate::app::right_panel::EmptyStateCardAction;
@@ -13,12 +13,14 @@ pub(crate) enum SidebarSessionMenuAction {
     TogglePin(bool),
     Archive,
     Rename,
+    CopyTaskLink,
     Remove,
 }
 
 pub(crate) fn sidebar_session_context_menu_items(
     is_pinned: bool,
     is_busy: bool,
+    has_session_file: bool,
 ) -> (Vec<Item>, Vec<Option<SidebarSessionMenuAction>>) {
     let mut items = Vec::new();
     let mut actions = Vec::new();
@@ -44,6 +46,12 @@ pub(crate) fn sidebar_session_context_menu_items(
 
     items.push(Item::action(tr!("common.rename")).with_icon(Icon::asset("icons/pencil.svg")));
     actions.push(Some(SidebarSessionMenuAction::Rename));
+
+    let copy_link_item = Item::action(tr!("session.copy_task_link"))
+        .with_icon(Icon::asset("icons/external-link.svg"));
+    let copy_link_item = copy_link_item.disabled(!has_session_file);
+    items.push(copy_link_item);
+    actions.push(Some(SidebarSessionMenuAction::CopyTaskLink));
 
     items.push(Item::Separator);
     actions.push(None);
@@ -2551,7 +2559,23 @@ impl Padu {
         };
         let is_pinned = session.pinned_at.is_some();
         let is_busy = session.is_busy();
-        let (items, actions) = sidebar_session_context_menu_items(is_pinned, is_busy);
+        let session_file = match session.provider_cursor.as_ref() {
+            Some(ProviderResumeCursor::Pi {
+                session_file: Some(path),
+                ..
+            })
+            | Some(ProviderResumeCursor::PiRust {
+                session_file: Some(path),
+                ..
+            })
+            | Some(ProviderResumeCursor::OhMyPi {
+                session_file: Some(path),
+                ..
+            }) => Some(path.display().to_string()),
+            _ => None,
+        };
+        let (items, actions) =
+            sidebar_session_context_menu_items(is_pinned, is_busy, session_file.is_some());
 
         self.sidebar_session_menu.open(
             session_id,
@@ -2568,6 +2592,14 @@ impl Padu {
                         }
                         Some(SidebarSessionMenuAction::Rename) => {
                             this.begin_session_rename(session_id, window, cx);
+                        }
+                        Some(SidebarSessionMenuAction::CopyTaskLink) => {
+                            if let Some(file_path) = session_file.as_deref() {
+                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                    file_path.to_owned(),
+                                ));
+                                this.show_success_toast(tr!("session.task_link_copied"));
+                            }
                         }
                         Some(SidebarSessionMenuAction::Remove) => {
                             this.confirm_delete_session(session_id, window, cx);
@@ -2763,9 +2795,13 @@ impl Padu {
         );
         let dot_color = match dot_kind {
             SidebarSessionDotKind::Selected => theme.accent,
-            SidebarSessionDotKind::NeedsApproval => theme.warning,
-            SidebarSessionDotKind::UnreadComplete => theme.success,
+            SidebarSessionDotKind::NeedsApproval => theme.session_dot_approval,
+            SidebarSessionDotKind::UnreadComplete => theme.session_dot_unread,
             SidebarSessionDotKind::Default => theme.text_tertiary,
+        };
+        let halo_color = Hsla {
+            a: 0.45,
+            ..dot_color
         };
         let dot = div()
             .w(sp(14.0))
@@ -2780,6 +2816,22 @@ impl Padu {
                     .h(sp(6.0))
                     .rounded_full()
                     .bg(dot_color)
+                    .when(dot_kind != SidebarSessionDotKind::Default, |dot| {
+                        dot.shadow(vec![
+                            BoxShadow::new(px(0.0), px(0.0), halo_color)
+                                .blur_radius(px(2.0))
+                                .spread_radius(px(1.0)),
+                            BoxShadow::new(
+                                px(0.0),
+                                px(0.0),
+                                Hsla {
+                                    a: 0.22,
+                                    ..dot_color
+                                },
+                            )
+                            .blur_radius(px(3.0)),
+                        ])
+                    })
                     .when(dot_kind == SidebarSessionDotKind::Default, |dot| {
                         dot.group_hover(row_group_id.clone(), |style| {
                             style.bg(theme.text_secondary)
@@ -3735,9 +3787,10 @@ mod tests {
 
     #[test]
     fn sidebar_session_context_menu_items_structure() {
-        let (unpinned_items, unpinned_actions) = sidebar_session_context_menu_items(false, false);
-        assert_eq!(unpinned_items.len(), 6);
-        assert_eq!(unpinned_actions.len(), 6);
+        let (unpinned_items, unpinned_actions) =
+            sidebar_session_context_menu_items(false, false, true);
+        assert_eq!(unpinned_items.len(), 7);
+        assert_eq!(unpinned_actions.len(), 7);
         assert_eq!(
             unpinned_actions[0],
             Some(SidebarSessionMenuAction::TogglePin(true))
@@ -3747,12 +3800,20 @@ mod tests {
         assert_eq!(unpinned_items[2], Item::Separator);
         assert_eq!(unpinned_actions[2], None);
         assert_eq!(unpinned_actions[3], Some(SidebarSessionMenuAction::Rename));
-        assert_eq!(unpinned_items[4], Item::Separator);
-        assert_eq!(unpinned_actions[4], None);
-        assert_eq!(unpinned_actions[5], Some(SidebarSessionMenuAction::Remove));
+        assert_eq!(
+            unpinned_actions[4],
+            Some(SidebarSessionMenuAction::CopyTaskLink)
+        );
+        assert!(unpinned_items[4].selectable());
+        assert_eq!(unpinned_items[5], Item::Separator);
+        assert_eq!(unpinned_actions[5], None);
+        assert_eq!(unpinned_actions[6], Some(SidebarSessionMenuAction::Remove));
+
+        let (no_file_items, _) = sidebar_session_context_menu_items(false, false, false);
+        assert!(!no_file_items[4].selectable());
 
         let (pinned_busy_items, pinned_busy_actions) =
-            sidebar_session_context_menu_items(true, true);
+            sidebar_session_context_menu_items(true, true, true);
         assert_eq!(
             pinned_busy_actions[0],
             Some(SidebarSessionMenuAction::TogglePin(false))

@@ -1657,6 +1657,8 @@ sidebar.archive: アーカイブ
 session.pin: ピン留め
 session.unpin: ピン留めを外す
 session.archive: アーカイブ
+session.copy_task_link: タスクのリンクをコピー
+session.task_link_copied: タスクのリンクをコピーしました
 errors.update_task: "タスクを更新できませんでした：%{error}"
 host.transport: トランスポート
 host.transport_default: デフォルト

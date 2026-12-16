@@ -1597,6 +1597,8 @@ sidebar.archive: Arsipkan
 session.pin: Sematkan
 session.unpin: Lepas sematan
 session.archive: Arsipkan
+session.copy_task_link: Salin tautan tugas
+session.task_link_copied: Tautan tugas disalin
 errors.update_task: "Tidak dapat memperbarui tugas: %{error}"
 host.transport: Transport
 host.transport_default: Default
