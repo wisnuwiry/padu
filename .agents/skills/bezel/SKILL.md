@@ -45,9 +45,9 @@ With the sources checked out, `crates/ui/src/` is the truth and
 
 ```toml
 [dependencies]
-bezel = "0.2"
-gpui = { package = "bezel-gpui", version = "0.3" }
-gpui_platform = { package = "bezel-gpui-platform", version = "0.3", features = ["font-kit"] }
+bezel = "0.3"
+gpui = { package = "bezel-gpui", version = "0.4" }
+gpui_platform = { package = "bezel-gpui-platform", version = "0.4", features = ["font-kit"] }
 ```
 
 Three, not one: `actions!` expands to literal `gpui::` paths, and the facade
@@ -60,13 +60,14 @@ itself (`bezel-markdown`, …); the facade deliberately does not carry them.
 
 ## Bootstrap
 
-Four calls no snippet can skip, in this order:
+One call no snippet can skip: `ui::init` registers the bundled fonts, installs
+the appearance globals, and initializes every component's key bindings.
 
 ```rust
 gpui_platform::application().run(|cx: &mut App| {
-    ui::register_fonts(cx).ok();                  // bundled Geist into the text system
-    theme::appearance::init(AppearanceMode::System, cx);  // Theme::of(cx) panics without it
-    focus::init(cx);                              // tab order, enter/space activation
+    if let Err(err) = ui::init(AppearanceMode::System, cx) {
+        eprintln!("FONT REGISTRATION FAILED: {err:?}");
+    }
     cx.set_menus(vec![Menu::new("app").items([MenuItem::action("Quit", Quit)])]);
     cx.open_window(opts, |window, cx| {
         theme::appearance::observe_window(window, cx).detach();  // repaint on light/dark flip

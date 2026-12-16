@@ -1348,7 +1348,7 @@ impl Padu {
             })
             .with_icon(Icon::asset("icons/fork.svg"));
             if !action.enabled {
-                fork_item = fork_item.disabled();
+                fork_item = fork_item.disabled(true);
             }
             items.push(fork_item);
             actions.push(Some(ChatMessageMenuAction::ForkTask {

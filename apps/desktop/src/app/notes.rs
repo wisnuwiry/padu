@@ -1646,11 +1646,11 @@ impl Padu {
                     self.add_note_to_chat(note.id, window, cx);
                 }
             }
-            "l" if modifiers.secondary() && modifiers.shift && !modifiers.alt => {
+            "l" if modifiers.secondary(cx) && modifiers.shift && !modifiers.alt => {
                 self.notes_list_collapsed = !self.notes_list_collapsed;
                 cx.notify();
             }
-            "h" if modifiers.secondary() && modifiers.shift && !modifiers.alt => {
+            "h" if modifiers.secondary(cx) && modifiers.shift && !modifiers.alt => {
                 if matches!(self.notes_layout, NotesLayout::Rich) {
                     self.toggle_notes_heading_indicator(cx);
                 }

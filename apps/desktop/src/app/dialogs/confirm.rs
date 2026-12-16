@@ -3,8 +3,7 @@
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, App, Context, FocusHandle, InteractiveElement, KeyBinding, SharedString, Window,
-    actions,
+    AnyElement, App, Context, FocusHandle, InteractiveElement, SharedString, Window, actions,
 };
 use uuid::Uuid;
 
@@ -21,9 +20,14 @@ const DIALOG_CONTEXT: &str = "ConfirmDialog";
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("enter", ConfirmDialogAction, Some(DIALOG_CONTEXT)),
-        KeyBinding::new("secondary-enter", ConfirmDialogAction, Some(DIALOG_CONTEXT)),
-        KeyBinding::new("escape", DismissDialogAction, Some(DIALOG_CONTEXT)),
+        crate::key_binding(cx, "enter", ConfirmDialogAction, Some(DIALOG_CONTEXT)),
+        crate::key_binding(
+            cx,
+            "secondary-enter",
+            ConfirmDialogAction,
+            Some(DIALOG_CONTEXT),
+        ),
+        crate::key_binding(cx, "escape", DismissDialogAction, Some(DIALOG_CONTEXT)),
     ]);
 }
 
@@ -448,9 +452,7 @@ mod tests {
         CANCELLED.store(false, Ordering::SeqCst);
 
         cx.update(|cx| {
-            let _ = bezel::ui::register_fonts(cx);
-            bezel::theme::appearance::init(bezel::theme::appearance::AppearanceMode::Dark, cx);
-            bezel::ui::focus::init(cx);
+            let _ = bezel::ui::init(bezel::theme::appearance::AppearanceMode::Dark, cx);
             init(cx);
         });
 

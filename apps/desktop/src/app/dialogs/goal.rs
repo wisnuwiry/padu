@@ -6,7 +6,7 @@
 //! `DriverEvent::GoalUpdated`; the dialog itself holds only the objective
 //! draft.
 
-use gpui::{KeyBinding, actions};
+use gpui::actions;
 
 use crate::model::{GoalOperation, MessageRole, ThreadGoal, ThreadGoalStatus};
 use crate::usage::format_tokens;
@@ -21,15 +21,21 @@ const DIALOG_INPUT_CONTEXT: &str = "GoalDialog > TextInput";
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-enter",
             ConfirmGoalDialog,
             Some(DIALOG_INPUT_CONTEXT),
         ),
-        KeyBinding::new("secondary-enter", ConfirmGoalDialog, Some(DIALOG_CONTEXT)),
-        KeyBinding::new("enter", ConfirmGoalDialog, Some(DIALOG_CONTEXT)),
-        KeyBinding::new("escape", DismissGoalDialog, Some(DIALOG_INPUT_CONTEXT)),
-        KeyBinding::new("escape", DismissGoalDialog, Some(DIALOG_CONTEXT)),
+        crate::key_binding(
+            cx,
+            "secondary-enter",
+            ConfirmGoalDialog,
+            Some(DIALOG_CONTEXT),
+        ),
+        crate::key_binding(cx, "enter", ConfirmGoalDialog, Some(DIALOG_CONTEXT)),
+        crate::key_binding(cx, "escape", DismissGoalDialog, Some(DIALOG_INPUT_CONTEXT)),
+        crate::key_binding(cx, "escape", DismissGoalDialog, Some(DIALOG_CONTEXT)),
     ]);
 }
 

@@ -1,6 +1,6 @@
 //! Modal editor for creating and editing remote daemon host profiles.
 
-use gpui::{KeyBinding, actions};
+use gpui::actions;
 
 use padu_client::persistence::{
     CloudflareHostConfig, HostKind, HostProfile, SshHostConfig, TailscaleHostConfig,
@@ -20,16 +20,22 @@ const DIALOG_INPUT_CONTEXT: &str = "HostDialog > TextInput";
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("enter", ConfirmHostDialog, Some(DIALOG_INPUT_CONTEXT)),
-        KeyBinding::new("enter", ConfirmHostDialog, Some(DIALOG_CONTEXT)),
-        KeyBinding::new(
+        crate::key_binding(cx, "enter", ConfirmHostDialog, Some(DIALOG_INPUT_CONTEXT)),
+        crate::key_binding(cx, "enter", ConfirmHostDialog, Some(DIALOG_CONTEXT)),
+        crate::key_binding(
+            cx,
             "secondary-enter",
             ConfirmHostDialog,
             Some(DIALOG_INPUT_CONTEXT),
         ),
-        KeyBinding::new("secondary-enter", ConfirmHostDialog, Some(DIALOG_CONTEXT)),
-        KeyBinding::new("escape", DismissHostDialog, Some(DIALOG_INPUT_CONTEXT)),
-        KeyBinding::new("escape", DismissHostDialog, Some(DIALOG_CONTEXT)),
+        crate::key_binding(
+            cx,
+            "secondary-enter",
+            ConfirmHostDialog,
+            Some(DIALOG_CONTEXT),
+        ),
+        crate::key_binding(cx, "escape", DismissHostDialog, Some(DIALOG_INPUT_CONTEXT)),
+        crate::key_binding(cx, "escape", DismissHostDialog, Some(DIALOG_CONTEXT)),
     ]);
 }
 

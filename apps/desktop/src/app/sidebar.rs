@@ -1,4 +1,4 @@
-use bezel::ui::{context_menu::Place, icons::Icon, menu::Item, surface::Surfaced as _};
+use bezel::ui::{context_menu::Place, icons::Icon, menu::Item};
 use chrono::{Datelike as _, Local, NaiveDate};
 use gpui::{KeyBinding, Point, actions};
 
@@ -35,11 +35,7 @@ pub(crate) fn sidebar_session_context_menu_items(
 
     let archive_item =
         Item::action(tr!("session.archive")).with_icon(Icon::asset("icons/archive.svg"));
-    let archive_item = if is_busy {
-        archive_item.disabled()
-    } else {
-        archive_item
-    };
+    let archive_item = archive_item.disabled(is_busy);
     items.push(archive_item);
     actions.push(Some(SidebarSessionMenuAction::Archive));
 
@@ -305,68 +301,48 @@ impl Render for SessionTooltip {
         let is_remote_host =
             self.host.as_ref() != "Local" && self.host.as_ref() != tr!("host.local").as_str();
 
-        div().pt(px(4.0)).pl(px(2.0)).child(
-            div()
-                .min_w(px(240.0))
-                .max_w(px(320.0))
-                .px(px(12.0))
-                .py(px(10.0))
-                .rounded(px(surface_radius))
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                // Prominent title with increased font size
-                .child(
-                    div()
-                        .text_size(sp(14.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .line_height(sp(18.0))
-                        .text_color(theme.text)
-                        .whitespace_normal()
-                        .child(self.title.clone()),
-                )
-                // Optional goal / pursuit
-                .when_some(self.goal.clone(), |el, goal| {
-                    el.child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(px(5.0))
-                            .text_size(sp(12.0))
-                            .line_height(sp(15.0))
-                            .text_color(theme.text_secondary)
-                            .child(icon("icons/target.svg", 13.0, theme.accent))
-                            .child(div().flex_1().min_w_0().whitespace_normal().child(goal)),
-                    )
-                })
-                // Primary metadata chips
-                .child(
+        let card = div()
+            .min_w(px(240.0))
+            .max_w(px(320.0))
+            .px(px(12.0))
+            .py(px(10.0))
+            .rounded(px(surface_radius))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            // Prominent title with increased font size
+            .child(
+                div()
+                    .text_size(sp(14.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .line_height(sp(18.0))
+                    .text_color(theme.text)
+                    .whitespace_normal()
+                    .child(self.title.clone()),
+            )
+            // Optional goal / pursuit
+            .when_some(self.goal.clone(), |el, goal| {
+                el.child(
                     div()
                         .flex()
-                        .items_center()
+                        .items_start()
                         .gap(px(5.0))
-                        .flex_wrap()
-                        .when_some(self.model.clone(), |row, model| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.0))
-                                    .px(px(6.0))
-                                    .py(px(2.5))
-                                    .rounded(px(control_radius))
-                                    .bg(theme.overlay)
-                                    .text_size(sp(11.0))
-                                    .text_color(theme.text_secondary)
-                                    .child(icon(
-                                        provider_icon(self.provider_kind),
-                                        11.0,
-                                        provider_color(&theme, self.provider_kind),
-                                    ))
-                                    .child(model),
-                            )
-                        })
-                        .child(
+                        .text_size(sp(12.0))
+                        .line_height(sp(15.0))
+                        .text_color(theme.text_secondary)
+                        .child(icon("icons/target.svg", 13.0, theme.accent))
+                        .child(div().flex_1().min_w_0().whitespace_normal().child(goal)),
+                )
+            })
+            // Primary metadata chips
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .flex_wrap()
+                    .when_some(self.model.clone(), |row, model| {
+                        row.child(
                             div()
                                 .flex()
                                 .items_center()
@@ -377,138 +353,159 @@ impl Render for SessionTooltip {
                                 .bg(theme.overlay)
                                 .text_size(sp(11.0))
                                 .text_color(theme.text_secondary)
-                                .child(icon("icons/folder.svg", 11.0, theme.text_tertiary))
-                                .child(self.project.clone()),
+                                .child(icon(
+                                    provider_icon(self.provider_kind),
+                                    11.0,
+                                    provider_color(&theme, self.provider_kind),
+                                ))
+                                .child(model),
                         )
-                        .when_some(self.branch.clone(), |row, branch| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.0))
-                                    .px(px(6.0))
-                                    .py(px(2.5))
-                                    .rounded(px(control_radius))
-                                    .bg(theme.overlay)
-                                    .text_size(sp(11.0))
-                                    .text_color(theme.text_secondary)
-                                    .child(icon("icons/git-branch.svg", 11.0, theme.accent))
-                                    .child(branch),
-                            )
-                        })
-                        .when_some(self.runtime_mode.clone(), |row, mode| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.0))
-                                    .px(px(6.0))
-                                    .py(px(2.5))
-                                    .rounded(px(control_radius))
-                                    .bg(theme.overlay)
-                                    .text_size(sp(11.0))
-                                    .text_color(theme.text_secondary)
-                                    .child(icon(self.runtime_mode_icon, 11.0, theme.text_tertiary))
-                                    .child(mode),
-                            )
-                        })
-                        .when(is_remote_host, |row| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.0))
-                                    .px(px(6.0))
-                                    .py(px(2.5))
-                                    .rounded(px(control_radius))
-                                    .bg(theme.overlay)
-                                    .text_size(sp(11.0))
-                                    .text_color(theme.text_secondary)
-                                    .child(icon("icons/server.svg", 11.0, theme.text_tertiary))
-                                    .child(self.host.clone()),
-                            )
-                        }),
-                )
-                // Secondary metrics & recency footer
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .text_size(sp(11.0))
-                        .text_color(theme.text_tertiary)
-                        .when_some(self.activity_time.clone(), |row, time| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(3.5))
-                                    .child(icon("icons/clock.svg", 11.0, theme.text_ghost))
-                                    .child(time),
-                            )
-                        })
-                        .when(self.turn_count > 0, |row| {
-                            let count = self.turn_count;
-                            let label =
-                                format!("{count} turn{}", if count == 1 { "" } else { "s" });
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(3.5))
-                                    .child(icon("icons/list-checks.svg", 11.0, theme.text_ghost))
-                                    .child(label),
-                            )
-                        })
-                        .when_some(self.context_tokens.clone(), |row, tokens| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(3.5))
-                                    .child(icon("icons/zap.svg", 11.0, theme.text_ghost))
-                                    .child(tokens),
-                            )
-                        }),
-                )
-                // Live status banner (if active/waiting/failed)
-                .when_some(self.status_text.clone(), |el, status_text| {
-                    let status_color = status_color(&theme, self.status);
-                    el.child(
+                    })
+                    .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(5.0))
+                            .gap(px(4.0))
                             .px(px(6.0))
-                            .py(px(3.0))
+                            .py(px(2.5))
                             .rounded(px(control_radius))
-                            .bg(status_color.opacity(0.10))
+                            .bg(theme.overlay)
                             .text_size(sp(11.0))
-                            .text_color(status_color)
-                            .when(
-                                matches!(
-                                    self.status,
-                                    SessionStatus::Working | SessionStatus::Connecting
-                                ),
-                                |e| {
-                                    e.child(motion::spin_slow(icon(
-                                        "icons/loader-circle.svg",
-                                        11.0,
-                                        status_color,
-                                    )))
-                                },
-                            )
-                            .when(self.status == SessionStatus::Waiting, |e| {
-                                e.child(icon("icons/alert.svg", 11.0, status_color))
-                            })
-                            .when(self.status == SessionStatus::Failed, |e| {
-                                e.child(icon("icons/x.svg", 11.0, status_color))
-                            })
-                            .child(div().font_weight(FontWeight::MEDIUM).child(status_text)),
+                            .text_color(theme.text_secondary)
+                            .child(icon("icons/folder.svg", 11.0, theme.text_tertiary))
+                            .child(self.project.clone()),
                     )
-                })
-                .surface(&bezel_theme, bezel_theme.popover_surface),
-        )
+                    .when_some(self.branch.clone(), |row, branch| {
+                        row.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .px(px(6.0))
+                                .py(px(2.5))
+                                .rounded(px(control_radius))
+                                .bg(theme.overlay)
+                                .text_size(sp(11.0))
+                                .text_color(theme.text_secondary)
+                                .child(icon("icons/git-branch.svg", 11.0, theme.accent))
+                                .child(branch),
+                        )
+                    })
+                    .when_some(self.runtime_mode.clone(), |row, mode| {
+                        row.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .px(px(6.0))
+                                .py(px(2.5))
+                                .rounded(px(control_radius))
+                                .bg(theme.overlay)
+                                .text_size(sp(11.0))
+                                .text_color(theme.text_secondary)
+                                .child(icon(self.runtime_mode_icon, 11.0, theme.text_tertiary))
+                                .child(mode),
+                        )
+                    })
+                    .when(is_remote_host, |row| {
+                        row.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .px(px(6.0))
+                                .py(px(2.5))
+                                .rounded(px(control_radius))
+                                .bg(theme.overlay)
+                                .text_size(sp(11.0))
+                                .text_color(theme.text_secondary)
+                                .child(icon("icons/server.svg", 11.0, theme.text_tertiary))
+                                .child(self.host.clone()),
+                        )
+                    }),
+            )
+            // Secondary metrics & recency footer
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .text_size(sp(11.0))
+                    .text_color(theme.text_tertiary)
+                    .when_some(self.activity_time.clone(), |row, time| {
+                        row.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(3.5))
+                                .child(icon("icons/clock.svg", 11.0, theme.text_ghost))
+                                .child(time),
+                        )
+                    })
+                    .when(self.turn_count > 0, |row| {
+                        let count = self.turn_count;
+                        let label = format!("{count} turn{}", if count == 1 { "" } else { "s" });
+                        row.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(3.5))
+                                .child(icon("icons/list-checks.svg", 11.0, theme.text_ghost))
+                                .child(label),
+                        )
+                    })
+                    .when_some(self.context_tokens.clone(), |row, tokens| {
+                        row.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(3.5))
+                                .child(icon("icons/zap.svg", 11.0, theme.text_ghost))
+                                .child(tokens),
+                        )
+                    }),
+            )
+            // Live status banner (if active/waiting/failed)
+            .when_some(self.status_text.clone(), |el, status_text| {
+                let status_color = status_color(&theme, self.status);
+                el.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .px(px(6.0))
+                        .py(px(3.0))
+                        .rounded(px(control_radius))
+                        .bg(status_color.opacity(0.10))
+                        .text_size(sp(11.0))
+                        .text_color(status_color)
+                        .when(
+                            matches!(
+                                self.status,
+                                SessionStatus::Working | SessionStatus::Connecting
+                            ),
+                            |e| {
+                                e.child(motion::spin_slow(icon(
+                                    "icons/loader-circle.svg",
+                                    11.0,
+                                    status_color,
+                                )))
+                            },
+                        )
+                        .when(self.status == SessionStatus::Waiting, |e| {
+                            e.child(icon("icons/alert.svg", 11.0, status_color))
+                        })
+                        .when(self.status == SessionStatus::Failed, |e| {
+                            e.child(icon("icons/x.svg", 11.0, status_color))
+                        })
+                        .child(div().font_weight(FontWeight::MEDIUM).child(status_text)),
+                )
+            });
+        div().pt(px(4.0)).pl(px(2.0)).child(bezel::ui::surface::of(
+            "session-tooltip-surface",
+            bezel_theme.popover_surface,
+            |_, _, _| card,
+        ))
     }
 }
 

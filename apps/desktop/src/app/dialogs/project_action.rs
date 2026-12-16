@@ -1,6 +1,6 @@
 //! Modal editor for project-scoped actions/scripts.
 
-use gpui::{ElementId, KeyBinding, KeyDownEvent, actions};
+use gpui::{ElementId, KeyDownEvent, actions};
 use uuid::Uuid;
 
 use crate::app::*;
@@ -21,23 +21,36 @@ const DIALOG_INPUT_CONTEXT: &str = "ProjectActionDialog > TextInput";
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-enter",
             ConfirmProjectActionDialog,
             Some(DIALOG_INPUT_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-enter",
             ConfirmProjectActionDialog,
             Some(DIALOG_CONTEXT),
         ),
-        KeyBinding::new("enter", ConfirmProjectActionDialog, Some(DIALOG_CONTEXT)),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
+            "enter",
+            ConfirmProjectActionDialog,
+            Some(DIALOG_CONTEXT),
+        ),
+        crate::key_binding(
+            cx,
             "escape",
             DismissProjectActionDialog,
             Some(DIALOG_INPUT_CONTEXT),
         ),
-        KeyBinding::new("escape", DismissProjectActionDialog, Some(DIALOG_CONTEXT)),
+        crate::key_binding(
+            cx,
+            "escape",
+            DismissProjectActionDialog,
+            Some(DIALOG_CONTEXT),
+        ),
     ]);
 }
 

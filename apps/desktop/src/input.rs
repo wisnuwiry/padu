@@ -13,8 +13,8 @@ use crate::ui::tooltip::Tooltip;
 use gpui::{
     App, BorderStyle, Bounds, ClipboardEntry, ClipboardItem, Context, CursorStyle, DispatchPhase,
     Element, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle,
-    Focusable, FontWeight, GlobalElementId, Hsla, InspectorElementId, IntoElement, KeyBinding,
-    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
+    Focusable, FontWeight, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
     ScrollHandle, SharedString, StyledText, Subscription, Task, TextLayout, TextRun,
     TransformationMatrix, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point,
     prelude::*, px, quad, size,
@@ -66,77 +66,92 @@ const CURSOR_BLINK_PAUSE: Duration = Duration::from_millis(300);
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("backspace", Backspace, Some("TextInput")),
-        KeyBinding::new("delete", Delete, Some("TextInput")),
-        KeyBinding::new("alt-backspace", DeleteToPreviousWord, Some("TextInput")),
-        KeyBinding::new("alt-delete", DeleteToNextWord, Some("TextInput")),
-        KeyBinding::new("left", Left, Some("TextInput")),
-        KeyBinding::new("right", Right, Some("TextInput")),
-        KeyBinding::new("up", Up, Some("TextInput")),
-        KeyBinding::new("down", Down, Some("TextInput")),
-        KeyBinding::new("shift-up", SelectUp, Some("TextInput")),
-        KeyBinding::new("shift-down", SelectDown, Some("TextInput")),
-        KeyBinding::new("shift-left", SelectLeft, Some("TextInput")),
-        KeyBinding::new("shift-right", SelectRight, Some("TextInput")),
-        KeyBinding::new("home", Home, Some("TextInput")),
-        KeyBinding::new("end", End, Some("TextInput")),
-        KeyBinding::new("shift-home", SelectToStart, Some("TextInput")),
-        KeyBinding::new("shift-end", SelectToEnd, Some("TextInput")),
-        KeyBinding::new("alt-left", MoveToPreviousWord, Some("TextInput")),
-        KeyBinding::new("alt-right", MoveToNextWord, Some("TextInput")),
-        KeyBinding::new("alt-shift-left", SelectToPreviousWord, Some("TextInput")),
-        KeyBinding::new("alt-shift-right", SelectToNextWord, Some("TextInput")),
-        KeyBinding::new("secondary-a", SelectAll, Some("TextInput")),
-        KeyBinding::new("secondary-v", Paste, Some("TextInput")),
-        KeyBinding::new("secondary-c", Copy, Some("TextInput")),
-        KeyBinding::new("secondary-x", Cut, Some("TextInput")),
-        KeyBinding::new("secondary-z", Undo, Some("TextInput")),
-        KeyBinding::new("secondary-shift-z", Redo, Some("TextInput")),
-        KeyBinding::new("enter", Enter, Some("TextInput")),
-        KeyBinding::new("shift-enter", Newline, Some("TextInput")),
+        crate::key_binding(cx, "backspace", Backspace, Some("TextInput")),
+        crate::key_binding(cx, "delete", Delete, Some("TextInput")),
+        crate::key_binding(cx, "alt-backspace", DeleteToPreviousWord, Some("TextInput")),
+        crate::key_binding(cx, "alt-delete", DeleteToNextWord, Some("TextInput")),
+        crate::key_binding(cx, "left", Left, Some("TextInput")),
+        crate::key_binding(cx, "right", Right, Some("TextInput")),
+        crate::key_binding(cx, "up", Up, Some("TextInput")),
+        crate::key_binding(cx, "down", Down, Some("TextInput")),
+        crate::key_binding(cx, "shift-up", SelectUp, Some("TextInput")),
+        crate::key_binding(cx, "shift-down", SelectDown, Some("TextInput")),
+        crate::key_binding(cx, "shift-left", SelectLeft, Some("TextInput")),
+        crate::key_binding(cx, "shift-right", SelectRight, Some("TextInput")),
+        crate::key_binding(cx, "home", Home, Some("TextInput")),
+        crate::key_binding(cx, "end", End, Some("TextInput")),
+        crate::key_binding(cx, "shift-home", SelectToStart, Some("TextInput")),
+        crate::key_binding(cx, "shift-end", SelectToEnd, Some("TextInput")),
+        crate::key_binding(cx, "alt-left", MoveToPreviousWord, Some("TextInput")),
+        crate::key_binding(cx, "alt-right", MoveToNextWord, Some("TextInput")),
+        crate::key_binding(
+            cx,
+            "alt-shift-left",
+            SelectToPreviousWord,
+            Some("TextInput"),
+        ),
+        crate::key_binding(cx, "alt-shift-right", SelectToNextWord, Some("TextInput")),
+        crate::key_binding(cx, "secondary-a", SelectAll, Some("TextInput")),
+        crate::key_binding(cx, "secondary-v", Paste, Some("TextInput")),
+        crate::key_binding(cx, "secondary-c", Copy, Some("TextInput")),
+        crate::key_binding(cx, "secondary-x", Cut, Some("TextInput")),
+        crate::key_binding(cx, "secondary-z", Undo, Some("TextInput")),
+        crate::key_binding(cx, "secondary-shift-z", Redo, Some("TextInput")),
+        crate::key_binding(cx, "enter", Enter, Some("TextInput")),
+        crate::key_binding(cx, "shift-enter", Newline, Some("TextInput")),
         // While a turn is running, Enter queues a follow-up; the platform's
         // primary modifier + Enter injects it when the provider supports it.
-        KeyBinding::new("secondary-enter", SubmitSteer, Some("TextInput")),
+        crate::key_binding(cx, "secondary-enter", SubmitSteer, Some("TextInput")),
         // Two-stage escape for fields that opt in via `clear_on_escape`:
         // the handler propagates when the field is empty (or not opted in),
         // and the keystroke falls through to the surface's own escape —
         // dismiss a popover, close the palette, cancel the turn.
-        KeyBinding::new("escape", Clear, Some("TextInput")),
+        crate::key_binding(cx, "escape", Clear, Some("TextInput")),
     ]);
 
     #[cfg(target_os = "macos")]
     cx.bind_keys([
-        KeyBinding::new("cmd-backspace", DeleteToStart, Some("TextInput")),
-        KeyBinding::new("cmd-delete", DeleteToEnd, Some("TextInput")),
-        KeyBinding::new("ctrl-h", Backspace, Some("TextInput")),
-        KeyBinding::new("ctrl-d", Delete, Some("TextInput")),
-        KeyBinding::new("ctrl-u", DeleteToStart, Some("TextInput")),
-        KeyBinding::new("ctrl-k", DeleteToEnd, Some("TextInput")),
-        KeyBinding::new("ctrl-b", Left, Some("TextInput")),
-        KeyBinding::new("ctrl-f", Right, Some("TextInput")),
-        KeyBinding::new("cmd-left", Home, Some("TextInput")),
-        KeyBinding::new("cmd-right", End, Some("TextInput")),
-        KeyBinding::new("cmd-up", Home, Some("TextInput")),
-        KeyBinding::new("cmd-down", End, Some("TextInput")),
-        KeyBinding::new("ctrl-a", Home, Some("TextInput")),
-        KeyBinding::new("ctrl-e", End, Some("TextInput")),
-        KeyBinding::new("shift-cmd-left", SelectToStart, Some("TextInput")),
-        KeyBinding::new("shift-cmd-right", SelectToEnd, Some("TextInput")),
-        KeyBinding::new("cmd-shift-up", SelectToStart, Some("TextInput")),
-        KeyBinding::new("cmd-shift-down", SelectToEnd, Some("TextInput")),
-        KeyBinding::new("ctrl-shift-a", SelectToStart, Some("TextInput")),
-        KeyBinding::new("ctrl-shift-e", SelectToEnd, Some("TextInput")),
+        crate::key_binding(cx, "cmd-backspace", DeleteToStart, Some("TextInput")),
+        crate::key_binding(cx, "cmd-delete", DeleteToEnd, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-h", Backspace, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-d", Delete, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-u", DeleteToStart, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-k", DeleteToEnd, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-b", Left, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-f", Right, Some("TextInput")),
+        crate::key_binding(cx, "cmd-left", Home, Some("TextInput")),
+        crate::key_binding(cx, "cmd-right", End, Some("TextInput")),
+        crate::key_binding(cx, "cmd-up", Home, Some("TextInput")),
+        crate::key_binding(cx, "cmd-down", End, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-a", Home, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-e", End, Some("TextInput")),
+        crate::key_binding(cx, "shift-cmd-left", SelectToStart, Some("TextInput")),
+        crate::key_binding(cx, "shift-cmd-right", SelectToEnd, Some("TextInput")),
+        crate::key_binding(cx, "cmd-shift-up", SelectToStart, Some("TextInput")),
+        crate::key_binding(cx, "cmd-shift-down", SelectToEnd, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-shift-a", SelectToStart, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-shift-e", SelectToEnd, Some("TextInput")),
     ]);
 
     // The word-motion chords Windows and the Linux desktops share.
     #[cfg(not(target_os = "macos"))]
     cx.bind_keys([
-        KeyBinding::new("ctrl-backspace", DeleteToPreviousWord, Some("TextInput")),
-        KeyBinding::new("ctrl-delete", DeleteToNextWord, Some("TextInput")),
-        KeyBinding::new("ctrl-left", MoveToPreviousWord, Some("TextInput")),
-        KeyBinding::new("ctrl-right", MoveToNextWord, Some("TextInput")),
-        KeyBinding::new("ctrl-shift-left", SelectToPreviousWord, Some("TextInput")),
-        KeyBinding::new("ctrl-shift-right", SelectToNextWord, Some("TextInput")),
+        crate::key_binding(
+            cx,
+            "ctrl-backspace",
+            DeleteToPreviousWord,
+            Some("TextInput"),
+        ),
+        crate::key_binding(cx, "ctrl-delete", DeleteToNextWord, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-left", MoveToPreviousWord, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-right", MoveToNextWord, Some("TextInput")),
+        crate::key_binding(
+            cx,
+            "ctrl-shift-left",
+            SelectToPreviousWord,
+            Some("TextInput"),
+        ),
+        crate::key_binding(cx, "ctrl-shift-right", SelectToNextWord, Some("TextInput")),
     ]);
 }
 
@@ -2508,14 +2523,6 @@ fn input_text_runs(
             })
         })
         .collect()
-}
-
-impl IntoElement for InputElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
 }
 
 impl Element for InputElement {

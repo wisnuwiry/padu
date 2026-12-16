@@ -1,4 +1,4 @@
-use gpui::{KeyBinding, actions};
+use gpui::actions;
 
 use super::*;
 
@@ -20,60 +20,81 @@ const REVIEW_DIFF_TREE_CONTEXT: &str = "ReviewDiffTree";
 
 pub fn init_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("secondary-r", RefreshReviewDiff, Some(REVIEW_DIFF_CONTEXT)),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
+            "secondary-r",
+            RefreshReviewDiff,
+            Some(REVIEW_DIFF_CONTEXT),
+        ),
+        crate::key_binding(
+            cx,
             "secondary-r",
             RefreshReviewDiff,
             Some(REVIEW_DIFF_TREE_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-t",
             ToggleReviewDiffLayout,
             Some(REVIEW_DIFF_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-t",
             ToggleReviewDiffLayout,
             Some(REVIEW_DIFF_TREE_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-\\",
             ToggleReviewDiffFiles,
             Some(REVIEW_DIFF_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-\\",
             ToggleReviewDiffFiles,
             Some(REVIEW_DIFF_TREE_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-c",
             ToggleReviewDiffAllFiles,
             Some(REVIEW_DIFF_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-c",
             ToggleReviewDiffAllFiles,
             Some(REVIEW_DIFF_TREE_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-k",
             ToggleReviewDiffFileCollapse,
             Some(REVIEW_DIFF_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-k",
             ToggleReviewDiffFileCollapse,
             Some(REVIEW_DIFF_TREE_CONTEXT),
         ),
-        KeyBinding::new("/", FocusReviewDiffFilter, Some(REVIEW_DIFF_CONTEXT)),
-        KeyBinding::new("/", FocusReviewDiffFilter, Some(REVIEW_DIFF_TREE_CONTEXT)),
-        KeyBinding::new(
+        crate::key_binding(cx, "/", FocusReviewDiffFilter, Some(REVIEW_DIFF_CONTEXT)),
+        crate::key_binding(
+            cx,
+            "/",
+            FocusReviewDiffFilter,
+            Some(REVIEW_DIFF_TREE_CONTEXT),
+        ),
+        crate::key_binding(
+            cx,
             "secondary-shift-o",
             ToggleReviewDiffTree,
             Some(REVIEW_DIFF_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-o",
             ToggleReviewDiffTree,
             Some(REVIEW_DIFF_TREE_CONTEXT),

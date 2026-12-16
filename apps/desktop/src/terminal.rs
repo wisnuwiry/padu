@@ -28,11 +28,11 @@ use gpui::prelude::*;
 use gpui::{
     App, AppContext, Bounds, ClipboardItem, Context, DragMoveEvent, ElementId, FocusHandle,
     Focusable, FontFallbacks, FontStyle, FontWeight, Hsla, InteractiveElement, IntoElement,
-    KeyBinding, KeyDownEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton,
-    MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
-    Render, ScrollDelta, ScrollWheelEvent, SharedString, StatefulInteractiveElement,
-    StrikethroughStyle, Styled, StyledText, Subscription, Task, TextRun, UnderlineStyle, Window,
-    actions, canvas, div, font, px, relative, rgb,
+    KeyDownEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
+    MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render,
+    ScrollDelta, ScrollWheelEvent, SharedString, StatefulInteractiveElement, StrikethroughStyle,
+    Styled, StyledText, Subscription, Task, TextRun, UnderlineStyle, Window, actions, canvas, div,
+    font, px, relative, rgb,
 };
 use parking_lot::Mutex;
 
@@ -70,18 +70,25 @@ actions!(
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-h",
             SplitTerminalHorizontal,
             Some("Terminal"),
         ),
-        KeyBinding::new("secondary-shift-v", SplitTerminalVertical, Some("Terminal")),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
+            "secondary-shift-v",
+            SplitTerminalVertical,
+            Some("Terminal"),
+        ),
+        crate::key_binding(
+            cx,
             "secondary-shift-enter",
             ToggleTerminalExpand,
             Some("Terminal"),
         ),
-        KeyBinding::new("secondary-shift-w", CloseTerminalPane, Some("Terminal")),
+        crate::key_binding(cx, "secondary-shift-w", CloseTerminalPane, Some("Terminal")),
     ]);
 }
 
@@ -91,14 +98,14 @@ const TERMINAL_CELL_HEIGHT: f32 = 18.0;
 const TERMINAL_FONT_SIZE: f32 = 12.5;
 
 #[inline]
-fn primary_modifier_pressed(modifiers: &Modifiers) -> bool {
-    modifiers.secondary()
+fn primary_modifier_pressed(modifiers: &Modifiers, cx: &App) -> bool {
+    modifiers.secondary(cx)
 }
 
 #[inline]
-fn terminal_clipboard_modifier_pressed(modifiers: &Modifiers) -> bool {
+fn terminal_clipboard_modifier_pressed(modifiers: &Modifiers, cx: &App) -> bool {
     if cfg!(target_os = "macos") {
-        modifiers.secondary() && !modifiers.control && !modifiers.alt
+        modifiers.secondary(cx) && !modifiers.control && !modifiers.alt
     } else {
         // Preserve Ctrl+C for SIGINT and follow Linux terminal convention.
         modifiers.control && modifiers.shift && !modifiers.alt && !modifiers.platform
@@ -940,7 +947,7 @@ impl TerminalPane {
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut App) {
         self.pause_cursor_blink(cx);
         let keystroke = &event.keystroke;
-        if terminal_clipboard_modifier_pressed(&keystroke.modifiers)
+        if terminal_clipboard_modifier_pressed(&keystroke.modifiers, cx)
             && keystroke.key.eq_ignore_ascii_case("c")
         {
             self.copy_selection(cx);
@@ -948,7 +955,7 @@ impl TerminalPane {
             cx.stop_propagation();
             return;
         }
-        if terminal_clipboard_modifier_pressed(&keystroke.modifiers)
+        if terminal_clipboard_modifier_pressed(&keystroke.modifiers, cx)
             && keystroke.key.eq_ignore_ascii_case("a")
         {
             self.select_all(cx);
@@ -960,7 +967,7 @@ impl TerminalPane {
         let Some(session) = &self.session else {
             return;
         };
-        if terminal_clipboard_modifier_pressed(&keystroke.modifiers)
+        if terminal_clipboard_modifier_pressed(&keystroke.modifiers, cx)
             && keystroke.key.eq_ignore_ascii_case("v")
         {
             if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
@@ -1015,7 +1022,7 @@ impl TerminalPane {
             return;
         };
 
-        if primary_modifier_pressed(&event.modifiers)
+        if primary_modifier_pressed(&event.modifiers, cx)
             && let Some(link) = self
                 .session
                 .as_mut()
@@ -1064,7 +1071,10 @@ impl TerminalPane {
         let _hover_changed = if self.selecting {
             self.set_hovered_link(None)
         } else {
-            self.refresh_hovered_link(primary_modifier_pressed(&event.modifiers), event.position)
+            self.refresh_hovered_link(
+                primary_modifier_pressed(&event.modifiers, cx),
+                event.position,
+            )
         };
         if !self.selecting || event.pressed_button != Some(MouseButton::Left) {
             return;
@@ -1095,10 +1105,10 @@ impl TerminalPane {
         &mut self,
         event: &ModifiersChangedEvent,
         window: &mut Window,
-        _: &mut App,
+        cx: &mut App,
     ) {
         self.refresh_hovered_link(
-            primary_modifier_pressed(&event.modifiers),
+            primary_modifier_pressed(&event.modifiers, cx),
             window.mouse_position(),
         );
     }
@@ -1492,7 +1502,7 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         let keystroke = &event.keystroke;
-        let secondary = keystroke.modifiers.secondary();
+        let secondary = keystroke.modifiers.secondary(cx);
         let shift = keystroke.modifiers.shift;
 
         if secondary && shift {
@@ -1658,7 +1668,7 @@ impl TerminalView {
             pane.set_hovered_link(None);
         } else {
             pane.refresh_hovered_link(
-                primary_modifier_pressed(&window.modifiers()),
+                primary_modifier_pressed(&window.modifiers(), cx),
                 window.mouse_position(),
             );
         }
@@ -2886,7 +2896,7 @@ mod tests {
     use super::*;
     use alacritty_terminal::event::VoidListener;
     use alacritty_terminal::vte::ansi::Processor;
-    use gpui::{Modifiers, point, size};
+    use gpui::{Modifiers, TestApp, point, size};
 
     fn key(key: &str, key_char: Option<&str>, modifiers: Modifiers) -> Keystroke {
         Keystroke {
@@ -3038,9 +3048,12 @@ mod tests {
             ..Default::default()
         };
 
-        assert!(primary_modifier_pressed(&control));
-        assert!(!terminal_clipboard_modifier_pressed(&control));
-        assert!(terminal_clipboard_modifier_pressed(&control_shift));
+        let mut app = TestApp::new();
+        app.update(|cx| {
+            assert!(primary_modifier_pressed(&control, cx));
+            assert!(!terminal_clipboard_modifier_pressed(&control, cx));
+            assert!(terminal_clipboard_modifier_pressed(&control_shift, cx));
+        });
     }
 
     #[test]

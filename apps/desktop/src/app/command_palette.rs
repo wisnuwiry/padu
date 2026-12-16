@@ -6,7 +6,6 @@
 //! SQLite scan. Caret blinks therefore repaint one in-memory snapshot instead
 //! of re-fuzzy-matching history or touching storage every frame.
 
-use bezel::ui::surface::Surfaced as _;
 use gpui::{KeyBinding, StyledText, TextRun, actions};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Matcher, Utf32Str};
@@ -2728,7 +2727,11 @@ impl Padu {
                     ),
             );
 
-        let surfaced_card = card.surface(bezel_theme, bezel_theme.popover_surface);
+        let surfaced_card = bezel::ui::surface::of(
+            "command-palette-surface",
+            bezel_theme.popover_surface,
+            |_, _, _| card,
+        );
 
         let scrim = if theme.is_dark {
             gpui::hsla(0.0, 0.0, 0.0, 0.35)

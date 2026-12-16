@@ -685,7 +685,7 @@ impl Padu {
         let selected = selection.selection.borrow().selected_text();
         let mut copy_item = Item::action(tr!("menu.copy"));
         if selected.is_none() {
-            copy_item = copy_item.disabled();
+            copy_item = copy_item.disabled(true);
         }
         items.push(copy_item);
         actions.push(RightPanelFilesMenuAction::PreviewCopy(selection.clone()));
