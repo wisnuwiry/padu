@@ -1356,6 +1356,10 @@ pub struct Padu {
     updater_button_animation_from_width: f32,
     updater_button_animation_from_reveal: f32,
     updater_button_animation_generation: u64,
+    /// Live output-token rate samples for the selected running turn, fed by
+    /// streamed deltas. Render only reads the precomputed rate; no frame ever
+    /// touches the transcript or the clock beyond this store.
+    token_speed: token_speed::TokenSpeedMeter,
     probes: Vec<ProviderProbe>,
     provider_probe_tx: Sender<ProviderProbe>,
     provider_probe_events: Receiver<ProviderProbe>,
@@ -2102,6 +2106,7 @@ mod settings;
 mod sidebar;
 mod streaming;
 mod task_switcher;
+mod token_speed;
 mod transcript;
 mod transcript_search;
 mod transcript_view;
@@ -3851,6 +3856,7 @@ impl Padu {
                 updater_button_animation_from_width: UPDATER_BUTTON_COLLAPSED_WIDTH,
                 updater_button_animation_from_reveal: 0.0,
                 updater_button_animation_generation: 0,
+                token_speed: token_speed::TokenSpeedMeter::default(),
                 probes,
                 provider_probe_tx,
                 provider_probe_events,

@@ -2138,12 +2138,25 @@ impl Padu {
     /// produced a single chunk — and stays below whatever streams in until
     /// the turn settles into its "Worked for N" fold.
     fn render_working_indicator_row(&self, theme: &Theme) -> AnyElement {
-        let elapsed = self
-            .selected_session()
+        let selected = self.selected_session();
+        let elapsed = selected
             .and_then(|session| session.turns.last())
             .filter(|turn| turn.status == TurnStatus::Running)
             .map(|turn| unix_time().saturating_sub(turn.started_at))
             .unwrap_or(0);
+        let mut label = tr!(
+            "transcript.working_for",
+            duration = format_working_elapsed(elapsed)
+        );
+        // A live rate only after the turn has run past two seconds, and only
+        // while output is still being produced — the meter degrades to None.
+        if let Some(session) = selected
+            && let Some(suffix) =
+                self.token_speed
+                    .suffix(session.id, unix_time_millis(), elapsed)
+        {
+            label.push_str(&suffix);
+        }
         div()
             .h(sp(22.0))
             .flex()
@@ -2156,10 +2169,7 @@ impl Padu {
                     .line_height(sp(18.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text_tertiary)
-                    .child(SharedString::from(tr!(
-                        "transcript.working_for",
-                        duration = format_working_elapsed(elapsed)
-                    ))),
+                    .child(SharedString::from(label)),
             )
             .into_any_element()
     }

@@ -209,6 +209,20 @@ impl Padu {
             .is_some_and(session_accepts_turn_output)
     }
 
+    /// A text/reasoning delta is the only live signal of output tokens. The
+    /// estimate is recorded off the render path; the working row reads the
+    /// meter's precomputed rate on its one-second label wake.
+    pub(super) fn observe_token_speed_delta(&mut self, session_id: Uuid, delta: &str) {
+        let turn_id = self
+            .state
+            .sessions
+            .iter()
+            .find(|session| session.id == session_id)
+            .and_then(AgentSession::active_turn_id);
+        self.token_speed
+            .record(session_id, turn_id, unix_time_millis(), delta);
+    }
+
     /// Returns whether the runtime should remain attached after this event.
     ///
     /// `allow_queue_drain` is false when the caller is flushing buffered
@@ -293,11 +307,13 @@ impl Padu {
             }
             DriverEvent::TextDelta(delta) => {
                 if self.accepts_turn_output(session_id) {
+                    self.observe_token_speed_delta(session_id, &delta);
                     self.append_text_delta(session_id, runtime, delta);
                 }
             }
             DriverEvent::ReasoningDelta(delta) => {
                 if self.accepts_turn_output(session_id) {
+                    self.observe_token_speed_delta(session_id, &delta);
                     self.append_reasoning_delta(session_id, runtime, delta);
                 }
             }
@@ -502,6 +518,7 @@ impl Padu {
                 }
             }
             DriverEvent::TurnFinished { success, summary } => {
+                self.token_speed.clear(session_id);
                 self.settle_foreground_work(
                     session_id,
                     if success {
