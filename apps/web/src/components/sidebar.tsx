@@ -14,7 +14,7 @@ import { PaduIcon, ProviderIcon, providerMeta } from '@/components/padu-icon'
 import { DeleteSessionDialog } from '@/components/delete-session-dialog'
 import { useStoredBoolean } from '@/components/settings/shared'
 import { displayHost } from '@/lib/connection'
-import { displayTitle, type TaskState } from '@/lib/daemon-api'
+import { displayTitle, hydrateSession, type TaskState } from '@/lib/daemon-api'
 import { useDaemon } from '@/lib/daemon-context'
 import { useI18n } from '@/lib/i18n'
 import { useCopyFeedback } from '@/hooks/use-copy-feedback'
@@ -68,6 +68,30 @@ const GROUP_TRANSLATION_KEYS: Record<DateGroup, string> = {
 }
 
 type Translator = (key: string, params?: Record<string, string | number>) => string
+
+function taskLinkFromCursor(cursor: AgentSession['provider_cursor']): string | null {
+  if (!cursor) return null
+  if (
+    cursor.provider === 'pi' ||
+    cursor.provider === 'piRust' ||
+    cursor.provider === 'ohMyPi' ||
+    cursor.provider === 'cursor' ||
+    cursor.provider === 'grok'
+  ) {
+    return cursor.sessionFile ?? null
+  }
+  return null
+}
+
+function providerSupportsTaskLink(provider: AgentSession['provider']): boolean {
+  return (
+    provider === 'pi' ||
+    provider === 'piRust' ||
+    provider === 'ohMyPi' ||
+    provider === 'cursor' ||
+    provider === 'grok'
+  )
+}
 
 export function Sidebar({
   taskState,
@@ -497,6 +521,13 @@ export function Sidebar({
                       setSessionToDelete({ id: sessionId, title: session?.title })
                     }}
                     onRename={onRenameSession}
+                    resolveTaskLink={async (session) => {
+                      const known = taskLinkFromCursor(session.provider_cursor)
+                      if (known) return known
+                      if (!client || !providerSupportsTaskLink(session.provider)) return null
+                      const hydrated = await hydrateSession(client, session.id)
+                      return taskLinkFromCursor(hydrated?.provider_cursor ?? null)
+                    }}
                     onSetPinned={onSetSessionPinned}
                     onSetArchived={onSetSessionArchived}
                     onSelect={(sessionId) => {
@@ -644,6 +675,7 @@ function SessionRow({
   hostName,
   onSelect,
   onRename,
+  resolveTaskLink,
   onRemove,
   onSetPinned,
   onSetArchived,
@@ -657,6 +689,7 @@ function SessionRow({
   hostName?: string
   onSelect: (sessionId: string) => void
   onRename: (sessionId: string, title: string) => Promise<void>
+  resolveTaskLink: (session: AgentSession) => Promise<string | null>
   onRemove: (sessionId: string) => void | Promise<void>
   onSetPinned: (sessionId: string, pinned: boolean) => Promise<void>
   onSetArchived: (sessionId: string, archived: boolean) => Promise<void>
@@ -672,14 +705,8 @@ function SessionRow({
   const isWorking = item.session.status === 'working' || item.session.status === 'connecting'
   const timeLabel = sessionTimeLabel(item.session, nowSeconds, t)
   const copyFeedback = useCopyFeedback()
-  const cursor = item.session.provider_cursor
-  const sessionFile =
-    cursor &&
-    (cursor.provider === 'pi' ||
-      cursor.provider === 'piRust' ||
-      cursor.provider === 'ohMyPi')
-      ? (cursor.sessionFile ?? null)
-      : null
+  const sessionFile = taskLinkFromCursor(item.session.provider_cursor)
+  const canCopyTaskLink = Boolean(sessionFile) || providerSupportsTaskLink(item.session.provider)
   const dotState = selected
     ? 'selected'
     : item.session.status === 'waiting'
@@ -948,15 +975,23 @@ function SessionRow({
             <ContextMenu.Separator className="padu-menu-separator" />
             <ContextMenu.Item
               className="padu-menu-item"
-              disabled={!sessionFile}
+              disabled={!canCopyTaskLink}
               onClick={() => {
                 restoreMenuFocus.current = true
                 setMenuOpen(false)
-                if (sessionFile) {
-                  void copyFeedback.copyText(sessionFile).then((ok) => {
-                    if (ok) toast.success(t('session.task_link_copied'))
-                  })
-                }
+                void (async () => {
+                  const link = sessionFile ?? (await resolveTaskLink(item.session).catch(() => null))
+                  if (!link) {
+                    toast.error(
+                      t('errors.provider_session_file_unavailable', {
+                        provider: providerMeta(item.session.provider).name,
+                      }),
+                    )
+                    return
+                  }
+                  const ok = await copyFeedback.copyText(link)
+                  if (ok) toast.success(t('session.task_link_copied'))
+                })()
               }}
             >
               <PaduIcon className="size-3" name="externalLink" /> {t('session.copy_task_link')}

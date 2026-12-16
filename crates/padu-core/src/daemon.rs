@@ -768,6 +768,9 @@ impl Backend for PaduBackend {
                     .map(|session| session.id)
                     .collect::<Vec<_>>();
                 for mut session in sessions {
+                    if let Some(cursor) = session.provider_cursor.as_mut() {
+                        crate::model::resolve_cursor_session_file(cursor);
+                    }
                     if let Some(existing) = state
                         .sessions
                         .iter_mut()
@@ -926,6 +929,9 @@ impl Backend for PaduBackend {
                     .find(|session| session.id == session_id)
                 {
                     self.task_store.hydrate(session)?;
+                    if let Some(cursor) = session.provider_cursor.as_mut() {
+                        crate::model::resolve_cursor_session_file(cursor);
+                    }
                     Some(session.clone())
                 } else {
                     None
@@ -1082,7 +1088,7 @@ impl Backend for PaduBackend {
                     | ProviderResumeCursor::Cursor { session_id, .. }
                     | ProviderResumeCursor::Fx { session_id }
                     | ProviderResumeCursor::OpenCode { session_id }
-                    | ProviderResumeCursor::Grok { session_id }
+                    | ProviderResumeCursor::Grok { session_id, .. }
                     | ProviderResumeCursor::Kimi { session_id } => {
                         let provider = cursor.provider();
                         let binary = self.provider_binary(provider)?;
@@ -1883,7 +1889,7 @@ impl PaduBackend {
                 Ok((fork.cursor, HashMap::new()))
             }
             ProviderKind::Grok => {
-                let Some(ProviderResumeCursor::Grok { session_id }) =
+                let Some(ProviderResumeCursor::Grok { session_id, .. }) =
                     source.provider_cursor.as_ref()
                 else {
                     bail!("Grok Build's native session is unavailable");
@@ -2104,7 +2110,7 @@ impl PaduBackend {
                 Ok((Some(cursor), HashMap::new(), false))
             }
             ProviderKind::Grok => {
-                let Some(ProviderResumeCursor::Grok { session_id }) =
+                let Some(ProviderResumeCursor::Grok { session_id, .. }) =
                     source.provider_cursor.as_ref()
                 else {
                     bail!("Grok Build's native session is unavailable");

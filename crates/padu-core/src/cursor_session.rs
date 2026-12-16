@@ -1,5 +1,7 @@
 //! Cursor conversation fork helpers.
 
+use std::path::PathBuf;
+
 use anyhow::bail;
 use serde::Serialize;
 
@@ -13,6 +15,19 @@ const CONTEXT_GUIDANCE: &str = concat!(
     "and respond only to the current prompt below.\n",
 );
 const PROMPT_PREFIX: &str = "PADU_CURSOR_CURRENT_PROMPT_V1 ";
+
+/// Cursor stores ACP sessions under `~/.cursor/acp-sessions/<session-id>`.
+pub fn session_directory(session_id: &str) -> Option<PathBuf> {
+    let session_id = session_id.trim();
+    if session_id.is_empty() {
+        return None;
+    }
+    let path = dirs::home_dir()?
+        .join(".cursor")
+        .join("acp-sessions")
+        .join(session_id);
+    path.is_dir().then_some(path)
+}
 
 #[derive(Serialize)]
 struct ContextMessage<'a> {
@@ -66,6 +81,7 @@ pub fn fork_session_at_turn(
     Ok(ProviderResumeCursor::Cursor {
         // Cursor assigns the native ID when the seeded prompt starts.
         session_id: String::new(),
+        session_file: None,
         fork_context,
     })
 }
@@ -102,6 +118,7 @@ mod tests {
         let ProviderResumeCursor::Cursor {
             session_id,
             fork_context: Some(context),
+            ..
         } = fork_session_at_turn(&session, 1).unwrap()
         else {
             panic!("expected a managed Cursor branch cursor");

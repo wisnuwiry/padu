@@ -74,6 +74,7 @@ fn provider_summary(value: &Value) -> Option<ProviderSessionSummary> {
     Some(ProviderSessionSummary {
         cursor: ProviderResumeCursor::Grok {
             session_id: session_id.to_owned(),
+            session_file: None,
         },
         title,
         cwd,
@@ -107,7 +108,10 @@ pub fn list_provider_sessions(limit: usize) -> anyhow::Result<Vec<ProviderSessio
             let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
                 continue;
             };
-            if let Some(summary) = provider_summary(&value) {
+            if let Some(mut summary) = provider_summary(&value) {
+                if let ProviderResumeCursor::Grok { session_file, .. } = &mut summary.cursor {
+                    *session_file = Some(child.path());
+                }
                 sessions.push(summary);
             }
         }
@@ -279,6 +283,7 @@ pub fn fork_session_at_turn(
         return Err(error);
     }
     Ok(ProviderResumeCursor::Grok {
+        session_file: Some(fork_dir),
         session_id: fork_id,
     })
 }
@@ -328,6 +333,30 @@ fn grok_home_directory() -> anyhow::Result<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| dirs::home_dir().map(|home| home.join(".grok")))
         .ok_or_else(|| anyhow!("Grok's home directory could not be located"))
+}
+
+/// Locates a Grok session directory without requiring its summary file, so
+/// task links work as soon as the native directory exists.
+pub fn session_directory(session_id: &str) -> Option<PathBuf> {
+    let session_id = session_id.trim();
+    if session_id.is_empty() {
+        return None;
+    }
+    let sessions = grok_home_directory().ok()?.join("sessions");
+    let mut fallback = None;
+    for entry in fs::read_dir(sessions).ok()?.flatten() {
+        let candidate = entry.path().join(session_id);
+        if !candidate.is_dir() {
+            continue;
+        }
+        if candidate.join("summary.json").is_file() {
+            return Some(candidate);
+        }
+        if fallback.is_none() {
+            fallback = Some(candidate);
+        }
+    }
+    fallback
 }
 
 fn find_session_directory_in(grok_home: &Path, session_id: &str) -> anyhow::Result<PathBuf> {

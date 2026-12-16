@@ -222,6 +222,8 @@ pub enum ProviderResumeCursor {
     Cursor {
         session_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_file: Option<PathBuf>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         fork_context: Option<String>,
     },
     OpenCode {
@@ -235,6 +237,8 @@ pub enum ProviderResumeCursor {
     },
     Grok {
         session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_file: Option<PathBuf>,
     },
     Kimi {
         session_id: String,
@@ -280,12 +284,16 @@ impl ProviderResumeCursor {
             ProviderKind::Codex => Self::Codex { thread_id: id },
             ProviderKind::Cursor => Self::Cursor {
                 session_id: id,
+                session_file: None,
                 fork_context: None,
             },
             ProviderKind::DeepSeek => Self::DeepSeek { session_id: id },
             ProviderKind::Fx => Self::Fx { session_id: id },
             ProviderKind::OpenCode => Self::OpenCode { session_id: id },
-            ProviderKind::Grok => Self::Grok { session_id: id },
+            ProviderKind::Grok => Self::Grok {
+                session_id: id,
+                session_file: None,
+            },
             ProviderKind::Kimi => Self::Kimi { session_id: id },
             ProviderKind::CommandCode => Self::CommandCode { session_id: id },
             ProviderKind::OhMyPi => Self::OhMyPi {
@@ -324,6 +332,17 @@ impl ProviderResumeCursor {
         }
     }
 
+    pub fn session_file(&self) -> Option<&Path> {
+        match self {
+            Self::Cursor { session_file, .. }
+            | Self::Grok { session_file, .. }
+            | Self::OhMyPi { session_file, .. }
+            | Self::Pi { session_file, .. }
+            | Self::PiRust { session_file, .. } => session_file.as_deref(),
+            _ => None,
+        }
+    }
+
     pub fn native_id(&self) -> &str {
         match self {
             Self::Agy { session_id, .. } => session_id,
@@ -333,7 +352,7 @@ impl ProviderResumeCursor {
             | Self::DeepSeek { session_id }
             | Self::Fx { session_id }
             | Self::OpenCode { session_id }
-            | Self::Grok { session_id }
+            | Self::Grok { session_id, .. }
             | Self::Kimi { session_id }
             | Self::CommandCode { session_id }
             | Self::OhMyPi { session_id, .. }
@@ -5088,6 +5107,7 @@ mod tests {
 
         let cursor = ProviderResumeCursor::Cursor {
             session_id: String::new(),
+            session_file: None,
             fork_context: Some("[]".into()),
         };
         let value = serde_json::to_value(&cursor).unwrap();

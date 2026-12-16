@@ -17,6 +17,23 @@ pub(crate) enum SidebarSessionMenuAction {
     Remove,
 }
 
+fn session_task_link(cursor: Option<&ProviderResumeCursor>) -> Option<String> {
+    cursor
+        .and_then(ProviderResumeCursor::session_file)
+        .map(|path| path.display().to_string())
+}
+
+fn provider_supports_task_link(provider: ProviderKind) -> bool {
+    matches!(
+        provider,
+        ProviderKind::Cursor
+            | ProviderKind::Grok
+            | ProviderKind::OhMyPi
+            | ProviderKind::Pi
+            | ProviderKind::PiRust
+    )
+}
+
 pub(crate) fn sidebar_session_context_menu_items(
     is_pinned: bool,
     is_busy: bool,
@@ -2559,23 +2576,18 @@ impl Padu {
         };
         let is_pinned = session.pinned_at.is_some();
         let is_busy = session.is_busy();
-        let session_file = match session.provider_cursor.as_ref() {
-            Some(ProviderResumeCursor::Pi {
-                session_file: Some(path),
-                ..
-            })
-            | Some(ProviderResumeCursor::PiRust {
-                session_file: Some(path),
-                ..
-            })
-            | Some(ProviderResumeCursor::OhMyPi {
-                session_file: Some(path),
-                ..
-            }) => Some(path.display().to_string()),
-            _ => None,
-        };
-        let (items, actions) =
-            sidebar_session_context_menu_items(is_pinned, is_busy, session_file.is_some());
+        let provider = session.provider;
+        let session_file = session_task_link(session.provider_cursor.as_ref());
+        // Cold sessions load as list projections without their cursor; resolve
+        // the native path lazily when the user asks for the task link.
+        let can_resolve_task_link = session_file.is_none()
+            && session.has_started()
+            && provider_supports_task_link(provider);
+        let (items, actions) = sidebar_session_context_menu_items(
+            is_pinned,
+            is_busy,
+            session_file.is_some() || can_resolve_task_link,
+        );
 
         self.sidebar_session_menu.open(
             session_id,
@@ -2594,11 +2606,57 @@ impl Padu {
                             this.begin_session_rename(session_id, window, cx);
                         }
                         Some(SidebarSessionMenuAction::CopyTaskLink) => {
-                            if let Some(file_path) = session_file.as_deref() {
+                            if let Some(file_path) = session_file.as_ref() {
                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                     file_path.to_owned(),
                                 ));
                                 this.show_success_toast(tr!("session.task_link_copied"));
+                            } else if can_resolve_task_link {
+                                let daemon = this.daemon.clone();
+                                let provider_name = provider.display_name();
+                                cx.spawn(async move |padu, cx| {
+                                    let result = cx
+                                        .background_executor()
+                                        .spawn(async move {
+                                            padu_client::persistence::hydrate_session(
+                                                &daemon, session_id,
+                                            )
+                                        })
+                                        .await;
+                                    let _ = padu.update(cx, |this, cx| {
+                                        let link = match result {
+                                            Ok(Some(session)) => {
+                                                let link = session_task_link(
+                                                    session.provider_cursor.as_ref(),
+                                                );
+                                                if let Some(existing) = this
+                                                    .state
+                                                    .sessions
+                                                    .iter_mut()
+                                                    .find(|row| row.id == session_id)
+                                                {
+                                                    existing.provider_cursor =
+                                                        session.provider_cursor;
+                                                }
+                                                link
+                                            }
+                                            Ok(None) | Err(_) => None,
+                                        };
+                                        if let Some(link) = link {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(link));
+                                            this.show_success_toast(tr!(
+                                                "session.task_link_copied"
+                                            ));
+                                        } else {
+                                            this.show_toast(tr!(
+                                                "errors.provider_session_file_unavailable",
+                                                provider = provider_name
+                                            ));
+                                        }
+                                        cx.notify();
+                                    });
+                                })
+                                .detach();
                             }
                         }
                         Some(SidebarSessionMenuAction::Remove) => {
@@ -3823,5 +3881,30 @@ mod tests {
             Some(SidebarSessionMenuAction::Archive)
         );
         assert!(!pinned_busy_items[1].selectable());
+    }
+
+    #[test]
+    fn session_task_link_reads_supported_cursor_session_files() {
+        use std::path::PathBuf;
+
+        let path = PathBuf::from("/tmp/provider-session");
+        let expected = Some(path.display().to_string());
+        for cursor in [
+            ProviderResumeCursor::Cursor {
+                session_id: "cursor-session".into(),
+                session_file: Some(path.clone()),
+                fork_context: None,
+            },
+            ProviderResumeCursor::Grok {
+                session_id: "grok-session".into(),
+                session_file: Some(path.clone()),
+            },
+            ProviderResumeCursor::PiRust {
+                session_id: "pi-session".into(),
+                session_file: Some(path),
+            },
+        ] {
+            assert_eq!(session_task_link(Some(&cursor)), expected);
+        }
     }
 }

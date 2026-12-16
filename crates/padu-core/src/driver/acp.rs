@@ -611,7 +611,7 @@ async fn run_sdk_connection(
             }
             let native_session_id = session_id.to_string();
             let _ = events.send(DriverEvent::Connected {
-                provider_cursor: Some(ProviderResumeCursor::from_session_id(
+                provider_cursor: Some(crate::model::resume_cursor(
                     provider,
                     native_session_id.clone(),
                 )),

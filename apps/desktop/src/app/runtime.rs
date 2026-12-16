@@ -537,6 +537,7 @@ fn perform_provider_rewind(
         ProviderKind::Grok => {
             let Some(ProviderResumeCursor::Grok {
                 session_id: native_session_id,
+                ..
             }) = request.provider_cursor.as_ref()
             else {
                 anyhow::bail!(tr!(
@@ -840,6 +841,7 @@ fn perform_response_fork(mut request: ResponseForkRequest) -> Result<PreparedRes
             ProviderKind::Grok => {
                 let Some(ProviderResumeCursor::Grok {
                     session_id: native_session_id,
+                    ..
                 }) = request.source.provider_cursor.as_ref()
                 else {
                     anyhow::bail!(tr!(
