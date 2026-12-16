@@ -1314,6 +1314,8 @@ sidebar.archive:
   en: Archive
 sidebar.unknown_project:
   en: Unknown project
+sidebar.new_task_in_project:
+  en: New task in this project
 sidebar.close:
   en: Close sidebar
 sidebar.hide:

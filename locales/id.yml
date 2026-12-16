@@ -583,6 +583,7 @@ sidebar.minutes_ago: "%{count}m"
 sidebar.hours_ago: "%{count}j"
 sidebar.days_ago: "%{count}h"
 sidebar.unknown_project: Proyek tidak dikenal
+sidebar.new_task_in_project: Tugas baru di proyek ini
 sidebar.close: Tutup bilah sisi
 sidebar.hide: Sembunyikan bilah sisi
 sidebar.open: Buka bilah sisi

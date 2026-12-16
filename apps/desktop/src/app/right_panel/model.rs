@@ -430,6 +430,7 @@ pub(crate) fn render_diff_code_row(
         selection.clone(),
         theme.code_wash,
         theme.selection,
+        style.text_size,
         false,
     );
     let gutter = div()

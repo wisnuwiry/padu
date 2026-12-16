@@ -1289,6 +1289,7 @@ impl Padu {
             selection.clone(),
             theme.code_wash,
             theme.selection,
+            12.5,
             false,
         );
         detail.child(

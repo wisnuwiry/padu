@@ -1665,10 +1665,16 @@ pub struct Padu {
     sidebar_project_reveal_counts: HashMap<SidebarGroup, usize>,
     /// Stable keyboard focus for each virtualized sidebar group header.
     sidebar_group_header_focuses: RefCell<HashMap<SidebarGroup, FocusHandle>>,
+    /// Stable keyboard focus for each project's "new task" action in the
+    /// sidebar header.
+    sidebar_project_new_task_focuses: RefCell<HashMap<Uuid, FocusHandle>>,
     /// Stable keyboard focus for each virtualized project-history reveal row.
     sidebar_show_more_focuses: RefCell<HashMap<SidebarGroup, FocusHandle>>,
     /// Stable keyboard focus for each virtualized sidebar session row.
     sidebar_session_focuses: RefCell<HashMap<Uuid, FocusHandle>>,
+    /// Tasks that finished a turn while another task was open and have not
+    /// been opened since. Runtime-only; opening a task clears its entry.
+    unread_completed_sessions: HashSet<Uuid>,
     sidebar_visible: bool,
     sidebar_width: f32,
     right_panel_visible: bool,
@@ -3985,8 +3991,10 @@ impl Padu {
                 sidebar_collapsed_groups: HashSet::new(),
                 sidebar_project_reveal_counts: HashMap::new(),
                 sidebar_group_header_focuses: RefCell::new(HashMap::new()),
+                sidebar_project_new_task_focuses: RefCell::new(HashMap::new()),
                 sidebar_show_more_focuses: RefCell::new(HashMap::new()),
                 sidebar_session_focuses: RefCell::new(HashMap::new()),
+                unread_completed_sessions: HashSet::new(),
                 sidebar_visible,
                 sidebar_width,
                 right_panel_visible,

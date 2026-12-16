@@ -248,6 +248,30 @@ const SIDEBAR_GROUP_CHILD_PADDING: f32 = 25.0;
 /// client paginates project history identically.
 use daemon_sidebar::{SIDEBAR_PROJECT_RECENT_WINDOW_SECONDS, SIDEBAR_PROJECT_REVEAL_BATCH};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum SidebarSessionDotKind {
+    Selected,
+    NeedsApproval,
+    UnreadComplete,
+    Default,
+}
+
+pub(super) fn sidebar_session_dot_kind(
+    selected: bool,
+    status: SessionStatus,
+    unread: bool,
+) -> SidebarSessionDotKind {
+    if selected {
+        SidebarSessionDotKind::Selected
+    } else if status == SessionStatus::Waiting {
+        SidebarSessionDotKind::NeedsApproval
+    } else if unread && status == SessionStatus::Idle {
+        SidebarSessionDotKind::UnreadComplete
+    } else {
+        SidebarSessionDotKind::Default
+    }
+}
+
 /// The session row's trailing time: how long the live turn has been working,
 /// or how long ago the agent last replied. A session that has never replied
 /// shows nothing.
@@ -2064,6 +2088,55 @@ impl Padu {
                 .group_hover(group_name.clone(), |icon| icon.visible()),
         );
 
+        let project_new_task = match group {
+            SidebarGroup::Project(project_id) => {
+                let focus = self
+                    .sidebar_project_new_task_focuses
+                    .borrow_mut()
+                    .entry(project_id)
+                    .or_insert_with(|| cx.focus_handle())
+                    .clone();
+                Some(
+                    div()
+                        .id(SharedString::from(format!(
+                            "sidebar-project-new-task-{project_id}"
+                        )))
+                        .track_focus(&focus)
+                        .tab_index(0)
+                        .flex_none()
+                        .size(sp(22.0))
+                        .rounded(sp(6.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .focus_visible(|style| style.border_1().border_color(theme.accent))
+                        .hover(|style| style.bg(theme.overlay))
+                        .active(|style| style.bg(theme.overlay_strong))
+                        .tooltip(Tooltip::text(tr!("sidebar.new_task_in_project")))
+                        .child(icon("icons/plus.svg", 13.0, theme.text_secondary))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.navigate_workspace_page(WorkspacePage::Conversation, cx);
+                            this.create_session_for(project_id, this.state.last_provider, cx);
+                            let focus = this.composer_focus(cx);
+                            window.focus(&focus, cx);
+                        }))
+                        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                                cx.stop_propagation();
+                                this.navigate_workspace_page(WorkspacePage::Conversation, cx);
+                                this.create_session_for(project_id, this.state.last_provider, cx);
+                                let focus = this.composer_focus(cx);
+                                window.focus(&focus, cx);
+                            }
+                        })),
+                )
+            }
+            _ => None,
+        };
+
         let header = session_group_header(&theme)
             .id(SharedString::from(format!(
                 "sidebar-group-toggle-{group_key}"
@@ -2105,6 +2178,7 @@ impl Padu {
                     )
                     .child(div().flex_1()),
             )
+            .when_some(project_new_task, |element, button| element.child(button))
             .when(first, |element| {
                 element.child(self.render_sidebar_header_actions(cx))
             })
@@ -2682,6 +2756,17 @@ impl Padu {
             goal,
         };
 
+        let dot_kind = sidebar_session_dot_kind(
+            selected,
+            session.status,
+            self.unread_completed_sessions.contains(&session.id),
+        );
+        let dot_color = match dot_kind {
+            SidebarSessionDotKind::Selected => theme.accent,
+            SidebarSessionDotKind::NeedsApproval => theme.warning,
+            SidebarSessionDotKind::UnreadComplete => theme.success,
+            SidebarSessionDotKind::Default => theme.text_tertiary,
+        };
         let dot = div()
             .w(sp(14.0))
             .h(sp(14.0))
@@ -2694,12 +2779,8 @@ impl Padu {
                     .w(sp(6.0))
                     .h(sp(6.0))
                     .rounded_full()
-                    .bg(if selected {
-                        theme.accent
-                    } else {
-                        theme.text_tertiary
-                    })
-                    .when(!selected, |dot| {
+                    .bg(dot_color)
+                    .when(dot_kind == SidebarSessionDotKind::Default, |dot| {
                         dot.group_hover(row_group_id.clone(), |style| {
                             style.bg(theme.text_secondary)
                         })
@@ -3510,6 +3591,30 @@ mod tests {
         let session_text_x = 6.0 + 14.0 + 5.0;
         assert_eq!(header_text_x, SIDEBAR_GROUP_CHILD_PADDING);
         assert_eq!(session_text_x, SIDEBAR_GROUP_CHILD_PADDING);
+    }
+
+    #[test]
+    fn sidebar_session_dot_prioritizes_selection_approval_and_unread() {
+        assert_eq!(
+            sidebar_session_dot_kind(true, SessionStatus::Idle, true),
+            SidebarSessionDotKind::Selected
+        );
+        assert_eq!(
+            sidebar_session_dot_kind(false, SessionStatus::Waiting, true),
+            SidebarSessionDotKind::NeedsApproval
+        );
+        assert_eq!(
+            sidebar_session_dot_kind(false, SessionStatus::Idle, true),
+            SidebarSessionDotKind::UnreadComplete
+        );
+        assert_eq!(
+            sidebar_session_dot_kind(false, SessionStatus::Working, true),
+            SidebarSessionDotKind::Default
+        );
+        assert_eq!(
+            sidebar_session_dot_kind(false, SessionStatus::Idle, false),
+            SidebarSessionDotKind::Default
+        );
     }
 
     #[test]

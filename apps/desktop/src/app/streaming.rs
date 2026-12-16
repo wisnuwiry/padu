@@ -577,6 +577,11 @@ impl Padu {
                         );
                     }
                 }
+                if success && self.state.selected_session != Some(session_id) {
+                    self.unread_completed_sessions.insert(session_id);
+                } else if self.state.selected_session == Some(session_id) {
+                    self.unread_completed_sessions.remove(&session_id);
+                }
                 self.finish_active_turn_with_analytics(
                     session_id,
                     if success {
