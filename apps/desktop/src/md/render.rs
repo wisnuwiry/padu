@@ -161,6 +161,17 @@ impl Metrics {
         self.code_wrap = wrap;
         self
     }
+
+    /// Apply the chat typography settings: `line_height` is a multiple of the
+    /// message text size, `paragraph_spacing` scales the default gap between
+    /// blocks. Both are applied after font scaling so the preference stays
+    /// consistent at every UI font size.
+    pub fn with_chat_typography(mut self, line_height: f32, paragraph_spacing: f32) -> Self {
+        let half = |value: f32| (value * 2.0).round() / 2.0;
+        self.line_height = half((self.text_size * line_height).max(self.text_size));
+        self.block_gap = half((self.block_gap * paragraph_spacing).max(0.0));
+        self
+    }
 }
 
 pub const SANS_FAMILY: &str = ".SystemUIFont";
@@ -190,7 +201,12 @@ fn heading_metrics(level: u8, metrics: &Metrics) -> (f32, f32, FontWeight) {
         _ => (1.0, FontWeight::SEMIBOLD),
     };
     let size = (metrics.text_size * scale).round();
-    (size, (size * 1.42).round(), weight)
+    let body_ratio = if metrics.text_size > 0.0 {
+        metrics.line_height / metrics.text_size
+    } else {
+        1.5
+    };
+    (size, (size * body_ratio * (1.42 / 1.5)).round(), weight)
 }
 
 // ── Palette ────────────────────────────────────────────────────────────────

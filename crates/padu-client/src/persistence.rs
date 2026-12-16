@@ -189,8 +189,16 @@ fn default_code_font_size() -> f32 {
     DEFAULT_CODE_FONT_SIZE
 }
 
-fn default_chat_content_width() -> f32 {
-    DEFAULT_CHAT_CONTENT_WIDTH
+fn default_chat_content_width_percent() -> f32 {
+    DEFAULT_CHAT_CONTENT_WIDTH_PERCENT
+}
+
+fn default_chat_line_height() -> f32 {
+    DEFAULT_CHAT_LINE_HEIGHT
+}
+
+fn default_chat_paragraph_spacing() -> f32 {
+    DEFAULT_CHAT_PARAGRAPH_SPACING
 }
 
 fn default_analytics_enabled() -> bool {
@@ -386,10 +394,18 @@ pub struct AppSettings {
     /// blocks. When off those surfaces scroll horizontally instead.
     #[serde(default = "default_code_word_wrap")]
     pub code_word_wrap: bool,
-    /// Maximum width of the conversation column (messages and composer),
-    /// in pixels. Wider windows centre the column.
-    #[serde(default = "default_chat_content_width")]
-    pub chat_content_width: f32,
+    /// Width of the conversation column (messages and composer) as a
+    /// percentage of the available conversation area. Wider windows keep the
+    /// column centred and proportional.
+    #[serde(default = "default_chat_content_width_percent")]
+    pub chat_content_width_percent: f32,
+    /// Line height of chat prose, as a multiple of the message text size.
+    #[serde(default = "default_chat_line_height")]
+    pub chat_line_height: f32,
+    /// Vertical gap between blocks inside chat messages, as a multiple of
+    /// the default block gap.
+    #[serde(default = "default_chat_paragraph_spacing")]
+    pub chat_paragraph_spacing: f32,
     pub daemon_exposure: DaemonExposureSettings,
     /// Preferred target of the header's "open project in app" control, by
     /// catalog id. `None` — and an id no longer installed — fall back to the
@@ -422,7 +438,9 @@ impl Default for AppSettings {
             ui_font_size: DEFAULT_UI_FONT_SIZE,
             code_font_size: DEFAULT_CODE_FONT_SIZE,
             code_word_wrap: default_code_word_wrap(),
-            chat_content_width: DEFAULT_CHAT_CONTENT_WIDTH,
+            chat_content_width_percent: DEFAULT_CHAT_CONTENT_WIDTH_PERCENT,
+            chat_line_height: DEFAULT_CHAT_LINE_HEIGHT,
+            chat_paragraph_spacing: DEFAULT_CHAT_PARAGRAPH_SPACING,
             daemon_exposure: DaemonExposureSettings::default(),
             open_in_app: None,
             hosts: Vec::new(),
@@ -487,9 +505,17 @@ pub const DEFAULT_CODE_FONT_SIZE: f32 = 13.0;
 pub const MIN_FONT_SIZE: f32 = 9.0;
 pub const MAX_FONT_SIZE: f32 = 32.0;
 
-pub const DEFAULT_CHAT_CONTENT_WIDTH: f32 = 720.0;
-pub const MIN_CHAT_CONTENT_WIDTH: f32 = 480.0;
-pub const MAX_CHAT_CONTENT_WIDTH: f32 = 1600.0;
+pub const DEFAULT_CHAT_CONTENT_WIDTH_PERCENT: f32 = 75.0;
+pub const MIN_CHAT_CONTENT_WIDTH_PERCENT: f32 = 30.0;
+pub const MAX_CHAT_CONTENT_WIDTH_PERCENT: f32 = 100.0;
+
+pub const DEFAULT_CHAT_LINE_HEIGHT: f32 = 1.5;
+pub const MIN_CHAT_LINE_HEIGHT: f32 = 1.0;
+pub const MAX_CHAT_LINE_HEIGHT: f32 = 2.5;
+
+pub const DEFAULT_CHAT_PARAGRAPH_SPACING: f32 = 1.0;
+pub const MIN_CHAT_PARAGRAPH_SPACING: f32 = 0.0;
+pub const MAX_CHAT_PARAGRAPH_SPACING: f32 = 3.0;
 
 /// Bounds a possibly hand-edited font size to something the layout survives.
 fn sanitized_font_size(size: f32, fallback: f32) -> f32 {
@@ -508,16 +534,47 @@ pub fn sanitized_code_font_size(size: f32) -> f32 {
     sanitized_font_size(size, DEFAULT_CODE_FONT_SIZE)
 }
 
-/// Bounds the conversation column width. The width is the maximum readable
-/// line length; narrower windows still clamp the column to the viewport.
-pub fn sanitized_chat_content_width(width: f32) -> f32 {
-    if width.is_finite() {
-        width
-            .round()
-            .clamp(MIN_CHAT_CONTENT_WIDTH, MAX_CHAT_CONTENT_WIDTH)
+/// Bounds the conversation column width percentage.
+pub fn sanitized_chat_content_width_percent(percent: f32) -> f32 {
+    if percent.is_finite() {
+        percent.round().clamp(
+            MIN_CHAT_CONTENT_WIDTH_PERCENT,
+            MAX_CHAT_CONTENT_WIDTH_PERCENT,
+        )
     } else {
-        DEFAULT_CHAT_CONTENT_WIDTH
+        DEFAULT_CHAT_CONTENT_WIDTH_PERCENT
     }
+}
+
+fn sanitized_stepped(value: f32, step: f32, min: f32, max: f32, fallback: f32) -> f32 {
+    if !value.is_finite() {
+        return fallback;
+    }
+    let steps = ((value.clamp(min, max) - min) / step).round();
+    let snapped = (min + steps * step).clamp(min, max);
+    (snapped * 1000.0).round() / 1000.0
+}
+
+/// Bounds chat line height to a readable multiplier of the message text size.
+pub fn sanitized_chat_line_height(height: f32) -> f32 {
+    sanitized_stepped(
+        height,
+        0.05,
+        MIN_CHAT_LINE_HEIGHT,
+        MAX_CHAT_LINE_HEIGHT,
+        DEFAULT_CHAT_LINE_HEIGHT,
+    )
+}
+
+/// Bounds the multiplier applied to the default chat paragraph gap.
+pub fn sanitized_chat_paragraph_spacing(spacing: f32) -> f32 {
+    sanitized_stepped(
+        spacing,
+        0.1,
+        MIN_CHAT_PARAGRAPH_SPACING,
+        MAX_CHAT_PARAGRAPH_SPACING,
+        DEFAULT_CHAT_PARAGRAPH_SPACING,
+    )
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -610,8 +667,12 @@ pub struct PersistedState {
     /// blocks. When off those surfaces scroll horizontally instead.
     #[serde(default = "default_code_word_wrap")]
     pub code_word_wrap: bool,
-    #[serde(default = "default_chat_content_width")]
-    pub chat_content_width: f32,
+    #[serde(default = "default_chat_content_width_percent")]
+    pub chat_content_width_percent: f32,
+    #[serde(default = "default_chat_line_height")]
+    pub chat_line_height: f32,
+    #[serde(default = "default_chat_paragraph_spacing")]
+    pub chat_paragraph_spacing: f32,
     #[serde(default)]
     pub daemon_exposure: DaemonExposureSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -728,7 +789,9 @@ impl PersistedState {
             ui_font_size: DEFAULT_UI_FONT_SIZE,
             code_font_size: DEFAULT_CODE_FONT_SIZE,
             code_word_wrap: default_code_word_wrap(),
-            chat_content_width: DEFAULT_CHAT_CONTENT_WIDTH,
+            chat_content_width_percent: DEFAULT_CHAT_CONTENT_WIDTH_PERCENT,
+            chat_line_height: DEFAULT_CHAT_LINE_HEIGHT,
+            chat_paragraph_spacing: DEFAULT_CHAT_PARAGRAPH_SPACING,
             daemon_exposure: DaemonExposureSettings::default(),
             open_in_app: None,
             hosts: Vec::new(),
@@ -863,7 +926,9 @@ impl PersistedState {
             ui_font_size: self.ui_font_size,
             code_font_size: self.code_font_size,
             code_word_wrap: self.code_word_wrap,
-            chat_content_width: self.chat_content_width,
+            chat_content_width_percent: self.chat_content_width_percent,
+            chat_line_height: self.chat_line_height,
+            chat_paragraph_spacing: self.chat_paragraph_spacing,
             daemon_exposure: self.daemon_exposure.clone(),
             open_in_app: self.open_in_app.clone(),
             hosts: self.hosts.clone(),
@@ -910,7 +975,11 @@ impl PersistedState {
         self.ui_font_size = sanitized_ui_font_size(settings.ui_font_size);
         self.code_font_size = sanitized_code_font_size(settings.code_font_size);
         self.code_word_wrap = settings.code_word_wrap;
-        self.chat_content_width = sanitized_chat_content_width(settings.chat_content_width);
+        self.chat_content_width_percent =
+            sanitized_chat_content_width_percent(settings.chat_content_width_percent);
+        self.chat_line_height = sanitized_chat_line_height(settings.chat_line_height);
+        self.chat_paragraph_spacing =
+            sanitized_chat_paragraph_spacing(settings.chat_paragraph_spacing);
         self.daemon_exposure = settings.daemon_exposure;
         self.open_in_app = settings.open_in_app;
         self.hosts = settings.hosts;
@@ -1720,12 +1789,38 @@ mod tests {
         assert_eq!(sanitized_code_font_size(32.0), 32.0);
         assert_eq!(sanitized_ui_font_size(1.0), MIN_FONT_SIZE);
         assert_eq!(sanitized_code_font_size(f32::NAN), DEFAULT_CODE_FONT_SIZE);
-        assert_eq!(sanitized_chat_content_width(100.0), MIN_CHAT_CONTENT_WIDTH);
-        assert_eq!(sanitized_chat_content_width(5000.0), MAX_CHAT_CONTENT_WIDTH);
-        assert_eq!(sanitized_chat_content_width(812.4), 812.0);
         assert_eq!(
-            sanitized_chat_content_width(f32::INFINITY),
-            DEFAULT_CHAT_CONTENT_WIDTH
+            sanitized_chat_content_width_percent(10.0),
+            MIN_CHAT_CONTENT_WIDTH_PERCENT
+        );
+        assert_eq!(
+            sanitized_chat_content_width_percent(500.0),
+            MAX_CHAT_CONTENT_WIDTH_PERCENT
+        );
+        assert_eq!(sanitized_chat_content_width_percent(72.4), 72.0);
+        assert_eq!(
+            sanitized_chat_content_width_percent(f32::INFINITY),
+            DEFAULT_CHAT_CONTENT_WIDTH_PERCENT
+        );
+        assert_eq!(sanitized_chat_line_height(0.2), MIN_CHAT_LINE_HEIGHT);
+        assert_eq!(sanitized_chat_line_height(9.0), MAX_CHAT_LINE_HEIGHT);
+        assert_eq!(sanitized_chat_line_height(1.62), 1.6);
+        assert_eq!(
+            sanitized_chat_line_height(f32::NAN),
+            DEFAULT_CHAT_LINE_HEIGHT
+        );
+        assert_eq!(
+            sanitized_chat_paragraph_spacing(0.04),
+            MIN_CHAT_PARAGRAPH_SPACING
+        );
+        assert_eq!(
+            sanitized_chat_paragraph_spacing(9.0),
+            MAX_CHAT_PARAGRAPH_SPACING
+        );
+        assert_eq!(sanitized_chat_paragraph_spacing(1.24), 1.2);
+        assert_eq!(
+            sanitized_chat_paragraph_spacing(f32::INFINITY),
+            DEFAULT_CHAT_PARAGRAPH_SPACING
         );
     }
 

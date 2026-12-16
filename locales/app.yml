@@ -978,7 +978,15 @@ settings.code_font_size_description:
 settings.chat_content_width:
   en: Chat content width
 settings.chat_content_width_description:
-  en: Maximum width of messages and the composer; wider windows centre the conversation
+  en: Width of messages and the composer as a percentage of the conversation area
+settings.chat_line_height:
+  en: Chat line height
+settings.chat_line_height_description:
+  en: Line spacing of message text, as a multiple of the font size
+settings.chat_paragraph_spacing:
+  en: Paragraph spacing
+settings.chat_paragraph_spacing_description:
+  en: Vertical gap between paragraphs and blocks inside messages
 settings.code_word_wrap:
   en: Word wrap
 settings.code_word_wrap_description:

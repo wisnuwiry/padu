@@ -2,17 +2,18 @@ use super::*;
 
 /// Target layout width for transcript rows given viewport, sidebar, and dock widths.
 /// While the right panel is in fullscreen mode, the dock is hidden so the right dock width
-/// is 0.
+/// is 0. The chat width is a percentage of the remaining conversation area.
 pub(super) fn calculate_transcript_content_width(
     viewport_width: f32,
     sidebar_width: f32,
     right_panel_width: f32,
     fullscreen: bool,
-    content_max_width: f32,
+    content_width_percent: f32,
     row_inset: f32,
 ) -> Pixels {
     let right_dock = if fullscreen { 0.0 } else { right_panel_width };
-    px((viewport_width - sidebar_width - right_dock - row_inset).clamp(1.0, content_max_width))
+    let available = (viewport_width - sidebar_width - right_dock - row_inset).max(1.0);
+    px((available * content_width_percent / 100.0).max(1.0))
 }
 
 impl Padu {
@@ -348,7 +349,7 @@ impl Padu {
             sidebar_width,
             right_panel_width,
             self.right_panel_fullscreen_active(),
-            self.state.chat_content_width,
+            self.state.chat_content_width_percent,
             row_inset,
         );
         let previous = self.transcript_layout_width.replace(content_width);
@@ -1300,14 +1301,18 @@ mod tests {
     #[test]
     fn transcript_layout_width_ignores_right_dock_in_fullscreen() {
         let docked_width =
-            calculate_transcript_content_width(1200.0, 200.0, 400.0, false, 720.0, 40.0);
-        assert_eq!(docked_width, px(560.0));
+            calculate_transcript_content_width(1200.0, 200.0, 400.0, false, 75.0, 40.0);
+        assert_eq!(docked_width, px(420.0));
 
         let fullscreen_width =
-            calculate_transcript_content_width(1200.0, 200.0, 1000.0, true, 720.0, 40.0);
+            calculate_transcript_content_width(1200.0, 200.0, 1000.0, true, 75.0, 40.0);
         assert_eq!(fullscreen_width, px(720.0));
 
-        let tiny_width = calculate_transcript_content_width(200.0, 180.0, 0.0, false, 720.0, 40.0);
+        let half_width =
+            calculate_transcript_content_width(1200.0, 200.0, 400.0, false, 50.0, 40.0);
+        assert_eq!(half_width, px(280.0));
+
+        let tiny_width = calculate_transcript_content_width(200.0, 180.0, 0.0, false, 75.0, 40.0);
         assert_eq!(tiny_width, px(1.0));
     }
 }

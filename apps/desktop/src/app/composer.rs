@@ -84,7 +84,9 @@ impl Padu {
             div().px(sp(20.0)).pb(sp(8.0)).child(
                 div()
                     .w_full()
-                    .max_w(px(self.state.chat_content_width))
+                    .max_w(gpui::relative(
+                        self.state.chat_content_width_percent / 100.0,
+                    ))
                     .mx_auto()
                     .p(sp(12.0))
                     .rounded(sp(12.0))
@@ -326,7 +328,9 @@ impl Padu {
             div()
                 .id(SharedString::from(format!("user-input-{request_id}")))
                 .w_full()
-                .max_w(px(self.state.chat_content_width))
+                .max_w(gpui::relative(
+                    self.state.chat_content_width_percent / 100.0,
+                ))
                 .mx_auto()
                 .px(sp(14.0))
                 .pt(sp(12.0))
@@ -471,7 +475,9 @@ impl Padu {
         div().px(sp(20.0)).pb(sp(8.0)).child(
             div()
                 .w_full()
-                .max_w(px(self.state.chat_content_width))
+                .max_w(gpui::relative(
+                    self.state.chat_content_width_percent / 100.0,
+                ))
                 .mx_auto()
                 .p(sp(13.0))
                 .rounded(sp(12.0))
@@ -2934,7 +2940,9 @@ impl Padu {
             div().flex_none().px(sp(20.0)).child(
                 div()
                     .w_full()
-                    .max_w(px(self.state.chat_content_width))
+                    .max_w(gpui::relative(
+                        self.state.chat_content_width_percent / 100.0,
+                    ))
                     .mx_auto()
                     .px(sp(14.0))
                     .child(
@@ -2991,7 +2999,9 @@ impl Padu {
         div().flex_none().px(sp(20.0)).child(
             div()
                 .w_full()
-                .max_w(px(self.state.chat_content_width))
+                .max_w(gpui::relative(
+                    self.state.chat_content_width_percent / 100.0,
+                ))
                 .mx_auto()
                 .rounded(sp(13.0))
                 .border_1()
@@ -3812,7 +3822,9 @@ impl Padu {
             .child(
                 div()
                     .w_full()
-                    .max_w(px(self.state.chat_content_width))
+                    .max_w(gpui::relative(
+                        self.state.chat_content_width_percent / 100.0,
+                    ))
                     .mx_auto()
                     .min_h(sp(28.0))
                     .py(sp(2.0))

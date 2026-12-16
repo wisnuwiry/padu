@@ -304,11 +304,15 @@ impl Padu {
         let navigation_rail = NAVIGATION_RAIL_ENABLED.then(|| {
             let viewport_size = viewport_bounds.size;
             let navigation_turns = self.navigation_turns();
+            let row_inset = 2.0 * f32::from(sp(20.0).to_pixels(window.rem_size()));
+            let content_width = (chat_viewport_width - row_inset).max(1.0)
+                * self.state.chat_content_width_percent
+                / 100.0;
             let navigation_rail_visible = should_show_navigation_rail(
                 transcript_scrollable,
                 navigation_turns.len(),
                 chat_viewport_width,
-                self.state.chat_content_width,
+                content_width,
             );
             let scroll_top_row = transcript_rows.logical_scroll_top().item_ix;
             let turn_rows = navigation_turns
@@ -1470,6 +1474,16 @@ impl Padu {
             .with_code_wrap(self.state.code_word_wrap)
     }
 
+    /// [`Self::scaled_markdown_metrics`] with the user's chat line-height and
+    /// paragraph-spacing preferences applied. Used by the transcript's message
+    /// prose and secondary reasoning/tool-detail markdown.
+    pub(super) fn scaled_chat_markdown_metrics(&self, metrics: MarkdownMetrics) -> MarkdownMetrics {
+        self.scaled_markdown_metrics(metrics).with_chat_typography(
+            self.state.chat_line_height,
+            self.state.chat_paragraph_spacing,
+        )
+    }
+
     /// Mono text scale for plain tool-output sections: the code font size
     /// itself, the way every dedicated code surface takes it.
     fn activity_mono_text(&self) -> (f32, f32) {
@@ -1618,7 +1632,7 @@ impl Padu {
                         .collect();
                     let attachments_can_reveal = !self.daemon.is_remote();
                     let metrics =
-                        self.scaled_markdown_metrics(if message.role == MessageRole::User {
+                        self.scaled_chat_markdown_metrics(if message.role == MessageRole::User {
                             MarkdownMetrics::USER_MESSAGE
                         } else {
                             MarkdownMetrics::BODY
@@ -1716,7 +1730,9 @@ impl Padu {
             .child(
                 div()
                     .w_full()
-                    .max_w(px(self.state.chat_content_width))
+                    .max_w(gpui::relative(
+                        self.state.chat_content_width_percent / 100.0,
+                    ))
                     .min_w_0()
                     .child(inner),
             );
@@ -2506,7 +2522,7 @@ impl Padu {
                 let ctx = self.markdown_ctx(
                     format!("reasoning-{id}"),
                     &palette,
-                    self.scaled_markdown_metrics(MarkdownMetrics::COMPACT),
+                    self.scaled_chat_markdown_metrics(MarkdownMetrics::COMPACT),
                     reasoning_live && !cx.reduce_motion(),
                 );
                 let reasoning_viewport = self
@@ -2608,7 +2624,7 @@ impl Padu {
                 let ctx = self.markdown_ctx(
                     format!("activity-{id}"),
                     &palette,
-                    self.scaled_markdown_metrics(MarkdownMetrics::COMPACT),
+                    self.scaled_chat_markdown_metrics(MarkdownMetrics::COMPACT),
                     false,
                 );
                 let (mono_size, mono_line) = self.activity_mono_text();

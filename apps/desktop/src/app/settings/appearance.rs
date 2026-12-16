@@ -234,11 +234,38 @@ fn render_background_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) 
         .into_any_element()
 }
 
-fn font_size_slider(
+#[derive(Clone, Copy)]
+enum SliderFormat {
+    Pixels,
+    Percent,
+    LineHeight,
+    Spacing,
+}
+
+impl SliderFormat {
+    fn label(self, value: f32) -> String {
+        match self {
+            Self::Pixels => font_size_label(value),
+            Self::Percent => format!("{value:.0}%"),
+            Self::LineHeight => format!("{value:.2}×"),
+            Self::Spacing => format!("{value:.1}×"),
+        }
+    }
+}
+
+fn snap_slider_value(value: f32, min: f32, max: f32, step: f32) -> f32 {
+    let steps = ((value.clamp(min, max) - min) / step).round();
+    let snapped = (min + steps * step).clamp(min, max);
+    (snapped * 1000.0).round() / 1000.0
+}
+
+fn setting_slider(
     id_prefix: &'static str,
     value: f32,
     min: f32,
     max: f32,
+    step: f32,
+    format: SliderFormat,
     theme: Theme,
     bezel_theme: &bezel::theme::Theme,
     on_change: impl Fn(f32, &mut Window, &mut App) + 'static,
@@ -275,7 +302,7 @@ fn font_size_slider(
         })
         .on_drag_move(move |event: &DragMoveEvent<SliderDrag>, window, cx| {
             if let Some(fraction) = slider_fraction(event, drag_id.clone(), cx) {
-                let next = (min + fraction * (max - min)).round().clamp(min, max);
+                let next = snap_slider_value(min + fraction * (max - min), min, max, step);
                 drag_move_on_change(next, window, cx);
             }
         })
@@ -286,13 +313,14 @@ fn font_size_slider(
                     if bounds.size.width > px(0.0) {
                         let fraction = ((event.position.x - bounds.left()) / bounds.size.width)
                             .clamp(0.0, 1.0);
-                        let next = (min + fraction * (max - min)).round().clamp(min, max);
+                        let next = snap_slider_value(min + fraction * (max - min), min, max, step);
                         mouse_down_on_change(next, window, cx);
                     }
                 }
             },
         );
 
+    let step_label = format.label(value);
     div()
         .w(sp(180.0))
         .max_w(gpui::relative(0.55))
@@ -308,7 +336,7 @@ fn font_size_slider(
                 .text_size(sp(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
-                .child(font_size_label(value)),
+                .child(step_label),
         )
         .child(
             div()
@@ -320,8 +348,8 @@ fn font_size_slider(
                 .focus_visible(|style| style.bg(theme.overlay))
                 .on_key_down(move |event: &KeyDownEvent, window, cx| {
                     let next = match event.keystroke.key.as_str() {
-                        "left" | "down" => Some((value - 1.0).max(min)),
-                        "right" | "up" => Some((value + 1.0).min(max)),
+                        "left" | "down" => Some(snap_slider_value(value - step, min, max, step)),
+                        "right" | "up" => Some(snap_slider_value(value + step, min, max, step)),
                         "home" => Some(min),
                         "end" => Some(max),
                         _ => None,
@@ -334,6 +362,28 @@ fn font_size_slider(
                 .child(slider_control),
         )
         .into_any_element()
+}
+
+fn font_size_slider(
+    id_prefix: &'static str,
+    value: f32,
+    min: f32,
+    max: f32,
+    theme: Theme,
+    bezel_theme: &bezel::theme::Theme,
+    on_change: impl Fn(f32, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    setting_slider(
+        id_prefix,
+        value,
+        min,
+        max,
+        1.0,
+        SliderFormat::Pixels,
+        theme,
+        bezel_theme,
+        on_change,
+    )
 }
 
 fn background_adjuster(
@@ -839,18 +889,56 @@ impl Padu {
             },
         );
 
-        let selected_chat_content_width = self.state.chat_content_width;
+        let selected_chat_content_width_percent = self.state.chat_content_width_percent;
         let weak_chat_width = cx.entity().downgrade();
-        let chat_content_width_slider = font_size_slider(
+        let chat_content_width_slider = setting_slider(
             "chat-content-width",
-            selected_chat_content_width,
-            padu_client::persistence::MIN_CHAT_CONTENT_WIDTH,
-            padu_client::persistence::MAX_CHAT_CONTENT_WIDTH,
+            selected_chat_content_width_percent,
+            padu_client::persistence::MIN_CHAT_CONTENT_WIDTH_PERCENT,
+            padu_client::persistence::MAX_CHAT_CONTENT_WIDTH_PERCENT,
+            1.0,
+            SliderFormat::Percent,
             theme,
             bezel_theme,
-            move |width, _, cx| {
+            move |percent, _, cx| {
                 let _ = weak_chat_width.update(cx, |this, cx| {
-                    this.set_chat_content_width(width, cx);
+                    this.set_chat_content_width_percent(percent, cx);
+                });
+            },
+        );
+
+        let selected_chat_line_height = self.state.chat_line_height;
+        let weak_chat_line_height = cx.entity().downgrade();
+        let chat_line_height_slider = setting_slider(
+            "chat-line-height",
+            selected_chat_line_height,
+            padu_client::persistence::MIN_CHAT_LINE_HEIGHT,
+            padu_client::persistence::MAX_CHAT_LINE_HEIGHT,
+            0.05,
+            SliderFormat::LineHeight,
+            theme,
+            bezel_theme,
+            move |height, _, cx| {
+                let _ = weak_chat_line_height.update(cx, |this, cx| {
+                    this.set_chat_line_height(height, cx);
+                });
+            },
+        );
+
+        let selected_chat_paragraph_spacing = self.state.chat_paragraph_spacing;
+        let weak_chat_paragraph_spacing = cx.entity().downgrade();
+        let chat_paragraph_spacing_slider = setting_slider(
+            "chat-paragraph-spacing",
+            selected_chat_paragraph_spacing,
+            padu_client::persistence::MIN_CHAT_PARAGRAPH_SPACING,
+            padu_client::persistence::MAX_CHAT_PARAGRAPH_SPACING,
+            0.1,
+            SliderFormat::Spacing,
+            theme,
+            bezel_theme,
+            move |spacing, _, cx| {
+                let _ = weak_chat_paragraph_spacing.update(cx, |this, cx| {
+                    this.set_chat_paragraph_spacing(spacing, cx);
                 });
             },
         );
@@ -973,6 +1061,70 @@ impl Padu {
                     )
                     .child(chat_content_width_slider),
             )
+            .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
+            .child(
+                div()
+                    .w_full()
+                    .min_h(sp(60.0))
+                    .px(sp(20.0))
+                    .py(sp(12.0))
+                    .flex()
+                    .items_center()
+                    .gap(sp(24.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_size(sp(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme.text)
+                                    .child(tr!("settings.chat_line_height")),
+                            )
+                            .child(
+                                div()
+                                    .mt(sp(5.0))
+                                    .text_size(sp(12.5))
+                                    .line_height(sp(18.0))
+                                    .text_color(theme.text_secondary)
+                                    .child(tr!("settings.chat_line_height_description")),
+                            ),
+                    )
+                    .child(chat_line_height_slider),
+            )
+            .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
+            .child(
+                div()
+                    .w_full()
+                    .min_h(sp(60.0))
+                    .px(sp(20.0))
+                    .py(sp(12.0))
+                    .flex()
+                    .items_center()
+                    .gap(sp(24.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_size(sp(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme.text)
+                                    .child(tr!("settings.chat_paragraph_spacing")),
+                            )
+                            .child(
+                                div()
+                                    .mt(sp(5.0))
+                                    .text_size(sp(12.5))
+                                    .line_height(sp(18.0))
+                                    .text_color(theme.text_secondary)
+                                    .child(tr!("settings.chat_paragraph_spacing_description")),
+                            ),
+                    )
+                    .child(chat_paragraph_spacing_slider),
+            )
             .into_any_element();
 
         div()
@@ -1022,12 +1174,36 @@ impl Padu {
         cx.notify();
     }
 
-    fn set_chat_content_width(&mut self, width: f32, cx: &mut Context<Self>) {
-        let width = padu_client::persistence::sanitized_chat_content_width(width);
-        if self.state.chat_content_width == width {
+    fn set_chat_content_width_percent(&mut self, percent: f32, cx: &mut Context<Self>) {
+        let percent = padu_client::persistence::sanitized_chat_content_width_percent(percent);
+        if self.state.chat_content_width_percent == percent {
             return;
         }
-        self.state.chat_content_width = width;
+        self.state.chat_content_width_percent = percent;
+        self.transcript_layout_width.set(Pixels::ZERO);
+        self.reset_transcript_rows(self.transcript_row_count());
+        self.save();
+        cx.notify();
+    }
+
+    fn set_chat_line_height(&mut self, height: f32, cx: &mut Context<Self>) {
+        let height = padu_client::persistence::sanitized_chat_line_height(height);
+        if self.state.chat_line_height == height {
+            return;
+        }
+        self.state.chat_line_height = height;
+        self.remeasure_font_sized_surfaces();
+        self.save();
+        cx.notify();
+    }
+
+    fn set_chat_paragraph_spacing(&mut self, spacing: f32, cx: &mut Context<Self>) {
+        let spacing = padu_client::persistence::sanitized_chat_paragraph_spacing(spacing);
+        if self.state.chat_paragraph_spacing == spacing {
+            return;
+        }
+        self.state.chat_paragraph_spacing = spacing;
+        self.remeasure_font_sized_surfaces();
         self.save();
         cx.notify();
     }

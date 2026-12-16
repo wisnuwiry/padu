@@ -2538,7 +2538,9 @@ impl Padu {
         new_state.ui_font_size = self.state.ui_font_size;
         new_state.code_font_size = self.state.code_font_size;
         new_state.code_word_wrap = self.state.code_word_wrap;
-        new_state.chat_content_width = self.state.chat_content_width;
+        new_state.chat_content_width_percent = self.state.chat_content_width_percent;
+        new_state.chat_line_height = self.state.chat_line_height;
+        new_state.chat_paragraph_spacing = self.state.chat_paragraph_spacing;
         new_state.daemon_exposure = self.state.daemon_exposure.clone();
         new_state.open_in_app = self.state.open_in_app.clone();
         new_state.sidebar_visible = self.state.sidebar_visible;
