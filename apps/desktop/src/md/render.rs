@@ -1484,6 +1484,38 @@ fn layout_missing(layout: &TextLayout) -> bool {
     layout.line_layouts().is_empty()
 }
 
+/// Byte offset of the caret boundary *closest* to `position`, i.e. the 50%
+/// rule for selecting a character.
+///
+/// `TextLayout::index_for_position` floors to the start of the glyph under the
+/// pointer (`index_for_x`), so a drag only includes that glyph after the mouse
+/// has crossed almost its entire width. Selection must instead snap to the
+/// nearest boundary — the shaped line's `closest_index_for_position` does
+/// exactly that, including across soft-wrap rows.
+fn closest_index_for_position(layout: &TextLayout, position: Point<Pixels>) -> usize {
+    let end = layout.len();
+    if layout_missing(layout) {
+        return 0;
+    }
+    let bounds = layout.bounds();
+    let line_height = layout.line_height();
+    let mut line_origin = bounds.origin;
+    let mut line_start_ix = 0;
+    for line in layout.line_layouts() {
+        let line_bottom = line_origin.y + line.size(line_height).height;
+        if position.y > line_bottom {
+            line_origin.y = line_bottom;
+            line_start_ix += line.len() + 1;
+            continue;
+        }
+        let index = match line.closest_index_for_position(position - line_origin, line_height) {
+            Ok(index) | Err(index) => index,
+        };
+        return (line_start_ix + index).min(end);
+    }
+    line_start_ix.saturating_sub(1).min(end)
+}
+
 /// The registry entry containing `position`, else the nearest by vertical
 /// distance so a drag through a gutter or between blocks clamps sensibly.
 fn registry_point(
@@ -1511,12 +1543,7 @@ fn registry_point(
         }
     }
     let (index, _) = best?;
-    let offset = match registry.entries()[index]
-        .geometry
-        .index_for_position(position)
-    {
-        Ok(offset) | Err(offset) => offset,
-    };
+    let offset = closest_index_for_position(&registry.entries()[index].geometry, position);
     Some((index, offset))
 }
 
@@ -1556,9 +1583,7 @@ pub fn install_selection_input(window: &mut Window, state: &TranscriptSelection)
             let mut selection = state.selection.borrow_mut();
             match hit {
                 Some((_, entry)) => {
-                    let offset = match entry.geometry.index_for_position(event.position) {
-                        Ok(offset) | Err(offset) => offset,
-                    };
+                    let offset = closest_index_for_position(&entry.geometry, event.position);
                     match event.click_count {
                         2 => selection.begin_with_span(
                             entry.key.clone(),
@@ -3247,6 +3272,51 @@ mod tests {
             rects.iter().all(|rect| rect.left() == left),
             "a full selection must include each wrapped row's first glyph: {rects:?}"
         );
+    }
+
+    /// Dragging across a character must commit it once the pointer passes the
+    /// glyph's midpoint, not ~all of its width. GPUI's `index_for_position`
+    /// floors to the glyph start; selection uses the closest boundary instead.
+    #[gpui::test]
+    fn selection_hit_test_snaps_to_the_nearest_glyph_boundary(cx: &mut TestAppContext) {
+        struct TestWindow;
+
+        impl gpui::Render for TestWindow {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+
+        let (_, cx) = cx.add_window_view(|_, _| TestWindow);
+        let text: SharedString = "abcd".into();
+        let styled = StyledText::new(text.clone());
+        let layout = styled.layout().clone();
+
+        cx.draw(Point::default(), size(px(200.0), px(40.0)), move |_, _| {
+            div()
+                .w(px(200.0))
+                .text_size(px(14.0))
+                .line_height(px(20.0))
+                .child(styled)
+        });
+
+        let lines = layout.line_layouts();
+        let glyphs = &lines[0].unwrapped_layout.runs[0].glyphs;
+        let first_x = f32::from(glyphs[0].position.x);
+        let second_x = f32::from(glyphs[1].position.x);
+        assert!(second_x > first_x);
+        let bounds = layout.bounds();
+        let at = |fraction: f32| {
+            point(
+                bounds.left() + px(first_x + (second_x - first_x) * fraction),
+                bounds.top() + px(5.0),
+            )
+        };
+
+        assert_eq!(closest_index_for_position(&layout, at(0.4)), 0);
+        assert_eq!(closest_index_for_position(&layout, at(0.6)), 1);
+        // The old floor-based lookup still sits before the glyph at 60%.
+        assert_eq!(layout.index_for_position(at(0.6)).unwrap_or_else(|i| i), 0);
     }
 
     /// Highlighting must never change the shaped length of a code block, or a
