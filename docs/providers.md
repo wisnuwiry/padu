@@ -79,7 +79,7 @@ A runtime — and with it that session's provider process — is dropped when:
 | The session is deleted | [src/app/sessions.rs:178](../src/app/sessions.rs#L178) |
 | A rewind or branch leaves the driver on a stale native session | [src/app/runtime.rs](../src/app/runtime.rs) |
 | The driver reports `ProcessExited` (the handler returns `false`, so the runtime is not reinserted) | [src/app/streaming.rs:352](../src/app/streaming.rs#L352) |
-| Nobody has touched the session for 30 minutes | `reap_idle_sessions`, [src/app/runtime.rs](../src/app/runtime.rs) |
+| Nobody has touched the session for 5 minutes | `reap_idle_sessions`, [src/app/runtime.rs](../src/app/runtime.rs) |
 | Padu quits | `cx.quit()` |
 
 Stop drops the runtime for Codex, whose app-server owns the Computer Use process
@@ -103,7 +103,7 @@ tightening what an already-running agent may touch deserves a fresh thread. T3
 Code draws the line in the same place — it restarts on `runtimeModeChanged` and
 keeps the session only for a model change the adapter declares it can switch.
 
-The idle sweep runs at most every 5 minutes off the existing frame tick and skips
+The idle sweep runs at most every minute off the existing frame tick and skips
 any session with an active turn, so a slow tool call or an unanswered approval is
 never reaped out from under the user.
 
@@ -887,7 +887,7 @@ What the long-lived session buys, and what Padu pays for not having it:
 | Change model mid-session | `capabilities.sessionModelSwitch: "in-session"` → `session/set_model`, `query.setModel()` | Every transport keeps the session except Amp, whose mode is a launch argument |
 | Mid-turn prompt | Queued into the live agent loop as a **steer**, same turn | Steered into the live turn on every provider (`⌘↩`); plain `Enter` queues a visible, editable follow-up instead |
 | Native rollback | `rollbackThread` on the adapter contract | Codex/Pi natively; the rest emulated out-of-band by the `*_session.rs` helpers |
-| Idle cleanup | `ProviderSessionReaper` stops sessions idle 30 min, swept every 5 min, skipping threads with an active turn | same, on the same thresholds |
+| Idle cleanup | `ProviderSessionReaper` stops sessions idle 5 min, swept every minute, skipping threads with an active turn | same, on the same thresholds |
 
 The adapter contract itself is wider than `DriverControl`:
 `startSession` / `sendTurn` / `interruptTurn` / `respondToRequest` /

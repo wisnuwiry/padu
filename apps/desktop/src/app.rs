@@ -130,8 +130,8 @@ const STREAM_FRAME_INTERVAL: Duration = Duration::from_millis(120);
 /// How long a session may sit untouched before its provider process is released.
 /// Codex and Pi stay resident between turns, so without this an afternoon of
 /// abandoned tasks is an afternoon of idle agent processes.
-const IDLE_SESSION_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-const IDLE_SESSION_SWEEP_INTERVAL: Duration = Duration::from_secs(5 * 60);
+const IDLE_SESSION_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+const IDLE_SESSION_SWEEP_INTERVAL: Duration = Duration::from_secs(60);
 const BACKGROUND_WORK_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 const BACKGROUND_WORK_TICK_INTERVAL: Duration = Duration::from_secs(1);
 const PLAN_USAGE_MAINTENANCE_INTERVAL: Duration = Duration::from_secs(30);
