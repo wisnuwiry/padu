@@ -1523,16 +1523,39 @@ impl TextInput {
         self.replace_text_in_range(None, "", window, cx);
     }
 
+    /// Delete back to the beginning of the *current line*, the macOS
+    /// `cmd-backspace` / readline `ctrl-u` behavior. Deleting the whole field
+    /// from here made one chord wipe an entire multi-line draft.
     fn delete_to_start(&mut self, _: &DeleteToStart, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.select_to(0, cx);
+            let cursor = self.cursor_offset();
+            let start = line_start(&self.content, cursor);
+            // Already at the line start: take the preceding newline so
+            // repeating the chord keeps consuming lines upward.
+            let start = if start == cursor && start > 0 {
+                start - 1
+            } else {
+                start
+            };
+            self.select_to(start, cx);
         }
         self.replace_text_in_range(None, "", window, cx);
     }
 
+    /// Delete forward to the end of the *current line*; the counterpart to
+    /// [`Self::delete_to_start`] for `cmd-delete` and `ctrl-k`.
     fn delete_to_end(&mut self, _: &DeleteToEnd, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.select_to(self.content.len(), cx);
+            let cursor = self.cursor_offset();
+            let end = line_end(&self.content, cursor);
+            // At the line end, consume the trailing newline so repeating the
+            // chord joins (and then deletes) the following line.
+            let end = if end == cursor && end < self.content.len() {
+                end + 1
+            } else {
+                end
+            };
+            self.select_to(end, cx);
         }
         self.replace_text_in_range(None, "", window, cx);
     }
@@ -1924,6 +1947,20 @@ impl TextInput {
             .find_map(|(index, _)| (index > offset).then_some(index))
             .unwrap_or(self.content.len())
     }
+}
+
+/// Start of the source line containing `offset` (just after the preceding
+/// newline). Used by line-scoped deletion, which works on the source text —
+/// not the painted display string — so inline-file chips stay atomic.
+fn line_start(content: &str, offset: usize) -> usize {
+    content[..offset].rfind('\n').map_or(0, |index| index + 1)
+}
+
+/// End of the source line containing `offset`, before its trailing newline.
+fn line_end(content: &str, offset: usize) -> usize {
+    content[offset..]
+        .find('\n')
+        .map_or(content.len(), |index| offset + index)
 }
 
 fn previous_word_boundary(content: &str, offset: usize) -> usize {
