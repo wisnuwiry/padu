@@ -37,7 +37,7 @@ fn qr_input_row(label: String, input: Entity<TextInput>, theme: &Theme) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(4.0))
+        .gap(sp(4.0))
         .child(
             div()
                 .text_size(sp(12.5))
@@ -57,14 +57,14 @@ impl Padu {
 
         bezel_theme
             .group_box()
-            .px(px(20.0))
-            .py(px(16.0))
+            .px(sp(20.0))
+            .py(sp(16.0))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(12.0))
+                    .gap(sp(12.0))
                     .child(
                         div()
                             .flex_1()
@@ -78,7 +78,7 @@ impl Padu {
                             )
                             .child(
                                 div()
-                                    .mt(px(4.0))
+                                    .mt(sp(4.0))
                                     .text_size(sp(12.5))
                                     .line_height(sp(18.0))
                                     .text_color(theme.text_secondary)
@@ -96,10 +96,10 @@ impl Padu {
             )
             .child(if hosts.is_empty() {
                 div()
-                    .mt(px(14.0))
-                    .py(px(24.0))
-                    .px(px(16.0))
-                    .rounded(px(10.0))
+                    .mt(sp(14.0))
+                    .py(sp(24.0))
+                    .px(sp(16.0))
+                    .rounded(sp(10.0))
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.overlay.opacity(0.4))
@@ -107,11 +107,11 @@ impl Padu {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .child(
                         div()
-                            .w(px(38.0))
-                            .h(px(38.0))
+                            .w(sp(38.0))
+                            .h(sp(38.0))
                             .rounded_full()
                             .bg(theme.overlay)
                             .flex()
@@ -128,10 +128,10 @@ impl Padu {
                     )
             } else {
                 div()
-                    .mt(px(14.0))
+                    .mt(sp(14.0))
                     .flex()
                     .flex_col()
-                    .gap(px(10.0))
+                    .gap(sp(10.0))
                     .children(hosts.iter().map(|host| {
                         let host_id = host.id.clone();
                         let is_active = active_host_id == Some(&host.id);
@@ -142,9 +142,9 @@ impl Padu {
 
                         div()
                             .id(SharedString::from(format!("remote-host-{}", host.id)))
-                            .px(px(14.0))
-                            .py(px(12.0))
-                            .rounded(px(10.0))
+                            .px(sp(14.0))
+                            .py(sp(12.0))
+                            .rounded(sp(10.0))
                             .bg(theme.surface)
                             .border_1()
                             .border_color(if is_active {
@@ -162,21 +162,21 @@ impl Padu {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .gap(px(12.0))
+                            .gap(sp(12.0))
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(px(12.0))
+                                    .gap(sp(12.0))
                                     .min_w_0()
                                     .flex_1()
                                     .child(
                                         div()
                                             .relative()
-                                            .w(px(36.0))
-                                            .h(px(36.0))
+                                            .w(sp(36.0))
+                                            .h(sp(36.0))
                                             .flex_none()
-                                            .rounded(px(8.0))
+                                            .rounded(sp(8.0))
                                             .bg(theme.overlay)
                                             .flex()
                                             .items_center()
@@ -193,10 +193,10 @@ impl Padu {
                                             .child(
                                                 div()
                                                     .absolute()
-                                                    .bottom(px(-2.0))
-                                                    .right(px(-2.0))
-                                                    .w(px(10.0))
-                                                    .h(px(10.0))
+                                                    .bottom(sp(-2.0))
+                                                    .right(sp(-2.0))
+                                                    .w(sp(10.0))
+                                                    .h(sp(10.0))
                                                     .rounded_full()
                                                     .border_2()
                                                     .border_color(theme.surface)
@@ -213,12 +213,12 @@ impl Padu {
                                             .flex_1()
                                             .flex()
                                             .flex_col()
-                                            .gap(px(2.0))
+                                            .gap(sp(2.0))
                                             .child(
                                                 div()
                                                     .flex()
                                                     .items_center()
-                                                    .gap(px(8.0))
+                                                    .gap(sp(8.0))
                                                     .child(
                                                         div()
                                                             .text_size(sp(13.5))
@@ -230,9 +230,9 @@ impl Padu {
                                                     .when(is_active, |row| {
                                                         row.child(
                                                             div()
-                                                                .px(px(6.0))
-                                                                .py(px(1.5))
-                                                                .rounded(px(4.0))
+                                                                .px(sp(6.0))
+                                                                .py(sp(1.5))
+                                                                .rounded(sp(4.0))
                                                                 .bg(theme.success.opacity(0.15))
                                                                 .text_size(sp(11.0))
                                                                 .font_weight(FontWeight::MEDIUM)
@@ -253,14 +253,14 @@ impl Padu {
                                                 div()
                                                     .flex()
                                                     .items_center()
-                                                    .gap(px(6.0))
+                                                    .gap(sp(6.0))
                                                     .text_size(sp(11.5))
                                                     .text_color(theme.text_tertiary)
                                                     .child(
                                                         div()
                                                             .flex()
                                                             .items_center()
-                                                            .gap(px(3.5))
+                                                            .gap(sp(3.5))
                                                             .child(icon(
                                                                 "icons/lock.svg",
                                                                 10.5,
@@ -282,7 +282,7 @@ impl Padu {
                                                                     div()
                                                                         .flex()
                                                                         .items_center()
-                                                                        .gap(px(3.5))
+                                                                        .gap(sp(3.5))
                                                                         .child(icon(
                                                                             if healthy {
                                                                                 "icons/check.svg"
@@ -309,7 +309,7 @@ impl Padu {
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(px(8.0))
+                                    .gap(sp(8.0))
                                     .when(!is_active, |row| {
                                         let switch_id = switch_id.clone();
                                         row.child(
@@ -384,24 +384,24 @@ impl Padu {
                 .child(
                     div()
                         .w_full()
-                        .px(px(20.0))
-                        .py(px(16.0))
+                        .px(sp(20.0))
+                        .py(sp(16.0))
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(16.0))
+                        .gap(sp(16.0))
                         .child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(14.0))
+                                .gap(sp(14.0))
                                 .min_w_0()
                                 .flex_1()
                                 .child(
                                     div()
-                                        .w(px(38.0))
-                                        .h(px(38.0))
-                                        .rounded(px(9.0))
+                                        .w(sp(38.0))
+                                        .h(sp(38.0))
+                                        .rounded(sp(9.0))
                                         .bg(theme.accent.opacity(0.12))
                                         .flex()
                                         .items_center()
@@ -414,12 +414,12 @@ impl Padu {
                                         .flex_1()
                                         .flex()
                                         .flex_col()
-                                        .gap(px(3.0))
+                                        .gap(sp(3.0))
                                         .child(
                                             div()
                                                 .flex()
                                                 .items_center()
-                                                .gap(px(8.0))
+                                                .gap(sp(8.0))
                                                 .child(
                                                     div()
                                                         .text_size(sp(13.5))
@@ -432,9 +432,9 @@ impl Padu {
                                                 )
                                                 .child(
                                                     div()
-                                                        .px(px(6.0))
-                                                        .py(px(1.5))
-                                                        .rounded(px(4.0))
+                                                        .px(sp(6.0))
+                                                        .py(sp(1.5))
+                                                        .rounded(sp(4.0))
                                                         .bg(theme.success.opacity(0.15))
                                                         .text_size(sp(11.0))
                                                         .font_weight(FontWeight::MEDIUM)
@@ -462,11 +462,11 @@ impl Padu {
                 );
 
             return div()
-                .mt(px(15.0))
+                .mt(sp(15.0))
                 .w_full()
                 .flex()
                 .flex_col()
-                .gap(px(12.0))
+                .gap(sp(12.0))
                 .child(active_banner)
                 .child(self.render_remote_hosts_section(cx))
                 .into_any_element();
@@ -516,22 +516,22 @@ impl Padu {
         let bezel_theme = bezel::theme::Theme::of(cx).clone();
 
         div()
-            .mt(px(15.0))
+            .mt(sp(15.0))
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(12.0))
+            .gap(sp(12.0))
             .child(remote_hosts_section)
             .child(
                 bezel_theme.group_box().w_full().child(
                     div()
                         .w_full()
-                        .min_h(px(66.0))
-                        .px(px(20.0))
-                        .py(px(13.0))
+                        .min_h(sp(66.0))
+                        .px(sp(20.0))
+                        .py(sp(13.0))
                         .flex()
                         .items_center()
-                        .gap(px(24.0))
+                        .gap(sp(24.0))
                         .child(
                             div()
                                 .flex_1()
@@ -540,7 +540,7 @@ impl Padu {
                                     div()
                                         .flex()
                                         .items_center()
-                                        .gap(px(7.0))
+                                        .gap(sp(7.0))
                                         .child(
                                             div()
                                                 .text_size(sp(13.5))
@@ -550,8 +550,8 @@ impl Padu {
                                         )
                                         .child(
                                             div()
-                                                .px(px(6.0))
-                                                .py(px(2.0))
+                                                .px(sp(6.0))
+                                                .py(sp(2.0))
                                                 .rounded_full()
                                                 .text_size(sp(12.5))
                                                 .text_color(if enabled {
@@ -571,7 +571,7 @@ impl Padu {
                                 )
                                 .child(
                                     div()
-                                        .mt(px(5.0))
+                                        .mt(sp(5.0))
                                         .min_w_0()
                                         .whitespace_normal()
                                         .text_size(sp(12.5))
@@ -587,8 +587,8 @@ impl Padu {
                 column.child(
                     bezel_theme
                         .group_box()
-                        .px(px(20.0))
-                        .py(px(15.0))
+                        .px(sp(20.0))
+                        .py(sp(15.0))
                         .child(
                             div()
                                 .text_size(sp(13.5))
@@ -598,7 +598,7 @@ impl Padu {
                         )
                         .child(
                             div()
-                                .mt(px(4.0))
+                                .mt(sp(4.0))
                                 .min_w_0()
                                 .whitespace_normal()
                                 .text_size(sp(12.5))
@@ -608,10 +608,10 @@ impl Padu {
                         )
                         .child(
                             div()
-                                .mt(px(14.0))
+                                .mt(sp(14.0))
                                 .flex()
                                 .items_start()
-                                .gap(px(24.0))
+                                .gap(sp(24.0))
                                 .child(
                                     div()
                                         .flex_1()
@@ -625,7 +625,7 @@ impl Padu {
                                         )
                                         .child(
                                             div()
-                                                .mt(px(3.0))
+                                                .mt(sp(3.0))
                                                 .whitespace_normal()
                                                 .text_size(sp(12.5))
                                                 .line_height(sp(14.0))
@@ -639,16 +639,16 @@ impl Padu {
                                             "daemon-port-field",
                                             self.daemon_port_input.clone(),
                                         )
-                                        .w(px(150.0)),
+                                        .w(sp(150.0)),
                                     ),
                                 ),
                         )
                         .child(
                             div()
-                                .mt(px(14.0))
+                                .mt(sp(14.0))
                                 .flex()
                                 .items_start()
-                                .gap(px(24.0))
+                                .gap(sp(24.0))
                                 .child(
                                     div()
                                         .flex_1()
@@ -662,7 +662,7 @@ impl Padu {
                                         )
                                         .child(
                                             div()
-                                                .mt(px(3.0))
+                                                .mt(sp(3.0))
                                                 .whitespace_normal()
                                                 .text_size(sp(12.5))
                                                 .line_height(sp(14.0))
@@ -674,16 +674,16 @@ impl Padu {
                                     div()
                                         .flex_1()
                                         .min_w_0()
-                                        .max_w(px(360.0))
+                                        .max_w(sp(360.0))
                                         .flex()
                                         .flex_col()
-                                        .gap(px(8.0))
+                                        .gap(sp(8.0))
                                         .children(self.daemon_origin_inputs.iter().enumerate().map(
                                             |(i, input)| {
                                                 div()
                                                     .flex()
                                                     .items_center()
-                                                    .gap(px(8.0))
+                                                    .gap(sp(8.0))
                                                     .w_full()
                                                     .child(
                                                         TextField::new(
@@ -724,15 +724,15 @@ impl Padu {
                                         ),
                                 ),
                         )
-                        .child(div().mt(px(13.0)).flex().justify_end().child(apply_button)),
+                        .child(div().mt(sp(13.0)).flex().justify_end().child(apply_button)),
                 )
             })
             .when(enabled, |column| {
                 column.child(
                     bezel_theme
                         .group_box()
-                        .px(px(20.0))
-                        .py(px(15.0))
+                        .px(sp(20.0))
+                        .py(sp(15.0))
                         .child(
                             div()
                                 .text_size(sp(13.5))
@@ -742,7 +742,7 @@ impl Padu {
                         )
                         .child(
                             div()
-                                .mt(px(4.0))
+                                .mt(sp(4.0))
                                 .min_w_0()
                                 .whitespace_normal()
                                 .text_size(sp(12.5))
@@ -752,15 +752,15 @@ impl Padu {
                         )
                         .child(
                             div()
-                                .mt(px(7.0))
-                                .px(px(10.0))
-                                .py(px(8.0))
-                                .rounded(px(8.0))
+                                .mt(sp(7.0))
+                                .px(sp(10.0))
+                                .py(sp(8.0))
+                                .rounded(sp(8.0))
                                 .bg(theme.inset)
                                 .w_full()
                                 .min_w_0()
                                 .flex()
-                                .gap(px(8.0))
+                                .gap(sp(8.0))
                                 .child(icon("icons/alert.svg", 13.0, theme.warning))
                                 .child(
                                     div()
@@ -776,15 +776,15 @@ impl Padu {
                         .when(self.daemon_exposed_port_is_taken(), |card| {
                             card.child(
                                 div()
-                                    .mt(px(7.0))
-                                    .px(px(10.0))
-                                    .py(px(8.0))
-                                    .rounded(px(8.0))
+                                    .mt(sp(7.0))
+                                    .px(sp(10.0))
+                                    .py(sp(8.0))
+                                    .rounded(sp(8.0))
                                     .bg(theme.inset)
                                     .w_full()
                                     .min_w_0()
                                     .flex()
-                                    .gap(px(8.0))
+                                    .gap(sp(8.0))
                                     .child(icon("icons/alert.svg", 13.0, theme.warning))
                                     .child(
                                         div()
@@ -804,7 +804,7 @@ impl Padu {
                         .children(qr_section)
                         .child(
                             div()
-                                .mt(px(10.0))
+                                .mt(sp(10.0))
                                 .flex()
                                 .justify_end()
                                 .child(regenerate_button),
@@ -864,8 +864,8 @@ impl Padu {
                 }));
         // Left column: transport inputs, tunnel action, address, and code.
         // Right column: what the other device needs for this transport.
-        let header = div().mt(px(10.0)).flex().items_start().child(header_tabs);
-        let mut left = div().flex().flex_col().gap(px(10.0)).flex_1().min_w_0();
+        let header = div().mt(sp(10.0)).flex().items_start().child(header_tabs);
+        let mut left = div().flex().flex_col().gap(sp(10.0)).flex_1().min_w_0();
         let right = self.qr_instruction_panel(self.daemon_qr_transport, theme, cx);
 
         match self.daemon_qr_transport {
@@ -905,11 +905,11 @@ impl Padu {
             Ok(address) => address,
             Err(reason) => {
                 left = left.child(hint_text(reason, theme));
-                return div().flex().flex_col().gap(px(10.0)).child(header).child(
+                return div().flex().flex_col().gap(sp(10.0)).child(header).child(
                     div()
                         .flex()
                         .items_start()
-                        .gap(px(16.0))
+                        .gap(sp(16.0))
                         .child(left)
                         .child(right),
                 );
@@ -923,11 +923,11 @@ impl Padu {
             name: self.daemon_hostname.clone(),
         };
         let Ok(encoded) = payload.encode() else {
-            return div().flex().flex_col().gap(px(10.0)).child(header).child(
+            return div().flex().flex_col().gap(sp(10.0)).child(header).child(
                 div()
                     .flex()
                     .items_start()
-                    .gap(px(16.0))
+                    .gap(sp(16.0))
                     .child(left.child(hint_text(tr!("daemon.qr_unavailable"), theme)))
                     .child(right),
             );
@@ -961,11 +961,11 @@ impl Padu {
         }
         left = left.child(hint_text(tr!("daemon.qr_hint"), theme));
 
-        div().flex().flex_col().gap(px(10.0)).child(header).child(
+        div().flex().flex_col().gap(sp(10.0)).child(header).child(
             div()
                 .flex()
                 .items_start()
-                .gap(px(16.0))
+                .gap(sp(16.0))
                 .child(left)
                 .child(right),
         )
@@ -983,7 +983,7 @@ impl Padu {
     ) -> Div {
         let expanded = self.daemon_connection_details_expanded;
         let mut card = div()
-            .rounded(px(8.0))
+            .rounded(sp(8.0))
             .border_1()
             .border_color(theme.border)
             .bg(theme.surface)
@@ -992,12 +992,12 @@ impl Padu {
         let header = div()
             .id("daemon-connection-details-toggle")
             .tab_index(0)
-            .px(px(10.0))
-            .py(px(8.0))
+            .px(sp(10.0))
+            .py(sp(8.0))
             .w_full()
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(sp(8.0))
             .cursor_pointer()
             .hover(|e| e.bg(theme.overlay.opacity(0.5)))
             .focus_visible(|style| style.border_color(theme.accent))
@@ -1034,7 +1034,7 @@ impl Padu {
         card = card.child(header);
         if expanded {
             card = card
-                .child(div().h(px(1.0)).w_full().bg(theme.border.opacity(0.7)))
+                .child(div().h(sp(1.0)).w_full().bg(theme.border.opacity(0.7)))
                 .child(self.daemon_detail_copy_row(
                     "daemon-connection-details-address",
                     tr!("daemon.websocket_url"),
@@ -1104,11 +1104,11 @@ impl Padu {
             }
         }));
         div()
-            .px(px(10.0))
-            .py(px(8.0))
+            .px(sp(10.0))
+            .py(sp(8.0))
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .gap(sp(10.0))
             .min_w_0()
             .w_full()
             .child(
@@ -1117,7 +1117,7 @@ impl Padu {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(2.0))
+                    .gap(sp(2.0))
                     .child(
                         div()
                             .text_size(sp(11.0))
@@ -1240,7 +1240,7 @@ impl Padu {
             .button_style(ButtonStyle::Ghost)
             .enabled(!starting)
             .on_press(cx.listener(|this, _, _, cx| this.start_daemon_qr_tunnel(cx)));
-        let mut column = div().flex().flex_col().gap(px(6.0)).child(button);
+        let mut column = div().flex().flex_col().gap(sp(6.0)).child(button);
         if let Some(error) = self.daemon_qr_tunnel_error.clone() {
             column = column.child(
                 div()
@@ -1272,18 +1272,18 @@ impl Padu {
         let mut panel = div()
             .flex_1()
             .min_w_0()
-            .px(px(12.0))
-            .py(px(10.0))
-            .rounded(px(8.0))
+            .px(sp(12.0))
+            .py(sp(10.0))
+            .rounded(sp(8.0))
             .bg(theme.inset)
             .flex()
             .flex_col()
-            .gap(px(6.0))
+            .gap(sp(6.0))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .child(icon("icons/info.svg", 13.0, theme.text_tertiary))
                     .child(
                         div()
@@ -1316,7 +1316,7 @@ impl Padu {
     fn cloudflare_install_rows(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         use padu_client::transport::cloudflare::{CLOUDFLARED_INSTALL_GUIDE, install_command};
 
-        let mut rows = div().flex().flex_col().gap(px(5.0));
+        let mut rows = div().flex().flex_col().gap(sp(5.0));
         if let Some(command) = install_command() {
             rows = rows.child(self.instruction_row(
                 "daemon-cloudflare-install-command",
@@ -1389,14 +1389,14 @@ impl Padu {
             .min_w_0()
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(sp(6.0))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(1.0))
+                    .gap(sp(1.0))
                     .child(
                         div()
                             .text_size(sp(11.0))
@@ -1761,16 +1761,16 @@ fn render_qr_centered(svg: &str, theme: &Theme) -> Div {
 fn render_qr_image(svg: &str, theme: &Theme) -> Div {
     let image = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.as_bytes().to_vec()));
     div()
-        .rounded(px(6.0))
+        .rounded(sp(6.0))
         .border_1()
         .border_color(theme.border_strong)
         // A QR has to be scanned on white, whatever the app theme is.
         .bg(gpui::hsla(0.0, 0.0, 1.0, 1.0))
-        .p(px(8.0))
+        .p(sp(8.0))
         .child(
             img(image)
                 .id("daemon-credentials-qr")
-                .w(px(DAEMON_QR_PX as f32))
-                .h(px(DAEMON_QR_PX as f32)),
+                .w(sp(DAEMON_QR_PX as f32))
+                .h(sp(DAEMON_QR_PX as f32)),
         )
 }

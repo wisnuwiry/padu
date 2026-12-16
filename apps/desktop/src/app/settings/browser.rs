@@ -7,7 +7,7 @@ use crate::ui::Switch;
 use crate::ui::button::{Button, ButtonRole, ButtonStyle};
 use ::browser::{DataStore, Usage};
 use bezel::{
-    gpui::{AnyElement, Context, Task, div, px},
+    gpui::{AnyElement, Context, Task, div},
     ui::combobox::{Combobox, ComboboxEvent},
     ui::widgets::Scaffolding,
 };
@@ -25,16 +25,16 @@ impl Padu {
         let bezel_theme = bezel::theme::Theme::of(cx).clone();
         let browsing = cx.try_global::<Browsing>().cloned().unwrap_or_default();
         div()
-            .pt(px(20.0))
+            .pt(sp(20.0))
             .flex()
             .flex_col()
-            .gap(px(16.0))
+            .gap(sp(16.0))
             .child(
                 bezel_theme
                     .group_box()
                     .w_full()
                     .child(self.render_browser_engine_row(&browsing, cx))
-                    .child(div().mx(px(20.0)).h(px(1.0)).bg(theme.border))
+                    .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
                     .child(self.render_browser_home_row(&browsing, cx)),
             )
             .child(
@@ -42,9 +42,9 @@ impl Padu {
                     .group_box()
                     .w_full()
                     .child(self.render_browser_agents_read_row(&browsing, cx))
-                    .child(div().mx(px(20.0)).h(px(1.0)).bg(theme.border))
+                    .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
                     .child(self.render_browser_agents_act_row(&browsing, cx))
-                    .child(div().mx(px(20.0)).h(px(1.0)).bg(theme.border))
+                    .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
                     .child(self.render_browser_agents_blocked_row(&browsing, cx)),
             )
             .child(
@@ -54,7 +54,7 @@ impl Padu {
                     .child(self.render_browser_keep_signed_in_row(&browsing, cx))
                     .when(browsing.keep_signed_in, |group| {
                         group
-                            .child(div().mx(px(20.0)).h(px(1.0)).bg(theme.border))
+                            .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
                             .child(self.render_browser_clear_row(cx))
                     }),
             )
@@ -67,12 +67,12 @@ impl Padu {
         if self.adding_custom_engine {
             return div()
                 .w_full()
-                .min_h(px(60.0))
-                .px(px(20.0))
-                .py(px(14.0))
+                .min_h(sp(60.0))
+                .px(sp(20.0))
+                .py(sp(14.0))
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
+                .gap(sp(8.0))
                 .child(
                     div()
                         .text_size(sp(13.5))
@@ -91,10 +91,10 @@ impl Padu {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.0))
+                        .gap(sp(8.0))
                         .child(
                             div()
-                                .w(px(160.0))
+                                .w(sp(160.0))
                                 .child(self.custom_engine_name_input.clone()),
                         )
                         .child(div().flex_1().child(self.custom_engine_url_input.clone()))
@@ -138,12 +138,12 @@ impl Padu {
         let engine_name = browsing.engine_name_for_search();
         div()
             .w_full()
-            .min_h(px(60.0))
-            .px(px(20.0))
-            .py(px(12.0))
+            .min_h(sp(60.0))
+            .px(sp(20.0))
+            .py(sp(12.0))
             .flex()
             .items_center()
-            .gap(px(24.0))
+            .gap(sp(24.0))
             .child(
                 div()
                     .flex_1()
@@ -157,7 +157,7 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .mt(px(5.0))
+                            .mt(sp(5.0))
                             .text_size(sp(12.5))
                             .line_height(sp(18.0))
                             .text_color(theme.text_secondary)
@@ -169,7 +169,7 @@ impl Padu {
             )
             .child(
                 div()
-                    .w(px(200.0))
+                    .w(sp(200.0))
                     .flex_none()
                     .child(self.browser_search_combobox.clone()),
             )
@@ -257,12 +257,12 @@ impl Padu {
         if self.editing_browser_home {
             return div()
                 .w_full()
-                .min_h(px(60.0))
-                .px(px(20.0))
-                .py(px(14.0))
+                .min_h(sp(60.0))
+                .px(sp(20.0))
+                .py(sp(14.0))
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
+                .gap(sp(8.0))
                 .child(
                     div()
                         .text_size(sp(13.5))
@@ -274,7 +274,7 @@ impl Padu {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.0))
+                        .gap(sp(8.0))
                         .child(div().flex_1().child(self.browser_home_input.clone()))
                         .child(
                             Button::new("browser-home-save", tr!("common.save"))
@@ -302,12 +302,12 @@ impl Padu {
         let home = browsing.home.clone();
         div()
             .w_full()
-            .min_h(px(60.0))
-            .px(px(20.0))
-            .py(px(12.0))
+            .min_h(sp(60.0))
+            .px(sp(20.0))
+            .py(sp(12.0))
             .flex()
             .items_center()
-            .gap(px(24.0))
+            .gap(sp(24.0))
             .child(
                 div()
                     .flex_1()
@@ -321,12 +321,12 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .mt(px(5.0))
+                            .mt(sp(5.0))
                             .text_size(sp(12.5))
                             .line_height(sp(18.0))
                             .text_color(theme.text_secondary)
                             .child(tr!("settings.browser_home_description"))
-                            .child(div().mt(px(2.0)).text_color(theme.text).child(home.clone())),
+                            .child(div().mt(sp(2.0)).text_color(theme.text).child(home.clone())),
                     ),
             )
             .child(
@@ -360,12 +360,12 @@ impl Padu {
 
         div()
             .w_full()
-            .min_h(px(60.0))
-            .px(px(20.0))
-            .py(px(12.0))
+            .min_h(sp(60.0))
+            .px(sp(20.0))
+            .py(sp(12.0))
             .flex()
             .items_center()
-            .gap(px(24.0))
+            .gap(sp(24.0))
             .child(
                 div()
                     .flex_1()
@@ -379,7 +379,7 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .mt(px(5.0))
+                            .mt(sp(5.0))
                             .text_size(sp(12.5))
                             .line_height(sp(18.0))
                             .text_color(theme.text_secondary)
@@ -412,12 +412,12 @@ impl Padu {
 
         div()
             .w_full()
-            .min_h(px(60.0))
-            .px(px(20.0))
-            .py(px(12.0))
+            .min_h(sp(60.0))
+            .px(sp(20.0))
+            .py(sp(12.0))
             .flex()
             .items_center()
-            .gap(px(24.0))
+            .gap(sp(24.0))
             .child(
                 div()
                     .flex_1()
@@ -431,7 +431,7 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .mt(px(5.0))
+                            .mt(sp(5.0))
                             .text_size(sp(12.5))
                             .line_height(sp(18.0))
                             .text_color(theme.text_secondary)
@@ -452,12 +452,12 @@ impl Padu {
         if self.editing_browser_blocked {
             return div()
                 .w_full()
-                .min_h(px(60.0))
-                .px(px(20.0))
-                .py(px(14.0))
+                .min_h(sp(60.0))
+                .px(sp(20.0))
+                .py(sp(14.0))
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
+                .gap(sp(8.0))
                 .child(
                     div()
                         .text_size(sp(13.5))
@@ -469,7 +469,7 @@ impl Padu {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.0))
+                        .gap(sp(8.0))
                         .child(div().flex_1().child(self.browser_blocked_input.clone()))
                         .child(
                             Button::new("browser-blocked-save", tr!("common.save"))
@@ -497,12 +497,12 @@ impl Padu {
         let current = blocked_str.clone();
         div()
             .w_full()
-            .min_h(px(60.0))
-            .px(px(20.0))
-            .py(px(12.0))
+            .min_h(sp(60.0))
+            .px(sp(20.0))
+            .py(sp(12.0))
             .flex()
             .items_center()
-            .gap(px(24.0))
+            .gap(sp(24.0))
             .child(
                 div()
                     .flex_1()
@@ -516,12 +516,12 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .mt(px(5.0))
+                            .mt(sp(5.0))
                             .text_size(sp(12.5))
                             .line_height(sp(18.0))
                             .text_color(theme.text_secondary)
                             .child(tr!("settings.browser_blocked_description"))
-                            .child(div().mt(px(2.0)).text_color(theme.text).child(
+                            .child(div().mt(sp(2.0)).text_color(theme.text).child(
                                 if blocked_str.is_empty() {
                                     tr!("settings.browser_blocked_none").to_string()
                                 } else {
@@ -563,12 +563,12 @@ impl Padu {
 
         div()
             .w_full()
-            .min_h(px(60.0))
-            .px(px(20.0))
-            .py(px(12.0))
+            .min_h(sp(60.0))
+            .px(sp(20.0))
+            .py(sp(12.0))
             .flex()
             .items_center()
-            .gap(px(24.0))
+            .gap(sp(24.0))
             .child(
                 div()
                     .flex_1()
@@ -582,7 +582,7 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .mt(px(5.0))
+                            .mt(sp(5.0))
                             .text_size(sp(12.5))
                             .line_height(sp(18.0))
                             .text_color(theme.text_secondary)
@@ -619,12 +619,12 @@ impl Padu {
 
         div()
             .w_full()
-            .min_h(px(60.0))
-            .px(px(20.0))
-            .py(px(12.0))
+            .min_h(sp(60.0))
+            .px(sp(20.0))
+            .py(sp(12.0))
             .flex()
             .items_center()
-            .gap(px(24.0))
+            .gap(sp(24.0))
             .child(
                 div()
                     .flex_1()
@@ -638,7 +638,7 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .mt(px(5.0))
+                            .mt(sp(5.0))
                             .text_size(sp(12.5))
                             .line_height(sp(18.0))
                             .text_color(theme.text_secondary)

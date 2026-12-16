@@ -91,8 +91,8 @@ impl Padu {
             .min_h_0()
             .flex()
             .overflow_x_scroll()
-            .p(px(16.0))
-            .gap(px(14.0));
+            .p(sp(16.0))
+            .gap(sp(14.0));
 
         for status in BOARD_COLUMNS {
             let column_tasks = filtered_tasks
@@ -132,12 +132,12 @@ impl Padu {
             .flex_1()
             .min_h_0()
             .ml(if self.sidebar_visible {
-                px(2.0)
+                sp(2.0)
             } else {
-                px(8.0)
+                sp(8.0)
             })
-            .mr(px(8.0))
-            .mb(px(8.0))
+            .mr(sp(8.0))
+            .mb(sp(8.0))
             .bg(theme.surface)
             .overflow_hidden()
             .child(main_content);

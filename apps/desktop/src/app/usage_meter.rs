@@ -255,9 +255,9 @@ impl Padu {
 
         let trigger = div()
             .id("usage-meter")
-            .h(px(20.0))
-            .px(px(5.0))
-            .rounded(px(5.0))
+            .h(sp(20.0))
+            .px(sp(5.0))
+            .rounded(sp(5.0))
             .flex()
             .items_center()
             .flex_none()
@@ -305,7 +305,8 @@ fn context_gauge(percent: Option<f64>, track: Hsla, fill: Hsla) -> impl IntoElem
         |_, _, _| (),
         move |bounds, _, window, _| {
             let center = bounds.center();
-            let radius = px((SIZE - STROKE) / 2.0);
+            let stroke = sx(STROKE);
+            let radius = (bounds.size.width - stroke) / 2.0;
 
             // A full circle is two 180° arcs; lyon rejects a single
             // zero-length one.
@@ -328,7 +329,7 @@ fn context_gauge(percent: Option<f64>, track: Hsla, fill: Hsla) -> impl IntoElem
                 builder.close();
             };
 
-            let mut track_builder = PathBuilder::stroke(px(STROKE));
+            let mut track_builder = PathBuilder::stroke(stroke);
             full_circle(&mut track_builder);
             if let Ok(path) = track_builder.build() {
                 window.paint_path(path, track);
@@ -339,7 +340,7 @@ fn context_gauge(percent: Option<f64>, track: Hsla, fill: Hsla) -> impl IntoElem
             };
             // Keep a visible sliver for a nearly-empty context.
             let fraction = ((percent / 100.0) as f32).clamp(0.0, 1.0).max(0.05);
-            let mut arc_builder = PathBuilder::stroke(px(STROKE));
+            let mut arc_builder = PathBuilder::stroke(stroke);
             if fraction >= 0.999 {
                 full_circle(&mut arc_builder);
             } else {
@@ -362,8 +363,8 @@ fn context_gauge(percent: Option<f64>, track: Hsla, fill: Hsla) -> impl IntoElem
             }
         },
     )
-    .w(px(SIZE))
-    .h(px(SIZE))
+    .w(sx(SIZE))
+    .h(sx(SIZE))
     .flex_none()
 }
 
@@ -381,16 +382,16 @@ fn usage_panel(
     let mut panel = div()
         // Focused on open so the surrounding menu context sees `escape`.
         .track_focus(handle.focus_handle())
-        .w(px(320.0))
-        .p(px(14.0))
-        .rounded(px(10.0))
+        .w(sp(320.0))
+        .p(sp(14.0))
+        .rounded(sp(10.0))
         .border_1()
         .border_color(theme.border_strong)
         .bg(theme.raised)
         .shadow_lg()
         .flex()
         .flex_col()
-        .gap(px(12.0))
+        .gap(sp(12.0))
         .text_size(sp(12.5));
 
     // The context row always renders; a session with nothing measured yet
@@ -410,12 +411,12 @@ fn usage_panel(
         div()
             .flex()
             .flex_col()
-            .gap(px(7.0))
+            .gap(sp(7.0))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .child(
                         div()
                             .text_color(theme.text)
@@ -432,7 +433,7 @@ fn usage_panel(
             .child(meter_bar(&theme, percent.unwrap_or(0.0))),
     );
     if plan.is_some() || error.is_some() || plan_loading {
-        panel = panel.child(div().h(px(1.0)).flex_none().bg(theme.border));
+        panel = panel.child(div().h(sp(1.0)).flex_none().bg(theme.border));
     }
 
     if let Some(plan) = plan {
@@ -445,10 +446,10 @@ fn usage_panel(
             ProviderKind::Codex => Some("https://chatgpt.com/codex/settings/usage"),
             _ => None,
         };
-        let header_row = div().flex().items_center().gap(px(6.0)).child(
+        let header_row = div().flex().items_center().gap(sp(6.0)).child(
             div()
                 .flex_1()
-                .min_w(px(0.0))
+                .min_w(sp(0.0))
                 .truncate()
                 .text_size(sp(12.5))
                 .text_color(theme.text_tertiary)
@@ -470,19 +471,19 @@ fn usage_panel(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(7.0))
+                    .gap(sp(7.0))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(sp(8.0))
                             .child(
                                 // A long lane label gives way — truncated
                                 // with an ellipsis — rather than pushing the
                                 // reset time and percent past the card edge.
                                 div()
                                     .flex_1()
-                                    .min_w(px(0.0))
+                                    .min_w(sp(0.0))
                                     .truncate()
                                     .text_color(theme.text)
                                     .child(SharedString::from(window.label.clone())),
@@ -512,7 +513,7 @@ fn usage_panel(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
+                .gap(sp(4.0))
                 .child(
                     div()
                         .text_size(sp(12.5))
@@ -538,17 +539,17 @@ fn plan_skeleton(theme: &Theme) -> AnyElement {
     let theme = *theme;
     let bar = move |width: f32| {
         div()
-            .h(px(9.0))
-            .w(px(width))
+            .h(sp(9.0))
+            .w(sp(width))
             .flex_none()
-            .rounded(px(4.5))
+            .rounded(sp(4.5))
             .bg(theme.overlay_strong)
     };
     let row = move |label_width: f32, value_width: f32| {
         div()
             .flex()
             .flex_col()
-            .gap(px(9.0))
+            .gap(sp(9.0))
             .child(
                 div()
                     .flex()
@@ -559,7 +560,7 @@ fn plan_skeleton(theme: &Theme) -> AnyElement {
             )
             .child(
                 div()
-                    .h(px(3.0))
+                    .h(sp(3.0))
                     .w_full()
                     .flex_none()
                     .rounded_full()
@@ -570,7 +571,7 @@ fn plan_skeleton(theme: &Theme) -> AnyElement {
         div()
             .flex()
             .flex_col()
-            .gap(px(12.0))
+            .gap(sp(12.0))
             .child(bar(132.0))
             .child(row(96.0, 64.0))
             .child(row(120.0, 64.0))
@@ -598,7 +599,7 @@ fn meter_bar(theme: &Theme, percent: f64) -> Div {
         theme.gauge
     };
     div()
-        .h(px(3.0))
+        .h(sp(3.0))
         .w_full()
         .flex_none()
         .rounded_full()

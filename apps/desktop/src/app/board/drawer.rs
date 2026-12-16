@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::super::*;
 use crate::model::{ProviderKind, unix_time};
-use crate::theme::{Theme, sp};
+use crate::theme::{Theme, sp, sx};
 use crate::ui::editor::{EditorSelectionToolbar, RichEditor};
 use crate::ui::tooltip::Tooltip;
 use crate::ui::{TagInput, icon, provider_icon};
@@ -63,7 +63,7 @@ impl Padu {
 
         let bezel_theme = bezel::theme::Theme::of(cx);
         let viewport = window.viewport_size();
-        let extent = px(440.0).min(viewport.width * 0.9);
+        let extent = sx(440.0).min(viewport.width * 0.9);
 
         let mut panel = sheet_panel(bezel_theme, Side::Right)
             .id("task-detail-sheet-panel")
@@ -80,8 +80,8 @@ impl Padu {
         let header = div()
             .id("task-detail-header")
             .flex_none()
-            .px(px(16.0))
-            .py(px(12.0))
+            .px(sp(16.0))
+            .py(sp(12.0))
             .border_b_1()
             .border_color(theme.border)
             .flex()
@@ -91,11 +91,11 @@ impl Padu {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .child(
                         div()
-                            .w(px(8.0))
-                            .h(px(8.0))
+                            .w(sp(8.0))
+                            .h(sp(8.0))
                             .rounded_full()
                             .bg(task_status_color(status, theme)),
                     )
@@ -110,9 +110,9 @@ impl Padu {
             .child(
                 div()
                     .id("task-detail-close")
-                    .w(px(24.0))
-                    .h(px(24.0))
-                    .rounded(px(4.0))
+                    .w(sp(24.0))
+                    .h(sp(24.0))
+                    .rounded(sp(4.0))
                     .cursor_pointer()
                     .flex()
                     .items_center()
@@ -141,10 +141,10 @@ impl Padu {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .p(px(16.0))
+            .p(sp(16.0))
             .flex()
             .flex_col()
-            .gap(px(14.0));
+            .gap(sp(14.0));
 
         // Task Title (editable — Save persists via UpdateTask)
         let edit_title = self.board_edit_title.clone();
@@ -153,7 +153,7 @@ impl Padu {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
+                .gap(sp(4.0))
                 .child(
                     div()
                         .text_size(sp(12.0))
@@ -164,11 +164,11 @@ impl Padu {
                 .child(
                     div()
                         .id("task-edit-title-container")
-                        .min_h(px(32.0))
-                        .rounded(px(6.0))
+                        .min_h(sp(32.0))
+                        .rounded(sp(6.0))
                         .bg(theme.inset)
-                        .px(px(8.0))
-                        .py(px(6.0))
+                        .px(sp(8.0))
+                        .py(sp(6.0))
                         .flex()
                         .items_center()
                         .cursor_text()
@@ -181,7 +181,7 @@ impl Padu {
         );
 
         // Status Changer Buttons Row
-        let mut status_row = div().flex().flex_wrap().gap(px(6.0));
+        let mut status_row = div().flex().flex_wrap().gap(sp(6.0));
         for s in BOARD_COLUMNS {
             let is_current = s == status;
             let is_running = s == TaskStatus::Running;
@@ -191,12 +191,12 @@ impl Padu {
             status_row = status_row.child(
                 div()
                     .id(SharedString::from(format!("move-status-{:?}", s)))
-                    .h(px(24.0))
-                    .px(px(8.0))
-                    .rounded(px(4.0))
+                    .h(sp(24.0))
+                    .px(sp(8.0))
+                    .rounded(sp(4.0))
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(sp(4.0))
                     .text_size(sp(11.0))
                     .font_weight(FontWeight::MEDIUM)
                     .when(is_current, |btn| {
@@ -239,14 +239,14 @@ impl Padu {
 
         // Info Badges: Agent & Session
         let mut info_section = div()
-            .p(px(10.0))
-            .rounded(px(8.0))
+            .p(sp(10.0))
+            .rounded(sp(8.0))
             .bg(theme.surface)
             .border_1()
             .border_color(theme.border)
             .flex()
             .flex_col()
-            .gap(px(8.0));
+            .gap(sp(8.0));
 
         // Agent row
         info_section = info_section.child(
@@ -260,12 +260,12 @@ impl Padu {
                         .text_color(theme.text_secondary)
                         .child(tr!("board.assigned_agent")),
                 )
-                .child(div().flex().items_center().gap(px(4.0)).child(
+                .child(div().flex().items_center().gap(sp(4.0)).child(
                     if let Some(agent) = assigned_agent {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(4.0))
+                            .gap(sp(4.0))
                             .child(icon(provider_icon(agent), 12.0, theme.text))
                             .child(
                                 div()
@@ -300,7 +300,7 @@ impl Padu {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(4.0))
+                            .gap(sp(4.0))
                             .child(icon("icons/sparkle.svg", 11.0, theme.text_secondary))
                             .child(
                                 div()
@@ -344,7 +344,7 @@ impl Padu {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(4.0))
+                            .gap(sp(4.0))
                             .child(icon("icons/zap.svg", 11.0, theme.text_secondary))
                             .child(
                                 div()
@@ -373,16 +373,16 @@ impl Padu {
                     .child(
                         div()
                             .id("board-open-session-chat")
-                            .h(px(24.0))
-                            .px(px(8.0))
-                            .rounded(px(4.0))
+                            .h(sp(24.0))
+                            .px(sp(8.0))
+                            .rounded(sp(4.0))
                             .bg(theme.accent.opacity(0.12))
                             .border_1()
                             .border_color(theme.accent.opacity(0.3))
                             .cursor_pointer()
                             .flex()
                             .items_center()
-                            .gap(px(4.0))
+                            .gap(sp(4.0))
                             .text_size(sp(11.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.accent)
@@ -411,7 +411,7 @@ impl Padu {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
+                .gap(sp(4.0))
                 .child(
                     div()
                         .text_size(sp(12.0))
@@ -446,7 +446,7 @@ impl Padu {
         let labels_section = div()
             .flex()
             .flex_col()
-            .gap(px(4.0))
+            .gap(sp(4.0))
             .child(
                 div()
                     .text_size(sp(12.0))
@@ -462,14 +462,14 @@ impl Padu {
         if needs_attention {
             body = body.child(
                 div()
-                    .p(px(8.0))
-                    .rounded(px(6.0))
+                    .p(sp(8.0))
+                    .rounded(sp(6.0))
                     .bg(theme.warning.opacity(0.12))
                     .border_1()
                     .border_color(theme.warning.opacity(0.3))
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .child(icon("icons/alert.svg", 13.0, theme.warning))
                     .child(
                         div()
@@ -484,19 +484,19 @@ impl Padu {
         if let Some(err) = sync_failed {
             body = body.child(
                 div()
-                    .p(px(8.0))
-                    .rounded(px(6.0))
+                    .p(sp(8.0))
+                    .rounded(sp(6.0))
                     .bg(theme.danger.opacity(0.12))
                     .border_1()
                     .border_color(theme.danger.opacity(0.3))
                     .flex()
                     .flex_col()
-                    .gap(px(2.0))
+                    .gap(sp(2.0))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(6.0))
+                            .gap(sp(6.0))
                             .child(icon("icons/sync-failed.svg", 13.0, theme.danger))
                             .child(
                                 div()
@@ -523,7 +523,7 @@ impl Padu {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
+                .gap(sp(4.0))
                 .child(
                     div()
                         .text_size(sp(12.0))
@@ -533,8 +533,8 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .h(px(220.0))
-                        .rounded(px(6.0))
+                        .h(sp(220.0))
+                        .rounded(sp(6.0))
                         .border_1()
                         .border_color(theme.border)
                         .overflow_hidden()
@@ -555,8 +555,8 @@ impl Padu {
         let footer = div()
             .id("task-detail-footer")
             .flex_none()
-            .px(px(16.0))
-            .py(px(12.0))
+            .px(sp(16.0))
+            .py(sp(12.0))
             .border_t_1()
             .border_color(theme.border)
             .bg(theme.raised)
@@ -566,16 +566,16 @@ impl Padu {
             .child(
                 div()
                     .id("task-delete-button")
-                    .h(px(28.0))
-                    .px(px(10.0))
-                    .rounded(px(6.0))
+                    .h(sp(28.0))
+                    .px(sp(10.0))
+                    .rounded(sp(6.0))
                     .bg(theme.danger.opacity(0.12))
                     .border_1()
                     .border_color(theme.danger.opacity(0.3))
                     .cursor_pointer()
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(sp(4.0))
                     .text_size(sp(12.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.danger)
@@ -609,9 +609,9 @@ impl Padu {
             .child(
                 div()
                     .id("task-edit-save")
-                    .h(px(28.0))
-                    .px(px(14.0))
-                    .rounded(px(6.0))
+                    .h(sp(28.0))
+                    .px(sp(14.0))
+                    .rounded(sp(6.0))
                     .bg(theme.inverse)
                     .text_color(theme.on_inverse)
                     .flex()

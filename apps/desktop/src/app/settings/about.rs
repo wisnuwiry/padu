@@ -13,33 +13,33 @@ impl Padu {
         let is_loading = is_checking || is_updating;
 
         div()
-            .pt(px(20.0))
+            .pt(sp(20.0))
             .flex()
             .flex_col()
-            .gap(px(16.0))
+            .gap(sp(16.0))
             // Unified About + Version + Updates Card
             .child(
                 bezel_theme.group_box().w_full().child(
                     div()
                         .w_full()
-                        .px(px(20.0))
-                        .py(px(18.0))
+                        .px(sp(20.0))
+                        .py(sp(18.0))
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(16.0))
+                        .gap(sp(16.0))
                         .child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(16.0))
+                                .gap(sp(16.0))
                                 .min_w_0()
                                 .flex_1()
                                 .child(
                                     div()
-                                        .w(px(60.0))
-                                        .h(px(60.0))
-                                        .rounded(px(Theme::surface_radius()))
+                                        .w(sp(60.0))
+                                        .h(sp(60.0))
+                                        .rounded(sp(Theme::surface_radius()))
                                         .bg(gpui::black())
                                         .border_1()
                                         .border_color(theme.border)
@@ -57,7 +57,7 @@ impl Padu {
                                             div()
                                                 .flex()
                                                 .items_center()
-                                                .gap(px(8.0))
+                                                .gap(sp(8.0))
                                                 .child(
                                                     div()
                                                         .text_size(sp(16.0))
@@ -67,9 +67,9 @@ impl Padu {
                                                 )
                                                 .child(
                                                     div()
-                                                        .px(px(6.0))
-                                                        .py(px(1.5))
-                                                        .rounded(px(Theme::control_radius()))
+                                                        .px(sp(6.0))
+                                                        .py(sp(1.5))
+                                                        .rounded(sp(Theme::control_radius()))
                                                         .bg(theme.surface)
                                                         .border_1()
                                                         .border_color(theme.border)
@@ -82,7 +82,7 @@ impl Padu {
                                         )
                                         .child(
                                             div()
-                                                .mt(px(3.0))
+                                                .mt(sp(3.0))
                                                 .text_size(sp(12.0))
                                                 .line_height(sp(17.0))
                                                 .text_color(theme.text_secondary)
@@ -95,7 +95,7 @@ impl Padu {
                                 .flex()
                                 .flex_col()
                                 .items_end()
-                                .gap(px(4.0))
+                                .gap(sp(4.0))
                                 .flex_none()
                                 .child(if status == crate::updater::UpdateStatus::Available {
                                     Button::new("install-update-btn", tr!("about.install_update"))
@@ -161,8 +161,8 @@ impl Padu {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .gap(px(8.0))
-                    .pt(px(2.0))
+                    .gap(sp(8.0))
+                    .pt(sp(2.0))
                     .child(
                         Button::new("about-changelog-btn", tr!("about.view_changelog"))
                             .button_style(ButtonStyle::Ghost)

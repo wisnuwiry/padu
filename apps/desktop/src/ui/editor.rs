@@ -3,7 +3,7 @@
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Context, ElementId, Focusable, IntoElement, MouseButton, Pixels, RenderOnce,
-    ScrollHandle, SharedString, Window, div, px,
+    ScrollHandle, SharedString, Window, div,
 };
 use std::rc::Rc;
 
@@ -12,7 +12,7 @@ pub use bezel_editor::{Chrome, Editor, EditorEvent, Mode};
 use bezel_markdown::Mark;
 
 use crate::theme::Theme;
-use crate::theme::sp;
+use crate::theme::{sp, sx};
 use crate::ui::scrollbar::{self, ScrollbarState};
 use crate::ui::tooltip::Tooltip;
 
@@ -101,7 +101,7 @@ impl RenderOnce for RichEditor {
         let theme = Theme::current(cx);
         let editor = self.editor.clone();
         let scrollbar_state = self.scrollbar.clone();
-        let pad = self.padding.unwrap_or(px(14.0));
+        let pad = self.padding.unwrap_or_else(|| sx(14.0));
         let trailing = self.trailing;
 
         div()
@@ -110,7 +110,7 @@ impl RenderOnce for RichEditor {
             .min_h_0()
             .min_w_0()
             .relative()
-            .rounded(px(8.0))
+            .rounded(sp(8.0))
             .bg(theme.inset)
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 editor.update(cx, |ed, cx| {
@@ -178,7 +178,7 @@ impl EditorSelectionToolbar {
 
         let bounds = editor_ref.selection_bounds()?;
         let viewport_h = window.viewport_size().height;
-        if bounds.origin.y < px(40.0) || bounds.origin.y > viewport_h - px(40.0) {
+        if bounds.origin.y < sx(40.0) || bounds.origin.y > viewport_h - sx(40.0) {
             (self.on_close_turn)(window, cx);
             return None;
         }
@@ -210,15 +210,15 @@ impl EditorSelectionToolbar {
                     )),
                 )
                 .id(SharedString::from(format!("{}-turn-trigger-btn", self.id)))
-                .px(px(7.0))
-                .py(px(4.0))
-                .h(px(24.0))
-                .rounded(px(4.0))
+                .px(sp(7.0))
+                .py(sp(4.0))
+                .h(sp(24.0))
+                .rounded(sp(4.0))
                 .cursor_pointer()
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(4.0))
+                .gap(sp(4.0))
                 .child(
                     div()
                         .text_size(sp(12.0))
@@ -227,7 +227,7 @@ impl EditorSelectionToolbar {
                 )
                 .child(
                     bezel::ui::icons::icon(bezel::ui::icons::glyph::ChevronDown)
-                        .size(px(10.0))
+                        .size(sp(10.0))
                         .text_color(bezel_theme.text_faint),
                 )
                 .tooltip(Tooltip::text("Turn into"))
@@ -243,8 +243,8 @@ impl EditorSelectionToolbar {
                     SharedString::from(format!("{}-turn-menu", self.id)),
                     bezel::ui::popover::popover_card(theme_ref)
                         .id(SharedString::from(format!("{}-turn-menu-card", self.id)))
-                        .w(px(160.0))
-                        .max_h(px(260.0))
+                        .w(sp(160.0))
+                        .max_h(sp(260.0))
                         .overflow_y_scroll()
                         .on_mouse_down_out(move |_, window, cx| {
                             (on_close_out)(window, cx);
@@ -263,9 +263,9 @@ impl EditorSelectionToolbar {
                                 )),
                             )
                             .id(SharedString::from(format!("{}-turn-{}", self.id, name)))
-                            .px(px(8.0))
-                            .py(px(5.0))
-                            .rounded(px(4.0))
+                            .px(sp(8.0))
+                            .py(sp(5.0))
+                            .rounded(sp(4.0))
                             .cursor_pointer()
                             .flex()
                             .items_center()
@@ -294,10 +294,10 @@ impl EditorSelectionToolbar {
             });
 
         let divider = div()
-            .w(px(1.0))
-            .h(px(14.0))
+            .w(sp(1.0))
+            .h(sp(14.0))
             .my_auto()
-            .mx(px(2.0))
+            .mx(sp(2.0))
             .bg(bezel_theme.border_strong);
 
         struct MarkButton {
@@ -360,17 +360,17 @@ impl EditorSelectionToolbar {
                 "{}-bubble-{}",
                 id_str, item.key
             )))
-            .px(px(6.0))
-            .py(px(4.0))
-            .h(px(24.0))
-            .rounded(px(4.0))
+            .px(sp(6.0))
+            .py(sp(4.0))
+            .h(sp(24.0))
+            .rounded(sp(4.0))
             .cursor_pointer()
             .flex()
             .items_center()
             .justify_center()
             .child(
                 bezel::ui::icons::icon(item.glyph)
-                    .size(px(13.0))
+                    .size(sp(13.0))
                     .text_color(if lit {
                         bezel_theme.text
                     } else {
@@ -389,7 +389,7 @@ impl EditorSelectionToolbar {
 
         let at = gpui::point(
             bounds.origin.x,
-            bounds.origin.y + bounds.size.height + px(6.0),
+            bounds.origin.y + bounds.size.height + sx(6.0),
         );
 
         Some(bezel::ui::popover::menu_at(
@@ -400,8 +400,8 @@ impl EditorSelectionToolbar {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(2.0))
-                .p(px(3.0))
+                .gap(sp(2.0))
+                .p(sp(3.0))
                 .child(turn_trigger)
                 .child(divider)
                 .children(buttons)
@@ -414,7 +414,7 @@ impl EditorSelectionToolbar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::TestAppContext;
+    use gpui::{TestAppContext, px};
 
     #[gpui::test]
     fn test_rich_editor_builder(cx: &mut TestAppContext) {

@@ -426,6 +426,8 @@ settings.code: コード
 settings.code_description: ファイルエディタ、差分表示、コードブロック、ツール出力の表示オプション
 settings.code_font_size: コードのフォントサイズ
 settings.code_font_size_description: ファイルエディタ、差分表示、コードブロック、ツール出力の文字サイズ
+settings.chat_content_width: チャット内容の幅
+settings.chat_content_width_description: メッセージと入力欄の最大幅。広いウィンドウでは中央に表示します
 settings.code_word_wrap: 折り返し
 settings.code_word_wrap_description: 横スクロールせずに長い行を折り返します
 settings.theme_system: システム

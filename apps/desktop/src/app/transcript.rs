@@ -8,9 +8,11 @@ pub(super) fn calculate_transcript_content_width(
     sidebar_width: f32,
     right_panel_width: f32,
     fullscreen: bool,
+    content_max_width: f32,
+    row_inset: f32,
 ) -> Pixels {
     let right_dock = if fullscreen { 0.0 } else { right_panel_width };
-    px((viewport_width - sidebar_width - right_dock - 40.0).clamp(1.0, CONTENT_MAX_WIDTH))
+    px((viewport_width - sidebar_width - right_dock - row_inset).clamp(1.0, content_max_width))
 }
 
 impl Padu {
@@ -340,11 +342,14 @@ impl Padu {
 
     pub(super) fn sync_transcript_layout_width(&self, window: &Window) -> bool {
         let (sidebar_width, right_panel_width) = self.effective_panel_widths(window);
+        let row_inset = 2.0 * f32::from(sp(20.0).to_pixels(window.rem_size()));
         let content_width = calculate_transcript_content_width(
             f32::from(window.viewport_size().width),
             sidebar_width,
             right_panel_width,
             self.right_panel_fullscreen_active(),
+            self.state.chat_content_width,
+            row_inset,
         );
         let previous = self.transcript_layout_width.replace(content_width);
         if previous > Pixels::ZERO && (previous - content_width).abs() < px(1.0) {
@@ -568,8 +573,8 @@ pub(super) fn navigation_rail_scale(
 }
 
 pub(super) fn navigation_rail_height(turn_count: usize, viewport_height: f32) -> f32 {
-    (turn_count as f32 * NAVIGATION_RAIL_TURN_HEIGHT)
-        .min(viewport_height * NAVIGATION_RAIL_VIEWPORT_HEIGHT_RATIO)
+    let turn_height = NAVIGATION_RAIL_TURN_HEIGHT * crate::theme::ui_scale();
+    (turn_count as f32 * turn_height).min(viewport_height * NAVIGATION_RAIL_VIEWPORT_HEIGHT_RATIO)
 }
 
 pub(super) fn navigation_rail_fade_visibility(
@@ -585,8 +590,9 @@ pub(super) fn should_show_navigation_rail(
     transcript_scrollable: bool,
     turn_count: usize,
     chat_viewport_width: f32,
+    content_max_width: f32,
 ) -> bool {
-    let content_left = ((chat_viewport_width - CONTENT_MAX_WIDTH) / 2.0).max(20.0);
+    let content_left = ((chat_viewport_width - content_max_width) / 2.0).max(20.0);
     let rail_right = NAVIGATION_RAIL_LEFT + NAVIGATION_RAIL_WIDTH;
     transcript_scrollable
         && turn_count >= 2
@@ -1293,13 +1299,15 @@ mod tests {
 
     #[test]
     fn transcript_layout_width_ignores_right_dock_in_fullscreen() {
-        let docked_width = calculate_transcript_content_width(1200.0, 200.0, 400.0, false);
+        let docked_width =
+            calculate_transcript_content_width(1200.0, 200.0, 400.0, false, 720.0, 40.0);
         assert_eq!(docked_width, px(560.0));
 
-        let fullscreen_width = calculate_transcript_content_width(1200.0, 200.0, 1000.0, true);
-        assert_eq!(fullscreen_width, px(CONTENT_MAX_WIDTH));
+        let fullscreen_width =
+            calculate_transcript_content_width(1200.0, 200.0, 1000.0, true, 720.0, 40.0);
+        assert_eq!(fullscreen_width, px(720.0));
 
-        let tiny_width = calculate_transcript_content_width(200.0, 180.0, 0.0, false);
+        let tiny_width = calculate_transcript_content_width(200.0, 180.0, 0.0, false, 720.0, 40.0);
         assert_eq!(tiny_width, px(1.0));
     }
 }

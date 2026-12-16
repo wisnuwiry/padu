@@ -784,9 +784,9 @@ impl Padu {
         });
         let trigger = div()
             .id("environment-summary-trigger")
-            .size(px(28.0))
+            .size(sp(28.0))
             .relative()
-            .rounded(px(7.0))
+            .rounded(sp(7.0))
             .flex_none()
             .flex()
             .items_center()
@@ -810,8 +810,8 @@ impl Padu {
                 trigger.child(
                     div()
                         .absolute()
-                        .top(px(4.0))
-                        .right(px(4.0))
+                        .top(sp(4.0))
+                        .right(sp(4.0))
                         .child(pulse_dot(5.0, theme.accent)),
                 )
             })
@@ -819,9 +819,9 @@ impl Padu {
                 trigger.child(
                     div()
                         .absolute()
-                        .bottom(px(4.0))
-                        .right(px(4.0))
-                        .size(px(5.0))
+                        .bottom(sp(4.0))
+                        .right(sp(4.0))
+                        .size(sp(5.0))
                         .rounded_full()
                         .bg(theme.warning),
                 )
@@ -853,7 +853,7 @@ impl Padu {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(sp(8.0))
             .children(project_actions)
             .children(open_in)
             .child(info)
@@ -939,9 +939,9 @@ impl Padu {
             .track_focus(&focus)
             .tab_index(0)
             .h_full()
-            .px(px(6.0))
-            .rounded_tl(px(6.0))
-            .rounded_bl(px(6.0))
+            .px(sp(6.0))
+            .rounded_tl(sp(6.0))
+            .rounded_bl(sp(6.0))
             .flex_none()
             .flex()
             .items_center()
@@ -956,7 +956,7 @@ impl Padu {
             .hover(|style| style.bg(theme.overlay))
             .active(|style| style.bg(theme.overlay_strong))
             .tooltip(Tooltip::text(tr!("open_in.open", app = preferred_label)))
-            .child(img(preferred_icon).size(px(16.0)).flex_none())
+            .child(img(preferred_icon).size(sp(16.0)).flex_none())
             .on_mouse_down(MouseButton::Left, |_, _, cx| {
                 cx.stop_propagation();
             })
@@ -974,9 +974,9 @@ impl Padu {
         let caret = div()
             .id("header-open-in-caret")
             .h_full()
-            .w(px(18.0))
-            .rounded_tr(px(6.0))
-            .rounded_br(px(6.0))
+            .w(sp(18.0))
+            .rounded_tr(sp(6.0))
+            .rounded_br(sp(6.0))
             .flex_none()
             .flex()
             .items_center()
@@ -1028,15 +1028,15 @@ impl Padu {
         // button even though only the hovered half fills.
         Some(
             div()
-                .h(px(28.0))
-                .rounded(px(7.0))
+                .h(sp(28.0))
+                .rounded(sp(7.0))
                 .border_1()
                 .border_color(theme.border_strong)
                 .flex_none()
                 .flex()
                 .items_center()
                 .child(primary)
-                .child(div().w(px(1.0)).h_full().flex_none().bg(theme.border))
+                .child(div().w(sp(1.0)).h_full().flex_none().bg(theme.border))
                 .child(menu)
                 .into_any_element(),
         )
@@ -1065,7 +1065,7 @@ impl Padu {
                         .flex()
                         .flex_col()
                         .items_center()
-                        .gap(px(7.0))
+                        .gap(sp(7.0))
                         .child(icon(work_kind_icon(key.kind), 22.0, theme.text_ghost))
                         .child(
                             div()
@@ -1106,15 +1106,15 @@ impl Padu {
                     )))
                     .track_focus(&focus)
                     .tab_index(0)
-                    .h(px(26.0))
-                    .px(px(9.0))
-                    .rounded(px(6.0))
+                    .h(sp(26.0))
+                    .px(sp(9.0))
+                    .rounded(sp(6.0))
                     .border_1()
                     .border_color(theme.border_strong)
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(sp(5.0))
                     .cursor_pointer()
                     .text_size(sp(12.5))
                     .font_weight(FontWeight::MEDIUM)
@@ -1146,19 +1146,19 @@ impl Padu {
             .w_full()
             .flex()
             .flex_col()
-            .rounded(px(9.0))
+            .rounded(sp(9.0))
             .border_1()
             .border_color(theme.border)
             .overflow_hidden()
             .bg(theme.surface)
             .child(
                 div()
-                    .min_h(px(54.0))
-                    .px(px(11.0))
-                    .py(px(8.0))
+                    .min_h(sp(54.0))
+                    .px(sp(11.0))
+                    .py(sp(8.0))
                     .flex()
                     .items_center()
-                    .gap(px(9.0))
+                    .gap(sp(9.0))
                     .child(icon(
                         work_kind_icon(item.key.kind),
                         15.0,
@@ -1170,7 +1170,7 @@ impl Padu {
                             .flex_1()
                             .flex()
                             .flex_col()
-                            .gap(px(4.0))
+                            .gap(sp(4.0))
                             .child(
                                 div()
                                     .truncate()
@@ -1183,7 +1183,7 @@ impl Padu {
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(px(5.0))
+                                    .gap(sp(5.0))
                                     .text_size(sp(12.5))
                                     .text_color(theme.text_tertiary)
                                     .child(rendered_work_status_icon(
@@ -1211,7 +1211,7 @@ impl Padu {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .p(px(12.0))
+            .p(sp(12.0))
             .child(card)
     }
 
@@ -1250,11 +1250,11 @@ impl Padu {
                 div()
                     .border_t_1()
                     .border_color(theme.border)
-                    .px(px(10.0))
-                    .py(px(7.0))
+                    .px(sp(10.0))
+                    .py(sp(7.0))
                     .flex()
                     .flex_col()
-                    .gap(px(3.0))
+                    .gap(sp(3.0))
                     .child(
                         div()
                             .text_size(sp(12.5))
@@ -1295,10 +1295,10 @@ impl Padu {
             div()
                 .border_t_1()
                 .border_color(theme.border)
-                .p(px(10.0))
+                .p(sp(10.0))
                 .flex()
                 .flex_col()
-                .gap(px(5.0))
+                .gap(sp(5.0))
                 .child(
                     div()
                         .w_full()
@@ -1315,8 +1315,8 @@ impl Padu {
                 .child(
                     div()
                         .relative()
-                        .max_h(px(320.0))
-                        .rounded(px(6.0))
+                        .max_h(sp(320.0))
+                        .rounded(sp(6.0))
                         .overflow_hidden()
                         .bg(theme.terminal)
                         .child(md::render::frame_reset(selection.clone()))
@@ -1326,14 +1326,14 @@ impl Padu {
                                     "background-output-scroll-{}-{}",
                                     item.key.provider_id, item.key.kind as u8
                                 )))
-                                .max_h(px(320.0))
+                                .max_h(sp(320.0))
                                 .overflow_y_scroll()
                                 .track_scroll(&output_viewport.scroll_handle)
                                 .on_scroll_wheel({
                                     let scroll = output_viewport.scroll_handle.clone();
                                     move |_, _, cx| contain_scroll(&scroll, cx)
                                 })
-                                .p(px(8.0))
+                                .p(sp(8.0))
                                 .text_size(sp(12.5))
                                 .line_height(sp(15.0))
                                 .font_family(md::render::MONO_FAMILY)
@@ -1356,8 +1356,8 @@ fn background_work_selection_input(selection: TranscriptSelection) -> impl IntoE
         move |_, _, window, _| md::render::install_selection_input(window, &selection),
     )
     .absolute()
-    .w(px(0.0))
-    .h(px(0.0))
+    .w(sp(0.0))
+    .h(sp(0.0))
 }
 
 fn background_work_count_summary(processes: usize, agents: usize) -> String {
@@ -1401,12 +1401,12 @@ fn render_background_summary_card(
         .collect::<Vec<_>>();
     let mut content = div()
         .id("background-summary-scroll")
-        .max_h(px(420.0))
+        .max_h(sp(420.0))
         .overflow_y_scroll()
-        .p(px(8.0))
+        .p(sp(8.0))
         .flex()
         .flex_col()
-        .gap(px(8.0));
+        .gap(sp(8.0));
     let has_environment = environment.is_some();
     let has_background = !processes.is_empty() || !agents.is_empty();
     let has_identifiers = identifiers.is_some();
@@ -1419,7 +1419,7 @@ fn render_background_summary_card(
         ));
     }
     if has_environment && has_background {
-        content = content.child(div().mx(px(8.0)).h(px(1.0)).bg(theme.border));
+        content = content.child(div().mx(sp(8.0)).h(sp(1.0)).bg(theme.border));
     }
     if !processes.is_empty() {
         content = content.child(render_background_summary_section(
@@ -1442,7 +1442,7 @@ fn render_background_summary_card(
         ));
     }
     if has_identifiers && (has_environment || has_background) {
-        content = content.child(div().mx(px(8.0)).h(px(1.0)).bg(theme.border));
+        content = content.child(div().mx(sp(8.0)).h(sp(1.0)).bg(theme.border));
     }
     if let Some(identifiers) = identifiers {
         content = content.child(render_task_identifiers_section(identifiers, weak, &theme));
@@ -1450,8 +1450,8 @@ fn render_background_summary_card(
     div()
         .id("background-summary-card")
         .track_focus(handle.focus_handle())
-        .w(px(300.0))
-        .rounded(px(12.0))
+        .w(sp(300.0))
+        .rounded(sp(12.0))
         .border_1()
         .border_color(theme.border_strong)
         .overflow_hidden()
@@ -1493,7 +1493,7 @@ fn render_task_identifiers_section(
         .tab_stop(false)
         .flex()
         .flex_col()
-        .gap(px(7.0))
+        .gap(sp(7.0))
         .children(rows)
 }
 
@@ -1524,8 +1524,8 @@ fn render_task_identifier_row(
         .id(control_id)
         .track_focus(focus)
         .tab_index(0)
-        .size(px(24.0))
-        .rounded(px(6.0))
+        .size(sp(24.0))
+        .rounded(sp(6.0))
         .flex_none()
         .flex()
         .items_center()
@@ -1567,9 +1567,9 @@ fn render_task_identifier_row(
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(3.0))
+        .gap(sp(3.0))
         .child(
-            div().h(px(20.0)).px(px(8.0)).flex().items_center().child(
+            div().h(sp(20.0)).px(sp(8.0)).flex().items_center().child(
                 div()
                     .text_size(sp(12.0))
                     .text_color(theme.text_tertiary)
@@ -1579,9 +1579,9 @@ fn render_task_identifier_row(
         .child(
             div()
                 .w_full()
-                .h(px(28.0))
-                .pl(px(8.0))
-                .rounded(px(6.0))
+                .h(sp(28.0))
+                .pl(sp(8.0))
+                .rounded(sp(6.0))
                 .bg(theme.inset)
                 .flex()
                 .items_center()
@@ -1607,8 +1607,8 @@ fn render_environment_summary_section(
 ) -> Div {
     let section = div().w_full().flex().flex_col().gap_0().child(
         div()
-            .h(px(30.0))
-            .px(px(8.0))
+            .h(sp(30.0))
+            .px(sp(8.0))
             .flex()
             .items_center()
             .text_size(sp(13.5))
@@ -1650,12 +1650,12 @@ fn render_environment_summary_section(
         Some(WorkspaceRepoStatus::Unavailable) => {
             let unavailable = div()
                 .id("environment-summary-git-unavailable")
-                .min_h(px(32.0))
+                .min_h(sp(32.0))
                 .w_full()
-                .px(px(8.0))
+                .px(sp(8.0))
                 .flex()
                 .items_center()
-                .gap(px(10.0))
+                .gap(sp(10.0))
                 .child(icon("icons/alert.svg", 14.0, theme.warning))
                 .child(
                     div()
@@ -1698,7 +1698,7 @@ fn render_environment_summary_section(
         div()
             .flex()
             .items_center()
-            .gap(px(5.0))
+            .gap(sp(5.0))
             .flex_none()
             .text_size(sp(12.0))
             .font_weight(FontWeight::MEDIUM)
@@ -1722,7 +1722,7 @@ fn render_environment_summary_section(
     let compare_trailing = div()
         .flex()
         .items_center()
-        .gap(px(8.0))
+        .gap(sp(8.0))
         .flex_none()
         .children(changes)
         .child(icon("icons/arrow-up-right.svg", 13.0, theme.text_tertiary))
@@ -1784,13 +1784,13 @@ fn render_environment_action_row(
         .id(id)
         .track_focus(focus)
         .when(enabled, |row| row.tab_index(0))
-        .min_h(px(32.0))
+        .min_h(sp(32.0))
         .w_full()
-        .px(px(8.0))
-        .rounded(px(8.0))
+        .px(sp(8.0))
+        .rounded(sp(8.0))
         .flex()
         .items_center()
-        .gap(px(10.0))
+        .gap(sp(10.0))
         .when(enabled, |el| el.cursor_pointer())
         .when(!enabled, |el| el.cursor_default())
         .focus_visible(|style| style.border_1().border_color(theme.accent))
@@ -1827,7 +1827,7 @@ fn render_background_summary_section(
     weak: WeakEntity<Padu>,
     theme: &Theme,
 ) -> Div {
-    let mut rows = div().w_full().flex().flex_col().gap(px(2.0));
+    let mut rows = div().w_full().flex().flex_col().gap(sp(2.0));
     for entry in entries {
         rows = rows.child(render_background_summary_row(
             entry,
@@ -1841,10 +1841,10 @@ fn render_background_summary_section(
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(5.0))
+        .gap(sp(5.0))
         .child(
             div()
-                .px(px(8.0))
+                .px(sp(8.0))
                 .text_size(sp(13.0))
                 .text_color(theme.text_tertiary)
                 .child(label),
@@ -1892,8 +1892,8 @@ fn render_background_summary_row(
             )))
             .track_focus(&entry.stop_focus)
             .tab_index(0)
-            .size(px(24.0))
-            .rounded(px(6.0))
+            .size(sp(24.0))
+            .rounded(sp(6.0))
             .flex_none()
             .flex()
             .items_center()
@@ -1930,7 +1930,7 @@ fn render_background_summary_row(
     let trailing = (status.is_some() || stop.is_some()).then(|| {
         div()
             .relative()
-            .size(px(24.0))
+            .size(sp(24.0))
             .flex_none()
             .children(status)
             .children(stop)
@@ -1950,13 +1950,13 @@ fn render_background_summary_row(
         .group(group_name)
         .track_focus(&entry.row_focus)
         .tab_index(0)
-        .h(px(32.0))
+        .h(sp(32.0))
         .w_full()
-        .px(px(8.0))
-        .rounded(px(8.0))
+        .px(sp(8.0))
+        .rounded(sp(8.0))
         .flex()
         .items_center()
-        .gap(px(9.0))
+        .gap(sp(9.0))
         .cursor_pointer()
         .focus_visible(|style| style.border_1().border_color(theme.accent))
         .hover(|style| style.bg(theme.overlay_strong))
@@ -1970,7 +1970,7 @@ fn render_background_summary_row(
                 .min_w_0()
                 .flex_1()
                 .truncate()
-                .text_size(px(if is_process { 12.5 } else { 13.5 }))
+                .text_size(sp(if is_process { 12.5 } else { 13.5 }))
                 .text_color(if is_process {
                     theme.text_secondary
                 } else {

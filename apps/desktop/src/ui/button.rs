@@ -3,11 +3,11 @@
 
 use std::rc::Rc;
 
-use bezel::theme::{ControlSize, Sizing, Theme};
+use bezel::theme::{ControlSize, Theme};
 use bezel::ui::focus::pressable;
 use gpui::{
     AnyElement, AnyView, App, ElementId, FocusHandle, IntoElement, Refineable, RenderOnce,
-    SharedString, StyleRefinement, Styled, Window, div, prelude::*, px,
+    SharedString, StyleRefinement, Styled, Window, div, prelude::*,
 };
 
 pub use bezel::ui::widgets::{ButtonRole, ButtonStyle};
@@ -152,23 +152,24 @@ impl RenderOnce for Button {
             self.role == Some(ButtonRole::Destructive) || self.style == ButtonStyle::Destructive;
 
         let pad_y = if self.kbd.is_some() {
-            px(((self.size.height() - 16.0 - 2.0) / 2.0).max(0.0))
+            sp(((self.size.height() - 16.0 - 2.0) / 2.0).max(0.0))
         } else {
-            px((self.size.pad_y() - 1.0).max(0.0))
+            sp((self.size.pad_y() - 1.0).max(0.0))
         };
 
         let frame = div()
-            .control_size(self.size)
-            .h(px(self.size.height()))
+            .h(sp(self.size.height()))
+            .px(sp(self.size.pad_x()))
             .py(pad_y)
+            .rounded(sp(self.size.radius()))
             .flex()
             .items_center()
             .justify_center()
-            .gap(px(6.0))
+            .gap(sp(6.0))
             .border_1()
             .border_color(gpui::hsla(0.0, 0.0, 0.0, 0.0))
             .when(self.label_hidden, |el| {
-                el.px(px(0.0)).w(px(self.size.height()))
+                el.px(sp(0.0)).w(sp(self.size.height()))
             });
 
         let (mut frame, tint) = if self.style == ButtonStyle::Ghost {
@@ -269,10 +270,10 @@ fn button_kbd_badge(
     border_color: gpui::Hsla,
 ) -> AnyElement {
     div()
-        .h(px(16.0))
-        .min_w(px(16.0))
-        .px(px(4.0))
-        .rounded(px(3.5))
+        .h(sp(16.0))
+        .min_w(sp(16.0))
+        .px(sp(4.0))
+        .rounded(sp(3.5))
         .flex_none()
         .flex()
         .items_center()
@@ -294,10 +295,10 @@ fn button_kbd_icon(
     border_color: gpui::Hsla,
 ) -> AnyElement {
     div()
-        .h(px(16.0))
-        .min_w(px(16.0))
-        .px(px(3.5))
-        .rounded(px(3.5))
+        .h(sp(16.0))
+        .min_w(sp(16.0))
+        .px(sp(3.5))
+        .rounded(sp(3.5))
         .flex_none()
         .flex()
         .items_center()

@@ -437,15 +437,15 @@ impl Padu {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.composer_autocomplete.scroll)
-            .p(px(4.0));
+            .p(sp(4.0));
         if rows.is_empty() {
             list = list.child(
                 div()
-                    .h(px(30.0))
-                    .px(px(8.0))
+                    .h(sp(30.0))
+                    .px(sp(8.0))
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .text_size(sp(12.5))
                     .text_color(theme.text_tertiary)
                     .child(crate::ui::motion::spin(icon(
@@ -465,15 +465,15 @@ impl Padu {
         Some((
             deferred(
                 anchored()
-                    .position(point(card_bounds.origin.x, card_bounds.origin.y - px(6.0)))
+                    .position(point(card_bounds.origin.x, card_bounds.origin.y - sx(6.0)))
                     .anchor(Anchor::BottomLeft)
-                    .snap_to_window_with_margin(px(8.0))
+                    .snap_to_window_with_margin(sx(8.0))
                     .child(
                         div()
                             .occlude()
                             .w(card_bounds.size.width)
-                            .max_h(px(302.0))
-                            .rounded(px(11.0))
+                            .max_h(sp(302.0))
+                            .rounded(sp(11.0))
                             .border_1()
                             .border_color(theme.border_strong)
                             .bg(theme.raised)
@@ -506,12 +506,12 @@ impl Padu {
         let font = window.text_style().font();
         let base = div()
             .id(index)
-            .h(px(30.0))
-            .px(px(8.0))
-            .rounded(px(6.0))
+            .h(sp(30.0))
+            .px(sp(8.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(sp(8.0))
             .cursor_pointer()
             .when(highlighted, |element| element.bg(theme.overlay_strong))
             .hover(|element| element.bg(theme.overlay))
@@ -542,7 +542,7 @@ impl Padu {
                     .child(
                         div()
                             .flex_none()
-                            .max_w(px(260.0))
+                            .max_w(sp(260.0))
                             .truncate()
                             .text_size(sp(12.5))
                             .child(matched_text(
@@ -573,10 +573,10 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .h(px(18.0))
-                            .px(px(5.0))
+                            .h(sp(18.0))
+                            .px(sp(5.0))
                             .flex_none()
-                            .rounded(px(4.0))
+                            .rounded(sp(4.0))
                             .border_1()
                             .border_color(theme.border)
                             .flex()
@@ -614,7 +614,7 @@ impl Padu {
                 .child(
                     div()
                         .flex_none()
-                        .max_w(px(300.0))
+                        .max_w(sp(300.0))
                         .truncate()
                         .text_size(sp(12.5))
                         .child(matched_text(

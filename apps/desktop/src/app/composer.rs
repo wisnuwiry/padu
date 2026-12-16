@@ -40,8 +40,8 @@ impl Padu {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(8.0))
-            .mt(px(10.0));
+            .gap(sp(8.0))
+            .mt(sp(10.0));
         for option in &permission.options {
             let request_id = request_id.clone();
             let option_id = option.id.clone();
@@ -52,9 +52,9 @@ impl Padu {
                         "permission-{}-{}",
                         permission.request_id, option.id
                     )))
-                    .h(px(28.0))
-                    .px(px(13.0))
-                    .rounded(px(7.0))
+                    .h(sp(28.0))
+                    .px(sp(13.0))
+                    .rounded(sp(7.0))
                     .flex()
                     .items_center()
                     .cursor_pointer()
@@ -81,13 +81,13 @@ impl Padu {
             );
         }
         Some(
-            div().px(px(20.0)).pb(px(8.0)).child(
+            div().px(sp(20.0)).pb(sp(8.0)).child(
                 div()
                     .w_full()
-                    .max_w(px(CONTENT_MAX_WIDTH))
+                    .max_w(px(self.state.chat_content_width))
                     .mx_auto()
-                    .p(px(12.0))
-                    .rounded(px(12.0))
+                    .p(sp(12.0))
+                    .rounded(sp(12.0))
                     .border_1()
                     .border_color(theme.border_strong)
                     .bg(theme.raised)
@@ -96,7 +96,7 @@ impl Padu {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(sp(8.0))
                             .child(icon("icons/alert.svg", 13.0, theme.warning))
                             .child(
                                 div()
@@ -109,11 +109,11 @@ impl Padu {
                     .child(
                         div()
                             .id("permission-detail")
-                            .mt(px(8.0))
-                            .max_h(px(92.0))
+                            .mt(sp(8.0))
+                            .max_h(sp(92.0))
                             .overflow_y_scroll()
-                            .p(px(8.0))
-                            .rounded(px(7.0))
+                            .p(sp(8.0))
+                            .rounded(sp(7.0))
                             .bg(theme.inset)
                             .font_family(crate::md::render::MONO_FAMILY)
                             .text_size(sp(12.5))
@@ -145,7 +145,7 @@ impl Padu {
         let is_last = pending.question_index + 1 == pending.questions.len();
         let request_id = pending.request_id.clone();
         let question_index = pending.question_index;
-        let mut options = div().mt(px(9.0)).flex().flex_col().gap(px(4.0));
+        let mut options = div().mt(sp(9.0)).flex().flex_col().gap(sp(4.0));
         for (index, option) in question.options.iter().enumerate() {
             let is_selected = selected.iter().any(|answer| answer == &option.label);
             let click_label = option.label.clone();
@@ -162,10 +162,10 @@ impl Padu {
                     .track_focus(&focus)
                     .tab_index(0)
                     .tab_stop(true)
-                    .min_h(px(36.0))
-                    .px(px(10.0))
-                    .py(px(5.0))
-                    .rounded(px(8.0))
+                    .min_h(sp(36.0))
+                    .px(sp(10.0))
+                    .py(sp(5.0))
+                    .rounded(sp(8.0))
                     .border_1()
                     .border_color(if is_selected {
                         theme.accent.opacity(0.34)
@@ -179,7 +179,7 @@ impl Padu {
                     })
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .cursor_pointer()
                     .focus_visible(|style| style.border_color(theme.accent))
                     .when(!is_selected, |row| {
@@ -199,7 +199,7 @@ impl Padu {
                             )
                             .children(option.description.as_ref().map(|description| {
                                 div()
-                                    .mt(px(1.0))
+                                    .mt(sp(1.0))
                                     .text_size(sp(12.5))
                                     .line_height(sp(15.0))
                                     .text_color(theme.text_secondary)
@@ -238,9 +238,9 @@ impl Padu {
                 .track_focus(&focus)
                 .tab_index(0)
                 .tab_stop(true)
-                .h(px(26.0))
-                .px(px(8.0))
-                .rounded(px(6.0))
+                .h(sp(26.0))
+                .px(sp(8.0))
+                .rounded(sp(6.0))
                 .flex()
                 .items_center()
                 .cursor_pointer()
@@ -266,9 +266,9 @@ impl Padu {
             .track_focus(&next_focus)
             .tab_index(0)
             .tab_stop(can_continue)
-            .h(px(26.0))
-            .px(px(10.0))
-            .rounded(px(6.0))
+            .h(sp(26.0))
+            .px(sp(10.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
             .when(can_continue, |el| el.cursor_pointer())
@@ -306,9 +306,9 @@ impl Padu {
 
         let progress = (pending.questions.len() > 1).then(|| {
             div()
-                .h(px(18.0))
-                .px(px(6.0))
-                .rounded(px(5.0))
+                .h(sp(18.0))
+                .px(sp(6.0))
+                .rounded(sp(5.0))
                 .bg(theme.overlay)
                 .flex()
                 .items_center()
@@ -322,16 +322,16 @@ impl Padu {
                 ))
         });
 
-        div().flex_none().px(px(20.0)).pb(px(8.0)).child(
+        div().flex_none().px(sp(20.0)).pb(sp(8.0)).child(
             div()
                 .id(SharedString::from(format!("user-input-{request_id}")))
                 .w_full()
-                .max_w(px(CONTENT_MAX_WIDTH))
+                .max_w(px(self.state.chat_content_width))
                 .mx_auto()
-                .px(px(14.0))
-                .pt(px(12.0))
-                .pb(px(10.0))
-                .rounded(px(13.0))
+                .px(sp(14.0))
+                .pt(sp(12.0))
+                .pb(sp(10.0))
+                .rounded(sp(13.0))
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.composer)
@@ -342,7 +342,7 @@ impl Padu {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.0))
+                        .gap(sp(8.0))
                         .child(
                             div()
                                 .text_size(sp(12.5))
@@ -354,7 +354,7 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(5.0))
+                        .mt(sp(5.0))
                         .text_size(sp(13.0))
                         .line_height(sp(18.0))
                         .font_weight(FontWeight::MEDIUM)
@@ -365,14 +365,14 @@ impl Padu {
                 .children((!question.options.is_empty()).then_some(options))
                 .child(
                     div()
-                        .mt(px(if question.options.is_empty() {
+                        .mt(sp(if question.options.is_empty() {
                             9.0
                         } else {
                             4.0
                         }))
-                        .h(px(34.0))
-                        .px(px(10.0))
-                        .rounded(px(8.0))
+                        .h(sp(34.0))
+                        .px(sp(10.0))
+                        .rounded(sp(8.0))
                         .border_1()
                         .border_color(if has_custom {
                             theme.accent.opacity(0.34)
@@ -386,7 +386,7 @@ impl Padu {
                         })
                         .flex()
                         .items_center()
-                        .gap(px(7.0))
+                        .gap(sp(7.0))
                         .text_size(sp(12.5))
                         .line_height(sp(16.0))
                         .child(icon(
@@ -402,7 +402,7 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(8.0))
+                        .mt(sp(8.0))
                         .flex()
                         .items_center()
                         .children(back)
@@ -420,11 +420,11 @@ impl Padu {
         let theme = Theme::current(cx);
         let target = &permission.target;
         let mut buttons = div()
-            .mt(px(12.0))
+            .mt(sp(12.0))
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(8.0));
+            .gap(sp(8.0));
         let mut options = vec![
             ("task", tr!("computer_use.allow_for_task"), true),
             ("deny", tr!("common.deny"), false),
@@ -439,9 +439,9 @@ impl Padu {
                         "computer-permission-{}-{decision}",
                         permission.request.call_id
                     )))
-                    .h(px(29.0))
-                    .px(px(13.0))
-                    .rounded(px(7.0))
+                    .h(sp(29.0))
+                    .px(sp(13.0))
+                    .rounded(sp(7.0))
                     .flex()
                     .items_center()
                     .cursor_pointer()
@@ -468,13 +468,13 @@ impl Padu {
             );
         }
 
-        div().px(px(20.0)).pb(px(8.0)).child(
+        div().px(sp(20.0)).pb(sp(8.0)).child(
             div()
                 .w_full()
-                .max_w(px(CONTENT_MAX_WIDTH))
+                .max_w(px(self.state.chat_content_width))
                 .mx_auto()
-                .p(px(13.0))
-                .rounded(px(12.0))
+                .p(sp(13.0))
+                .rounded(sp(12.0))
                 .border_1()
                 .border_color(theme.warning.opacity(0.5))
                 .bg(theme.raised)
@@ -483,7 +483,7 @@ impl Padu {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(9.0))
+                        .gap(sp(9.0))
                         .child(icon("icons/globe.svg", 14.0, theme.warning))
                         .child(
                             div()
@@ -495,7 +495,7 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(7.0))
+                        .mt(sp(7.0))
                         .text_size(sp(12.5))
                         .line_height(sp(14.0))
                         .text_color(theme.text_secondary)
@@ -503,9 +503,9 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(8.0))
-                        .p(px(9.0))
-                        .rounded(px(8.0))
+                        .mt(sp(8.0))
+                        .p(sp(9.0))
+                        .rounded(sp(8.0))
                         .bg(theme.inset)
                         .child(
                             div()
@@ -517,7 +517,7 @@ impl Padu {
                         )
                         .child(
                             div()
-                                .mt(px(4.0))
+                                .mt(sp(4.0))
                                 .text_size(sp(12.5))
                                 .text_color(theme.text_secondary)
                                 .child(SharedString::from(permission.request.summary())),
@@ -525,7 +525,7 @@ impl Padu {
                         .when(permission.sensitive, |element| {
                             element.child(
                                 div()
-                                    .mt(px(5.0))
+                                    .mt(sp(5.0))
                                     .text_size(sp(12.5))
                                     .text_color(theme.warning)
                                     .child(tr!("computer_use.sensitive_action")),
@@ -534,7 +534,7 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(7.0))
+                        .mt(sp(7.0))
                         .text_size(sp(12.5))
                         .text_color(theme.text_tertiary)
                         .child(if target.persistable() {
@@ -600,12 +600,12 @@ impl Padu {
                             "computer-use-preview-{window_id}"
                         )))
                         .absolute()
-                        .right(px(x_offset))
-                        .bottom(px(y_offset))
-                        .w(px(304.0))
-                        .h(px(220.0))
-                        .p(px(6.0))
-                        .rounded(px(16.0))
+                        .right(sp(x_offset))
+                        .bottom(sp(y_offset))
+                        .w(sp(304.0))
+                        .h(sp(220.0))
+                        .p(sp(6.0))
+                        .rounded(sp(16.0))
                         .overflow_hidden()
                         .border_1()
                         .border_color(if is_top {
@@ -619,16 +619,16 @@ impl Padu {
                         .when(!is_top, |element| element.opacity(0.96))
                         .child(
                             div()
-                                .h(px(38.0))
-                                .px(px(5.0))
+                                .h(sp(38.0))
+                                .px(sp(5.0))
                                 .flex()
                                 .items_center()
-                                .gap(px(8.0))
+                                .gap(sp(8.0))
                                 .child(
                                     div()
-                                        .w(px(27.0))
-                                        .h(px(27.0))
-                                        .rounded(px(7.0))
+                                        .w(sp(27.0))
+                                        .h(sp(27.0))
+                                        .rounded(sp(7.0))
                                         .flex()
                                         .items_center()
                                         .justify_center()
@@ -652,7 +652,7 @@ impl Padu {
                                         )
                                         .child(
                                             div()
-                                                .mt(px(1.0))
+                                                .mt(sp(1.0))
                                                 .text_size(sp(12.5))
                                                 .text_color(theme.text_tertiary)
                                                 .truncate()
@@ -665,9 +665,9 @@ impl Padu {
                                             .id(SharedString::from(format!(
                                                 "computer-use-preview-action-{window_id}"
                                             )))
-                                            .h(px(27.0))
-                                            .px(px(10.0))
-                                            .rounded(px(7.0))
+                                            .h(sp(27.0))
+                                            .px(sp(10.0))
+                                            .rounded(sp(7.0))
                                             .border_1()
                                             .border_color(theme.border_strong)
                                             .flex()
@@ -701,9 +701,9 @@ impl Padu {
                         .child(
                             div()
                                 .relative()
-                                .h(px(170.0))
+                                .h(sp(170.0))
                                 .w_full()
-                                .rounded(px(11.0))
+                                .rounded(sp(11.0))
                                 .overflow_hidden()
                                 .bg(rgb(0x101010))
                                 .when_some(screenshot, |element, screenshot| {
@@ -723,20 +723,20 @@ impl Padu {
                                             .flex_col()
                                             .items_center()
                                             .justify_center()
-                                            .gap(px(9.0))
+                                            .gap(sp(9.0))
                                             .child(
                                                 div()
-                                                    .w(px(34.0))
-                                                    .h(px(23.0))
-                                                    .rounded(px(5.0))
+                                                    .w(sp(34.0))
+                                                    .h(sp(23.0))
+                                                    .rounded(sp(5.0))
                                                     .border_1()
                                                     .border_color(theme.text_tertiary)
                                                     .child(
                                                         div()
-                                                            .mt(px(4.0))
-                                                            .ml(px(25.0))
-                                                            .w(px(3.0))
-                                                            .h(px(3.0))
+                                                            .mt(sp(4.0))
+                                                            .ml(sp(25.0))
+                                                            .w(sp(3.0))
+                                                            .h(sp(3.0))
                                                             .rounded_full()
                                                             .bg(status_color),
                                                     ),
@@ -752,21 +752,21 @@ impl Padu {
                                 .child(
                                     div()
                                         .absolute()
-                                        .top(px(8.0))
-                                        .left(px(8.0))
-                                        .h(px(24.0))
-                                        .px(px(8.0))
+                                        .top(sp(8.0))
+                                        .left(sp(8.0))
+                                        .h(sp(24.0))
+                                        .px(sp(8.0))
                                         .rounded_full()
                                         .flex()
                                         .items_center()
-                                        .gap(px(6.0))
+                                        .gap(sp(6.0))
                                         .bg(theme.canvas.opacity(0.86))
                                         .border_1()
                                         .border_color(theme.border)
                                         .child(
                                             div()
-                                                .w(px(6.0))
-                                                .h(px(6.0))
+                                                .w(sp(6.0))
+                                                .h(sp(6.0))
                                                 .rounded_full()
                                                 .bg(status_color),
                                         )
@@ -789,11 +789,11 @@ impl Padu {
         Some(
             div()
                 .absolute()
-                .right(px(16.0))
-                .bottom(px(82.0))
-                .w(px(304.0 + deepest_x_offset))
+                .right(sp(16.0))
+                .bottom(sp(82.0))
+                .w(sp(304.0 + deepest_x_offset))
                 .max_w_full()
-                .h(px(220.0 + deepest_y_offset))
+                .h(sp(220.0 + deepest_y_offset))
                 .children(cards),
         )
     }
@@ -813,11 +813,11 @@ impl Padu {
 
         if !picker_enabled {
             return div()
-                .h(px(24.0))
-                .px(px(7.0))
+                .h(sp(24.0))
+                .px(sp(7.0))
                 .flex()
                 .items_center()
-                .gap(px(6.0))
+                .gap(sp(6.0))
                 .child(icon(
                     provider_icon(provider),
                     10.5,
@@ -825,7 +825,7 @@ impl Padu {
                 ))
                 .child(
                     div()
-                        .max_w(px(180.0))
+                        .max_w(sp(180.0))
                         .truncate()
                         .text_color(theme.text_secondary)
                         .child(SharedString::from(selected_model_name)),
@@ -951,7 +951,7 @@ impl Padu {
             MenuChip::new("composer-provider-model")
                 .icon("icons/alert.svg", theme.warning)
                 .label(tr!("models.no_providers"))
-                .max_w(px(180.0))
+                .max_w(sp(180.0))
         } else {
             MenuChip::new("composer-provider-model")
                 .icon(
@@ -959,7 +959,7 @@ impl Padu {
                     provider_color(&theme, provider).opacity(0.9),
                 )
                 .label(selected_model_name)
-                .max_w(px(180.0))
+                .max_w(sp(180.0))
         };
 
         popover(
@@ -975,16 +975,16 @@ impl Padu {
                 }
 
                 let mut sidebar = div()
-                    .w(px(40.0))
+                    .w(sp(40.0))
                     .h_full()
                     .flex_none()
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap(px(2.0))
-                    .p(px(4.0))
-                    .rounded_tl(px(10.0))
-                    .rounded_bl(px(10.0))
+                    .gap(sp(2.0))
+                    .p(sp(4.0))
+                    .rounded_tl(sp(10.0))
+                    .rounded_bl(sp(10.0))
                     .bg(theme.canvas)
                     .border_r_1()
                     .border_color(theme.border);
@@ -995,9 +995,9 @@ impl Padu {
                     .child(
                         div()
                             .id("model-tab-favorites")
-                            .w(px(30.0))
-                            .h(px(30.0))
-                            .rounded(px(6.0))
+                            .w(sp(30.0))
+                            .h(sp(30.0))
+                            .rounded(sp(6.0))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1021,7 +1021,7 @@ impl Padu {
                                 });
                             }),
                     )
-                    .child(div().w(px(26.0)).h(px(1.0)).my(px(2.0)).bg(theme.border));
+                    .child(div().w(sp(26.0)).h(sp(1.0)).my(sp(2.0)).bg(theme.border));
 
                 // One predicate with the `tab` cycle, so clicking and cycling
                 // agree on which tabs are usable.
@@ -1048,9 +1048,9 @@ impl Padu {
                     sidebar = sidebar.child(
                         div()
                             .id(SharedString::from(format!("model-tab-{}", kind.id())))
-                            .w(px(30.0))
-                            .h(px(30.0))
-                            .rounded(px(6.0))
+                            .w(sp(30.0))
+                            .h(sp(30.0))
+                            .rounded(sp(6.0))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1085,23 +1085,23 @@ impl Padu {
                 }
 
                 let search_input = div()
-                    .h(px(42.0))
-                    .px(px(8.0))
-                    .pt(px(6.0))
-                    .pb(px(6.0))
+                    .h(sp(42.0))
+                    .px(sp(8.0))
+                    .pt(sp(6.0))
+                    .pb(sp(6.0))
                     .flex_none()
                     .flex()
                     .items_center()
                     .child(
                         div()
                             .w_full()
-                            .h(px(28.0))
-                            .px(px(8.0))
-                            .rounded(px(7.0))
+                            .h(sp(28.0))
+                            .px(sp(8.0))
+                            .rounded(sp(7.0))
                             .bg(theme.raised)
                             .flex()
                             .items_center()
-                            .gap(px(6.0))
+                            .gap(sp(6.0))
                             .child(icon("icons/search.svg", 12.5, theme.text_secondary))
                             .child(div().flex_1().min_w_0().child(search.clone())),
                     );
@@ -1111,10 +1111,10 @@ impl Padu {
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&scroll)
-                    .p(px(5.0))
+                    .p(sp(5.0))
                     .flex()
                     .flex_col()
-                    .gap(px(2.0));
+                    .gap(sp(2.0));
                 if available_models.is_empty() {
                     let label = if searching {
                         tr!("models.none_found")
@@ -1162,12 +1162,12 @@ impl Padu {
                                 kind.id(),
                                 model.id
                             )))
-                            .h(px(36.0))
-                            .px(px(7.0))
-                            .rounded(px(6.0))
+                            .h(sp(36.0))
+                            .px(sp(7.0))
+                            .rounded(sp(6.0))
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(sp(8.0))
                             .cursor_pointer()
                             // Reserved on every row so highlighting one cannot
                             // resize it and shift the list by a pixel.
@@ -1188,9 +1188,9 @@ impl Padu {
                             .active(|element| element.opacity(0.9))
                             .child(
                                 div()
-                                    .w(px(22.0))
-                                    .h(px(22.0))
-                                    .rounded(px(5.0))
+                                    .w(sp(22.0))
+                                    .h(sp(22.0))
+                                    .rounded(sp(5.0))
                                     .flex_none()
                                     .flex()
                                     .items_center()
@@ -1221,7 +1221,7 @@ impl Padu {
                                     )
                                     .child(
                                         div()
-                                            .mt(px(1.0))
+                                            .mt(sp(1.0))
                                             .truncate()
                                             .text_size(sp(10.5))
                                             .text_color(theme.text_tertiary)
@@ -1238,9 +1238,9 @@ impl Padu {
                                         kind.id(),
                                         model.id
                                     )))
-                                    .w(px(20.0))
-                                    .h(px(20.0))
-                                    .rounded(px(4.0))
+                                    .w(sp(20.0))
+                                    .h(sp(20.0))
+                                    .rounded(sp(4.0))
                                     .flex_none()
                                     .flex()
                                     .items_center()
@@ -1289,9 +1289,9 @@ impl Padu {
                 let confirm_weak = weak.clone();
                 let confirm_popover = popover.clone();
                 div()
-                    .w(px(400.0))
-                    .h(px(332.0))
-                    .rounded(px(10.0))
+                    .w(sp(400.0))
+                    .h(sp(332.0))
+                    .rounded(sp(10.0))
                     .overflow_hidden()
                     .border_1()
                     .border_color(theme.border_strong)
@@ -1337,8 +1337,8 @@ impl Padu {
                             .flex_1()
                             .flex()
                             .flex_col()
-                            .rounded_tr(px(10.0))
-                            .rounded_br(px(10.0))
+                            .rounded_tr(sp(10.0))
+                            .rounded_br(sp(10.0))
                             .bg(theme.surface)
                             .child(search_input)
                             .child(
@@ -1558,7 +1558,7 @@ impl Padu {
                 .label(trigger_label)
                 .caret(false)
                 .selected(handle.is_open())
-                .max_w(px(140.0)),
+                .max_w(sp(140.0)),
             "model-traits-menu",
             &handle,
             MenuAlign::AboveLeft,
@@ -1658,7 +1658,7 @@ impl Padu {
                 .label(selected_mode.label())
                 .caret(false)
                 .selected(handle.is_open())
-                .max_w(px(120.0)),
+                .max_w(sp(120.0)),
             "runtime-mode-menu",
             &handle,
             MenuAlign::AboveLeft,
@@ -1670,11 +1670,11 @@ impl Padu {
                         let selected = option == selected_mode;
                         MenuItem::custom(move |_, _| {
                             div()
-                                .w(px(288.0))
-                                .py(px(4.0))
+                                .w(sp(288.0))
+                                .py(sp(4.0))
                                 .flex()
                                 .items_center()
-                                .gap(px(10.0))
+                                .gap(sp(10.0))
                                 .child(icon(option.icon(), 14.0, theme.text_tertiary))
                                 .child(
                                     div()
@@ -1696,7 +1696,7 @@ impl Padu {
                                         .child(
                                             div()
                                                 .w_full()
-                                                .mt(px(2.0))
+                                                .mt(sp(2.0))
                                                 .text_size(sp(12.5))
                                                 .line_height(sp(14.0))
                                                 .whitespace_normal()
@@ -1753,7 +1753,7 @@ impl Padu {
             .label(selected_label)
             .caret(false)
             .selected(handle.is_open())
-            .max_w(px(130.0));
+            .max_w(sp(130.0));
 
         Some(dropdown_menu(
             trigger,
@@ -1784,12 +1784,12 @@ impl Padu {
                             .replace('_', "_\u{200b}");
                         MenuItem::custom(move |_, _| {
                             div()
-                                .w(px(340.0))
-                                .py(px(5.0))
+                                .w(sp(340.0))
+                                .py(sp(5.0))
                                 .overflow_hidden()
                                 .flex()
                                 .items_center()
-                                .gap(px(10.0))
+                                .gap(sp(10.0))
                                 .child(
                                     div()
                                         .flex_1()
@@ -1810,7 +1810,7 @@ impl Padu {
                                         .child(
                                             div()
                                                 .w_full()
-                                                .mt(px(2.0))
+                                                .mt(sp(2.0))
                                                 .text_size(sp(12.5))
                                                 .line_height(sp(14.0))
                                                 .whitespace_normal()
@@ -1869,13 +1869,13 @@ impl Padu {
         let weak = cx.entity().downgrade();
         div()
             .id("interaction-mode")
-            .h(px(22.0))
-            .px(px(7.0))
-            .rounded(px(5.0))
-            .max_w(px(90.0))
+            .h(sp(22.0))
+            .px(sp(7.0))
+            .rounded(sp(5.0))
+            .max_w(sp(90.0))
             .flex()
             .items_center()
-            .gap(px(5.0))
+            .gap(sp(5.0))
             .when(interactive, |el| el.cursor_pointer())
             .when(!interactive, |el| el.cursor_default())
             .text_size(sp(11.5))
@@ -1957,19 +1957,19 @@ impl Padu {
         Some(
             div()
                 .id("composer-goal")
-                .h(px(24.0))
-                .px(px(7.0))
-                .rounded(px(6.0))
-                .max_w(px(180.0))
+                .h(sp(24.0))
+                .px(sp(7.0))
+                .rounded(sp(6.0))
+                .max_w(sp(180.0))
                 .flex()
                 .items_center()
-                .gap(px(6.0))
+                .gap(sp(6.0))
                 .cursor_pointer()
                 .text_size(sp(12.5))
                 .line_height(sp(14.0))
                 .text_color(color)
                 .child(icon("icons/target.svg", 10.5, color))
-                .child(div().max_w(px(150.0)).truncate().child(label))
+                .child(div().max_w(sp(150.0)).truncate().child(label))
                 .hover(|element| element.bg(theme.overlay))
                 .tooltip(Tooltip::text(objective))
                 .on_click(move |_, _, cx| {
@@ -2443,11 +2443,11 @@ impl Padu {
     fn render_composer_attachments(&self, cx: &mut Context<Self>) -> Div {
         let theme = Theme::current(cx);
         let mut attachment_row = div()
-            .px(px(4.0))
+            .px(sp(4.0))
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(8.0));
+            .gap(sp(8.0));
         for (index, attachment) in self.composer_attachments.iter().enumerate() {
             let menu = self.menu_handle(format!("composer-attachment-{index}-menu"), cx);
             let icon_path = if attachment.is_dir {
@@ -2463,16 +2463,16 @@ impl Padu {
             let display_name = trim_to_filename(raw_name);
             let mut chip = div()
                 .id(SharedString::from(format!("composer-attachment-{index}")))
-                .h(px(26.0))
-                .rounded(px(6.0))
+                .h(sp(26.0))
+                .rounded(sp(6.0))
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.inset)
-                .pl(px(7.0))
-                .pr(px(7.0))
+                .pl(sp(7.0))
+                .pr(sp(7.0))
                 .flex()
                 .items_center()
-                .gap(px(5.0))
+                .gap(sp(5.0))
                 .track_focus(menu.trigger_focus_handle())
                 .tab_index(0)
                 .focus_visible(|style| style.border_color(theme.accent))
@@ -2502,8 +2502,8 @@ impl Padu {
                             .id(SharedString::from(format!(
                                 "composer-attachment-{index}-preview"
                             )))
-                            .size(px(16.0))
-                            .rounded(px(3.0))
+                            .size(sp(16.0))
+                            .rounded(sp(3.0))
                             .overflow_hidden()
                             .flex_none()
                             .cursor_pointer()
@@ -2533,7 +2533,7 @@ impl Padu {
 
             chip = chip.child(
                 div()
-                    .max_w(px(200.0))
+                    .max_w(sp(200.0))
                     .truncate()
                     .text_size(sp(12.0))
                     .text_color(theme.text)
@@ -2563,8 +2563,8 @@ impl Padu {
                     .id(SharedString::from(format!(
                         "composer-attachment-remove-{index}"
                     )))
-                    .size(px(16.0))
-                    .rounded(px(4.0))
+                    .size(sp(16.0))
+                    .rounded(sp(4.0))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -2601,7 +2601,7 @@ impl Padu {
             ));
         }
 
-        let mut notes = div().flex().flex_col().gap(px(6.0));
+        let mut notes = div().flex().flex_col().gap(sp(6.0));
         for (index, note) in self.composer_embedded_notes.iter().enumerate() {
             let title = if note.title.is_empty() {
                 tr!("notes.untitled")
@@ -2635,15 +2635,15 @@ impl Padu {
                 div()
                     .id(SharedString::from(format!("composer-note-{index}")))
                     .w_full()
-                    .rounded(px(9.0))
+                    .rounded(sp(9.0))
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.inset)
-                    .px(px(11.0))
-                    .py(px(8.0))
+                    .px(sp(11.0))
+                    .py(sp(8.0))
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .child(icon("icons/note.svg", 24.0, theme.text_secondary).flex_none())
                     .child(
                         div()
@@ -2651,7 +2651,7 @@ impl Padu {
                             .flex_1()
                             .flex()
                             .flex_col()
-                            .gap(px(2.0))
+                            .gap(sp(2.0))
                             .child(
                                 div()
                                     .text_size(sp(12.0))
@@ -2686,8 +2686,8 @@ impl Padu {
                     .child(
                         div()
                             .id(SharedString::from(format!("composer-note-remove-{index}")))
-                            .size(px(20.0))
-                            .rounded(px(5.0))
+                            .size(sp(20.0))
+                            .rounded(sp(5.0))
                             .flex_none()
                             .flex()
                             .items_center()
@@ -2723,12 +2723,12 @@ impl Padu {
         }
 
         let mut row = div()
-            .px(px(14.0))
-            .pt(px(2.0))
-            .pb(px(8.0))
+            .px(sp(14.0))
+            .pt(sp(2.0))
+            .pb(sp(8.0))
             .flex()
             .flex_col()
-            .gap(px(8.0));
+            .gap(sp(8.0));
         if !self.composer_attachments.is_empty() {
             row = row.child(
                 div()
@@ -2757,7 +2757,7 @@ impl Padu {
         }
         let theme = Theme::current(cx);
         let steerable = self.session_can_steer(session);
-        let mut list = div().flex().flex_col().py(px(4.0));
+        let mut list = div().flex().flex_col().py(sp(4.0));
         for message in &session.queued_messages {
             let message_id = message.id;
             let content = if message.visible_content().trim().is_empty() {
@@ -2775,12 +2775,12 @@ impl Padu {
                     .id(SharedString::from(format!(
                         "queued-message-steer-{message_id}"
                     )))
-                    .h(px(24.0))
-                    .px(px(7.0))
-                    .rounded(px(6.0))
+                    .h(sp(24.0))
+                    .px(sp(7.0))
+                    .rounded(sp(6.0))
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(sp(5.0))
                     .cursor_pointer()
                     .tab_index(0)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
@@ -2814,9 +2814,9 @@ impl Padu {
                     .id(SharedString::from(format!(
                         "queued-message-more-{message_id}"
                     )))
-                    .w(px(24.0))
-                    .h(px(24.0))
-                    .rounded(px(6.0))
+                    .w(sp(24.0))
+                    .h(sp(24.0))
+                    .rounded(sp(6.0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2852,12 +2852,12 @@ impl Padu {
             list = list.child(
                 div()
                     .id(SharedString::from(format!("queued-message-{message_id}")))
-                    .h(px(30.0))
-                    .pl(px(12.0))
-                    .pr(px(6.0))
+                    .h(sp(30.0))
+                    .pl(sp(12.0))
+                    .pr(sp(6.0))
                     .flex()
                     .items_center()
-                    .gap(px(9.0))
+                    .gap(sp(9.0))
                     .cursor_pointer()
                     .tab_index(0)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
@@ -2877,16 +2877,16 @@ impl Padu {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(2.0))
+                            .gap(sp(2.0))
                             .children(steer_control)
                             .child(
                                 div()
                                     .id(SharedString::from(format!(
                                         "queued-message-remove-{message_id}"
                                     )))
-                                    .w(px(24.0))
-                                    .h(px(24.0))
-                                    .rounded(px(6.0))
+                                    .w(sp(24.0))
+                                    .h(sp(24.0))
+                                    .rounded(sp(6.0))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -2931,16 +2931,16 @@ impl Padu {
             );
         }
         Some(
-            div().flex_none().px(px(20.0)).child(
+            div().flex_none().px(sp(20.0)).child(
                 div()
                     .w_full()
-                    .max_w(px(CONTENT_MAX_WIDTH))
+                    .max_w(px(self.state.chat_content_width))
                     .mx_auto()
-                    .px(px(14.0))
+                    .px(sp(14.0))
                     .child(
                         div()
-                            .rounded_tl(px(12.0))
-                            .rounded_tr(px(12.0))
+                            .rounded_tl(sp(12.0))
+                            .rounded_tr(sp(12.0))
                             .border_t_1()
                             .border_l_1()
                             .border_r_1()
@@ -2988,19 +2988,19 @@ impl Padu {
         // compositing over it.
         let drop_wash = theme.composer.blend(theme.overlay_strong);
         let drop_ring = theme.accent.opacity(0.7);
-        div().flex_none().px(px(20.0)).child(
+        div().flex_none().px(sp(20.0)).child(
             div()
                 .w_full()
-                .max_w(px(CONTENT_MAX_WIDTH))
+                .max_w(px(self.state.chat_content_width))
                 .mx_auto()
-                .rounded(px(13.0))
+                .rounded(sp(13.0))
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.composer)
                 // Horizontal insets live on each row (and inside the field's
                 // scroll viewport, via `padding_x`) rather than on the card,
                 // so the field's overlay scrollbar can hug the card's edge.
-                .py(px(10.0))
+                .py(sp(10.0))
                 .drag_over::<ExternalPaths>(move |style, _, _, _| {
                     style.bg(drop_wash).border_color(drop_ring)
                 })
@@ -3043,16 +3043,16 @@ impl Padu {
                         || !self.composer_embedded_notes.is_empty(),
                     |card| card.child(self.render_composer_attachments(cx)),
                 )
-                .child(div().pt(px(2.0)).child(self.composer.clone()))
+                .child(div().pt(sp(2.0)).child(self.composer.clone()))
                 .child(
                     div()
-                        .mt(px(8.0))
-                        .px(px(10.0))
+                        .mt(sp(8.0))
+                        .px(sp(10.0))
                         .flex()
                         .flex_wrap()
                         .items_center()
                         .justify_between()
-                        .gap(px(6.0))
+                        .gap(sp(6.0))
                         .text_size(sp(12.5))
                         .line_height(sp(14.0))
                         .child(
@@ -3060,7 +3060,7 @@ impl Padu {
                                 .flex()
                                 .flex_wrap()
                                 .items_center()
-                                .gap(px(4.0))
+                                .gap(sp(4.0))
                                 .flex_1()
                                 .min_w_0()
                                 .child(self.render_provider_model_control(cx))
@@ -3078,8 +3078,8 @@ impl Padu {
                                 .child(match submit_action {
                                     ComposerSubmitAction::Preparing => div()
                                         .id("send-or-stop")
-                                        .w(px(26.0))
-                                        .h(px(26.0))
+                                        .w(sp(26.0))
+                                        .h(sp(26.0))
                                         .rounded_full()
                                         .flex()
                                         .items_center()
@@ -3096,12 +3096,12 @@ impl Padu {
                                         .id("working-actions")
                                         .flex()
                                         .items_center()
-                                        .gap(px(6.0))
+                                        .gap(sp(6.0))
                                         .child(
                                             div()
                                                 .id("send-or-stop")
-                                                .w(px(26.0))
-                                                .h(px(26.0))
+                                                .w(sp(26.0))
+                                                .h(sp(26.0))
                                                 .rounded_full()
                                                 .flex()
                                                 .items_center()
@@ -3134,8 +3134,8 @@ impl Padu {
                                             element.child(
                                                 div()
                                                     .id("queue-follow-up")
-                                                    .w(px(26.0))
-                                                    .h(px(26.0))
+                                                    .w(sp(26.0))
+                                                    .h(sp(26.0))
                                                     .rounded_full()
                                                     .flex()
                                                     .items_center()
@@ -3176,8 +3176,8 @@ impl Padu {
                                         }),
                                     ComposerSubmitAction::Send => div()
                                         .id("send-or-stop")
-                                        .w(px(26.0))
-                                        .h(px(26.0))
+                                        .w(sp(26.0))
+                                        .h(sp(26.0))
                                         .rounded_full()
                                         .flex()
                                         .items_center()
@@ -3303,7 +3303,7 @@ impl Padu {
             .caret(false)
             .disabled(!branch_enabled)
             .selected(branch_enabled && handle.is_open())
-            .max_w(px(170.0));
+            .max_w(sp(170.0));
         if !branch_enabled {
             return Some(trigger.into_any_element());
         }
@@ -3357,12 +3357,12 @@ impl Padu {
                 let body = if mode == BranchPickerMode::Create {
                     div()
                         .w_full()
-                        .p(px(14.0))
+                        .p(sp(14.0))
                         .child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(8.0))
+                                .gap(sp(8.0))
                                 .text_size(sp(13.0))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.text)
@@ -3371,10 +3371,10 @@ impl Padu {
                         )
                         .child(
                             div()
-                                .mt(px(12.0))
-                                .h(px(36.0))
-                                .px(px(10.0))
-                                .rounded(px(9.0))
+                                .mt(sp(12.0))
+                                .h(sp(36.0))
+                                .px(sp(10.0))
+                                .rounded(sp(9.0))
                                 .border_1()
                                 .border_color(theme.border_strong)
                                 .bg(theme.surface)
@@ -3384,7 +3384,7 @@ impl Padu {
                         )
                         .child(
                             div()
-                                .mt(px(9.0))
+                                .mt(sp(9.0))
                                 .text_size(sp(12.5))
                                 .text_color(theme.text_tertiary)
                                 .child(tr!("branches.create_hint")),
@@ -3394,7 +3394,7 @@ impl Padu {
                     let rows = if visible_branches.is_empty() {
                         div()
                             .id("branch-picker-list-empty")
-                            .h(px(64.0))
+                            .h(sp(64.0))
                             .flex_none()
                             .flex()
                             .items_center()
@@ -3414,9 +3414,9 @@ impl Padu {
                         div()
                             .id("branch-picker-list")
                             .w_full()
-                            .h(px(height))
+                            .h(sp(height))
                             .flex_none()
-                            .px(px(4.0))
+                            .px(sp(4.0))
                             .child(
                                 list(branch_list.clone(), move |index, _window, _cx| {
                                     let Some(branch) = list_branches.get(index) else {
@@ -3445,12 +3445,12 @@ impl Padu {
                                             branch.name
                                         )))
                                         .w_full()
-                                        .h(px(BRANCH_PICKER_ROW_HEIGHT))
-                                        .px(px(8.0))
-                                        .rounded(px(6.0))
+                                        .h(sp(BRANCH_PICKER_ROW_HEIGHT))
+                                        .px(sp(8.0))
+                                        .rounded(sp(6.0))
                                         .flex()
                                         .items_center()
-                                        .gap(px(8.0))
+                                        .gap(sp(8.0))
                                         .when(!disabled, |el| el.cursor_pointer())
                                         .when(disabled, |el| el.cursor_default())
                                         .when(highlighted, |element| {
@@ -3511,13 +3511,13 @@ impl Padu {
                         let create_weak = weak.clone();
                         div()
                             .id("create-workspace-branch")
-                            .mx(px(4.0))
-                            .h(px(BRANCH_PICKER_ROW_HEIGHT))
-                            .px(px(8.0))
-                            .rounded(px(6.0))
+                            .mx(sp(4.0))
+                            .h(sp(BRANCH_PICKER_ROW_HEIGHT))
+                            .px(sp(8.0))
+                            .rounded(sp(6.0))
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(sp(8.0))
                             .cursor_pointer()
                             .when(
                                 highlight.and_then(|index| actions.get(index))
@@ -3547,32 +3547,32 @@ impl Padu {
                         .flex_col()
                         .child(
                             div()
-                                .h(px(52.0))
-                                .px(px(12.0))
-                                .pt(px(10.0))
-                                .pb(px(8.0))
+                                .h(sp(52.0))
+                                .px(sp(12.0))
+                                .pt(sp(10.0))
+                                .pb(sp(8.0))
                                 .flex_none()
                                 .flex()
                                 .items_center()
                                 .child(
                                     div()
                                         .w_full()
-                                        .h(px(34.0))
-                                        .px(px(10.0))
-                                        .rounded(px(9.0))
+                                        .h(sp(34.0))
+                                        .px(sp(10.0))
+                                        .rounded(sp(9.0))
                                         .bg(theme.surface)
                                         .flex()
                                         .items_center()
-                                        .gap(px(8.0))
+                                        .gap(sp(8.0))
                                         .child(icon("icons/search.svg", 15.0, theme.text_secondary))
                                         .child(div().flex_1().min_w_0().child(search.clone())),
                                 ),
                         )
                         .child(
                             div()
-                                .px(px(14.0))
-                                .pt(px(3.0))
-                                .pb(px(7.0))
+                                .px(sp(14.0))
+                                .pt(sp(3.0))
+                                .pb(sp(7.0))
                                 .text_size(sp(12.5))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.text_tertiary)
@@ -3581,17 +3581,17 @@ impl Padu {
                         .child(rows)
                         .when_some(create_row, |element, create_row| {
                             element
-                                .child(div().mx(px(6.0)).my(px(4.0)).h(px(1.0)).bg(theme.border))
+                                .child(div().mx(sp(6.0)).my(sp(4.0)).h(sp(1.0)).bg(theme.border))
                                 .child(create_row)
-                                .child(div().h(px(4.0)))
+                                .child(div().h(sp(4.0)))
                         })
                         .into_any_element()
                 };
 
                 div()
-                    .w(px(360.0))
-                    .max_h(px(390.0))
-                    .rounded(px(13.0))
+                    .w(sp(360.0))
+                    .max_h(sp(390.0))
+                    .rounded(sp(13.0))
                     .overflow_hidden()
                     .border_1()
                     .border_color(theme.border_strong)
@@ -3670,7 +3670,7 @@ impl Padu {
             .caret(false)
             .disabled(!can_configure_workspace)
             .selected(can_configure_workspace && project_handle.is_open())
-            .max_w(px(160.0));
+            .max_w(sp(160.0));
         let project_selector = if can_configure_workspace {
             let project_options = self
                 .state
@@ -3761,7 +3761,7 @@ impl Padu {
             .caret(false)
             .disabled(!can_configure_workspace)
             .selected(can_configure_workspace && worktree_handle.is_open())
-            .max_w(px(150.0));
+            .max_w(sp(150.0));
         let worktree_selector = if can_configure_workspace {
             let local_selected = workspace.is_local();
             let worktree_selected = workspace.is_worktree();
@@ -3806,25 +3806,25 @@ impl Padu {
         let usage_meter = self.render_usage_meter(cx);
         div()
             .flex_none()
-            .px(px(20.0))
-            .pb(px(8.0))
-            .pt(px(4.0))
+            .px(sp(20.0))
+            .pb(sp(8.0))
+            .pt(sp(4.0))
             .child(
                 div()
                     .w_full()
-                    .max_w(px(CONTENT_MAX_WIDTH))
+                    .max_w(px(self.state.chat_content_width))
                     .mx_auto()
-                    .min_h(px(28.0))
-                    .py(px(2.0))
+                    .min_h(sp(28.0))
+                    .py(sp(2.0))
                     // The chip contributes 7px, lining its icon up with the
                     // composer's 10px padding plus the controls' 7px inset.
-                    .pl(px(10.0))
-                    .pr(px(10.0))
+                    .pl(sp(10.0))
+                    .pr(sp(10.0))
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .justify_between()
-                    .gap(px(4.0))
+                    .gap(sp(4.0))
                     .tab_index(0)
                     .tab_group()
                     .tab_stop(false)
@@ -3835,7 +3835,7 @@ impl Padu {
                             .flex()
                             .flex_wrap()
                             .items_center()
-                            .gap(px(2.0))
+                            .gap(sp(2.0))
                             .flex_1()
                             .min_w_0()
                             .child(project_selector)
@@ -4116,8 +4116,8 @@ fn model_picker_empty_state(
     let click_popover = popover.clone();
     let click_padu = padu.clone();
     div()
-        .w(px(320.0))
-        .rounded(px(13.0))
+        .w(sp(320.0))
+        .rounded(sp(13.0))
         .overflow_hidden()
         .border_1()
         .border_color(theme.border_strong)
@@ -4126,14 +4126,14 @@ fn model_picker_empty_state(
         .flex()
         .flex_col()
         .items_center()
-        .gap(px(9.0))
-        .px(px(24.0))
-        .py(px(22.0))
+        .gap(sp(9.0))
+        .px(sp(24.0))
+        .py(sp(22.0))
         .child(
             div()
-                .w(px(40.0))
-                .h(px(40.0))
-                .rounded(px(10.0))
+                .w(sp(40.0))
+                .h(sp(40.0))
+                .rounded(sp(10.0))
                 .bg(theme.overlay)
                 .flex()
                 .items_center()
@@ -4162,15 +4162,15 @@ fn model_picker_empty_state(
                 .tab_index(0)
                 .tab_stop(true)
                 .focus_visible(|style| style.border_color(theme.accent))
-                .mt(px(3.0))
-                .h(px(28.0))
-                .px(px(11.0))
-                .rounded(px(7.0))
+                .mt(sp(3.0))
+                .h(sp(28.0))
+                .px(sp(11.0))
+                .rounded(sp(7.0))
                 .border_1()
                 .border_color(theme.border_strong)
                 .flex()
                 .items_center()
-                .gap(px(6.0))
+                .gap(sp(6.0))
                 .cursor_pointer()
                 .text_size(sp(12.5))
                 .text_color(theme.text_secondary)

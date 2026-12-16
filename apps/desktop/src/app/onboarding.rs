@@ -202,10 +202,10 @@ impl Padu {
         };
 
         // Top navigation bar: Progress indicator & Ghost close button
-        let mut step_pills = div().flex().items_center().gap(px(5.0));
+        let mut step_pills = div().flex().items_center().gap(sp(5.0));
         for i in 0..TOTAL_ONBOARDING_STEPS {
             let is_active = i == step;
-            let width = if is_active { px(24.0) } else { px(7.0) };
+            let width = if is_active { sp(24.0) } else { sp(7.0) };
             let color = if is_active {
                 theme.accent
             } else {
@@ -214,9 +214,9 @@ impl Padu {
             step_pills = step_pills.child(
                 div()
                     .id(SharedString::from(format!("onboarding-pill-{i}")))
-                    .h(px(4.0))
+                    .h(sp(4.0))
                     .w(width)
-                    .rounded(px(2.0))
+                    .rounded(sp(2.0))
                     .bg(color)
                     .cursor_pointer()
                     .hover(|el| el.opacity(0.8))
@@ -237,8 +237,8 @@ impl Padu {
                     .id("dismiss-onboarding-btn")
                     .track_focus(&self.onboarding.skip_focus)
                     .tab_index(0)
-                    .size(px(24.0))
-                    .rounded(px(6.0))
+                    .size(sp(24.0))
+                    .rounded(sp(6.0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -258,12 +258,12 @@ impl Padu {
             .flex_col()
             .items_center()
             .text_center()
-            .mt(px(28.0))
-            .mb(px(28.0))
+            .mt(sp(28.0))
+            .mb(sp(28.0))
             .child(icon("icons/logo.svg", 72.0, theme.accent))
             .child(
                 div()
-                    .mt(px(18.0))
+                    .mt(sp(18.0))
                     .text_size(sp(20.0))
                     .font_weight(FontWeight::BOLD)
                     .text_color(theme.text)
@@ -271,8 +271,8 @@ impl Padu {
             )
             .child(
                 div()
-                    .mt(px(8.0))
-                    .max_w(px(360.0))
+                    .mt(sp(8.0))
+                    .max_w(sp(360.0))
                     .text_size(sp(13.0))
                     .line_height(sp(19.0))
                     .text_color(theme.text_secondary)
@@ -280,22 +280,22 @@ impl Padu {
             );
 
         // Step 2 highlights the core project workflow in compact cards.
-        let mut items_col = div().flex().flex_col().gap(px(10.0)).w_full();
+        let mut items_col = div().flex().flex_col().gap(sp(10.0)).w_full();
         if step == 1 {
             for (item_icon, item_title, item_desc) in items {
                 let row = div()
                     .flex()
                     .items_start()
-                    .gap(px(12.0))
-                    .p(px(12.0))
-                    .rounded(px(10.0))
+                    .gap(sp(12.0))
+                    .p(sp(12.0))
+                    .rounded(sp(10.0))
                     .bg(theme.raised)
                     .border_1()
                     .border_color(theme.border)
                     .child(
                         div()
-                            .size(px(28.0))
-                            .rounded(px(7.0))
+                            .size(sp(28.0))
+                            .rounded(sp(7.0))
                             .bg(theme.raised)
                             .border_1()
                             .border_color(theme.border_strong)
@@ -311,7 +311,7 @@ impl Padu {
                             .flex_col()
                             .flex_1()
                             .min_w_0()
-                            .gap(px(2.0))
+                            .gap(sp(2.0))
                             .child(
                                 div()
                                     .text_size(sp(13.0))
@@ -351,9 +351,9 @@ impl Padu {
                     .id("onboarding-back-btn")
                     .track_focus(&self.onboarding.back_focus)
                     .tab_index(0)
-                    .h(px(32.0))
-                    .px(px(12.0))
-                    .rounded(px(7.0))
+                    .h(sp(32.0))
+                    .px(sp(12.0))
+                    .rounded(sp(7.0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -381,9 +381,9 @@ impl Padu {
             .id("onboarding-next-btn")
             .track_focus(&self.onboarding.next_focus)
             .tab_index(0)
-            .h(px(32.0))
-            .px(px(16.0))
-            .rounded(px(7.0))
+            .h(sp(32.0))
+            .px(sp(16.0))
+            .rounded(sp(7.0))
             .flex()
             .items_center()
             .justify_center()
@@ -412,13 +412,13 @@ impl Padu {
             .items_center()
             .justify_between()
             .w_full()
-            .mt(px(26.0))
+            .mt(sp(26.0))
             .child(skip_btn)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .children(back_btn)
                     .child(next_btn),
             );
@@ -441,14 +441,14 @@ impl Padu {
                 this.complete_onboarding(cx);
             }))
             .occlude()
-            .w(px(MODAL_WIDTH))
-            .max_w(px(MODAL_WIDTH))
+            .w(sp(MODAL_WIDTH))
+            .max_w(gpui::relative(0.92))
             .bg(theme.surface)
             .border_1()
             .border_color(theme.border_strong)
-            .rounded(px(16.0))
+            .rounded(sp(16.0))
             .shadow_xl()
-            .p(px(28.0))
+            .p(sp(28.0))
             .flex()
             .flex_col()
             .on_mouse_down(MouseButton::Left, |_, _, cx| {
@@ -471,7 +471,7 @@ impl Padu {
             .inset_0()
             .occlude()
             .bg(scrim)
-            .p(px(24.0))
+            .p(sp(24.0))
             .flex()
             .items_center()
             .justify_center()

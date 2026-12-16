@@ -1,4 +1,6 @@
-use gpui::{App, Global, Hsla, Rems, Window, WindowAppearance, hsla, rems, rgb};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use gpui::{App, Global, Hsla, Pixels, Rems, Window, WindowAppearance, hsla, px, rems, rgb};
 
 pub use crate::theme_palette::ColorScheme;
 pub use padu_client::theme::ThemePreference;
@@ -14,6 +16,28 @@ pub use padu_client::theme::ThemePreference;
 /// twice.
 pub fn sp(value: f32) -> Rems {
     rems(value / padu_client::persistence::DEFAULT_UI_FONT_SIZE)
+}
+
+static UI_SCALE_BITS: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
+
+/// Publish the active UI font size so layout geometry that must be computed in
+/// pixels (virtualized row heights, popover offsets, hit regions) scales in
+/// lockstep with `sp()`.
+pub fn set_ui_font_size(ui_font_size: f32) {
+    let scale = padu_client::persistence::sanitized_ui_font_size(ui_font_size)
+        / padu_client::persistence::DEFAULT_UI_FONT_SIZE;
+    UI_SCALE_BITS.store(scale.to_bits(), Ordering::Relaxed);
+}
+
+/// Current scale relative to the default 14px UI font size.
+pub fn ui_scale() -> f32 {
+    f32::from_bits(UI_SCALE_BITS.load(Ordering::Relaxed))
+}
+
+/// A pixel dimension authored at the default UI font size, scaled to the
+/// active UI font size.
+pub fn sx(value: f32) -> Pixels {
+    px(value * ui_scale())
 }
 
 fn resolves_to_dark(preference: ThemePreference, system_appearance: WindowAppearance) -> bool {

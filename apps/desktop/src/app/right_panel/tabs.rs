@@ -171,7 +171,7 @@ pub(crate) fn fade_safe_tab_offset(
     viewport_left: Pixels,
     viewport_right: Pixels,
 ) -> Pixels {
-    let inset = px(TAB_SCROLL_FADE_WIDTH);
+    let inset = sx(TAB_SCROLL_FADE_WIDTH);
     let mut offset = current_offset;
     let visible_left = item_left + offset;
     let visible_right = item_right + offset;
@@ -266,7 +266,7 @@ pub(crate) fn tab_scroll_fade(
     .when(matches!(side, TabScrollFadeSide::Right), |element| {
         element.right_0()
     })
-    .w(px(TAB_SCROLL_FADE_WIDTH))
+    .w(sp(TAB_SCROLL_FADE_WIDTH))
 }
 
 impl Padu {

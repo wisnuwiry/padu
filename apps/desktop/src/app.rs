@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bezel::theme::AppExt as _;
 use chrono::{DateTime, Local, Utc};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use gpui::{
@@ -59,7 +60,7 @@ use crate::persistence::{
 use crate::query::{Query, QueryCache};
 use crate::review_diff::{Snapshot as ReviewDiffSnapshot, Source as ReviewDiffSource};
 use crate::terminal::TerminalView;
-use crate::theme::{ColorScheme, Theme, ThemePreference, sp};
+use crate::theme::{ColorScheme, Theme, ThemePreference, sp, sx};
 pub(crate) use crate::ui::RestrictScrollExt;
 use crate::ui::text_field::TextField;
 use crate::ui::{
@@ -83,7 +84,6 @@ use crate::{
 const TRAFFIC_LIGHT_CLEARANCE: f32 = 86.0;
 #[cfg(not(target_os = "macos"))]
 const TRAFFIC_LIGHT_CLEARANCE: f32 = 8.0;
-const CONTENT_MAX_WIDTH: f32 = 720.0;
 pub const DEFAULT_WINDOW_WIDTH: f32 = 1120.0;
 pub const DEFAULT_WINDOW_HEIGHT: f32 = 700.0;
 pub const MIN_WINDOW_WIDTH: f32 = 840.0;
@@ -995,11 +995,11 @@ impl RightPanelSessionState {
 fn traits_choice(theme: Theme, label: String, is_default: bool, selected: bool) -> MenuItem {
     MenuItem::custom(move |_, _| {
         div()
-            .w(px(190.0))
-            .py(px(2.0))
+            .w(sp(190.0))
+            .py(sp(2.0))
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .gap(sp(10.0))
             .child(
                 div()
                     .min_w_0()
@@ -1011,10 +1011,10 @@ fn traits_choice(theme: Theme, label: String, is_default: bool, selected: bool) 
             .when(is_default, |element| {
                 element.child(
                     div()
-                        .h(px(18.0))
-                        .px(px(5.0))
+                        .h(sp(18.0))
+                        .px(sp(5.0))
                         .flex_none()
-                        .rounded(px(4.0))
+                        .rounded(sp(4.0))
                         .border_1()
                         .border_color(theme.border_strong)
                         .bg(theme.overlay)
@@ -2538,6 +2538,7 @@ impl Padu {
         new_state.ui_font_size = self.state.ui_font_size;
         new_state.code_font_size = self.state.code_font_size;
         new_state.code_word_wrap = self.state.code_word_wrap;
+        new_state.chat_content_width = self.state.chat_content_width;
         new_state.daemon_exposure = self.state.daemon_exposure.clone();
         new_state.open_in_app = self.state.open_in_app.clone();
         new_state.sidebar_visible = self.state.sidebar_visible;
@@ -2761,9 +2762,13 @@ impl Padu {
         crate::i18n::set_language(state.language);
         // Chrome text is authored in `sp` rems against the default UI font
         // size, so the window's rem size *is* the UI font size setting.
-        window.set_rem_size(px(padu_client::persistence::sanitized_ui_font_size(
-            state.ui_font_size,
-        )));
+        let ui_font_size = padu_client::persistence::sanitized_ui_font_size(state.ui_font_size);
+        crate::theme::set_ui_font_size(ui_font_size);
+        window.set_rem_size(px(ui_font_size));
+        cx.set_base_text_size(
+            ui_font_size * bezel::theme::TextStyle::Body.size()
+                / padu_client::persistence::DEFAULT_UI_FONT_SIZE,
+        );
         let analytics = crate::analytics::Analytics::new(
             state.language.locale(),
             state.analytics_id,
@@ -2782,7 +2787,7 @@ impl Padu {
                 .count(),
         });
 
-        let composer = cx.new(|cx| ComposerInput::new(window, cx).padding_x(px(14.0), cx));
+        let composer = cx.new(|cx| ComposerInput::new(window, cx).padding_x(14.0, cx));
         let user_input_answer = cx
             .new(|cx| TextInput::new(window, cx).placeholder(tr!("user_input.other_placeholder")));
         let command_palette_search = cx.new(|cx| {

@@ -75,8 +75,8 @@ pub(super) struct ConversationNavigationRail {
 
 impl ConversationNavigationRail {
     pub(super) fn new() -> Self {
-        let turn_list_state = ListState::new(0, ListAlignment::Top, px(48.0))
-            .with_uniform_item_height(px(NAVIGATION_RAIL_TURN_HEIGHT));
+        let turn_list_state = ListState::new(0, ListAlignment::Top, sx(48.0))
+            .with_uniform_item_height(sx(NAVIGATION_RAIL_TURN_HEIGHT));
         turn_list_state.set_scroll_handler(|_, window, _| window.refresh());
         Self {
             padu: None,
@@ -136,7 +136,7 @@ impl ConversationNavigationRail {
         }
         if reset || turn_identity_changed {
             self.turn_list_state
-                .reset_with_uniform_height(snapshot.turns.len(), px(NAVIGATION_RAIL_TURN_HEIGHT));
+                .reset_with_uniform_height(snapshot.turns.len(), sx(NAVIGATION_RAIL_TURN_HEIGHT));
             self.turn_indexes.clear();
             self.turn_indexes.extend(
                 snapshot
@@ -265,7 +265,7 @@ impl Padu {
                 .id("transcript-scroll-to-bottom-layer")
                 .absolute()
                 .left_0()
-                .bottom(px(8.0))
+                .bottom(sp(8.0))
                 .w_full()
                 .flex()
                 .justify_center()
@@ -274,7 +274,7 @@ impl Padu {
                         .id("transcript-scroll-to-bottom")
                         .track_focus(&focus)
                         .tab_index(0)
-                        .size(px(32.0))
+                        .size(sp(32.0))
                         .rounded_full()
                         .border_1()
                         .border_color(theme.border_strong)
@@ -308,6 +308,7 @@ impl Padu {
                 transcript_scrollable,
                 navigation_turns.len(),
                 chat_viewport_width,
+                self.state.chat_content_width,
             );
             let scroll_top_row = transcript_rows.logical_scroll_top().item_ix;
             let turn_rows = navigation_turns
@@ -459,8 +460,8 @@ impl Padu {
             move |_, _, window, _| md::render::install_selection_input(window, &selection),
         )
         .absolute()
-        .w(px(0.0))
-        .h(px(0.0))
+        .w(sp(0.0))
+        .h(sp(0.0))
     }
 
     pub(super) fn toast_selection_input(&self) -> impl IntoElement {
@@ -470,8 +471,8 @@ impl Padu {
             move |_, _, window, _| md::render::install_selection_input(window, &selection),
         )
         .absolute()
-        .w(px(0.0))
-        .h(px(0.0))
+        .w(sp(0.0))
+        .h(sp(0.0))
     }
 }
 
@@ -487,6 +488,8 @@ impl Render for ConversationNavigationRail {
         if turn_count == 0 {
             return div().into_any_element();
         }
+        let scale = crate::theme::ui_scale();
+        let turn_height = NAVIGATION_RAIL_TURN_HEIGHT * scale;
         let rail_height = navigation_rail_height(turn_count, viewport_height);
         if rail_height <= 0.0 {
             return div().into_any_element();
@@ -551,9 +554,9 @@ impl Render for ConversationNavigationRail {
         let rail = div()
             .id("conversation-navigation-rail")
             .absolute()
-            .left(px(NAVIGATION_RAIL_LEFT))
+            .left(sx(NAVIGATION_RAIL_LEFT))
             .top(px(rail_top))
-            .w(px(NAVIGATION_RAIL_WIDTH))
+            .w(sx(NAVIGATION_RAIL_WIDTH))
             .h(px(rail_height))
             .relative()
             .overflow_hidden()
@@ -573,7 +576,7 @@ impl Render for ConversationNavigationRail {
                         .top_0()
                         .left_0()
                         .w_full()
-                        .h(px(NAVIGATION_RAIL_FADE_HEIGHT))
+                        .h(sx(NAVIGATION_RAIL_FADE_HEIGHT))
                         .bg(linear_gradient(
                             180.0,
                             linear_color_stop(theme.surface, 0.0),
@@ -588,7 +591,7 @@ impl Render for ConversationNavigationRail {
                         .bottom_0()
                         .left_0()
                         .w_full()
-                        .h(px(NAVIGATION_RAIL_FADE_HEIGHT))
+                        .h(sx(NAVIGATION_RAIL_FADE_HEIGHT))
                         .bg(linear_gradient(
                             180.0,
                             linear_color_stop(transparent_surface, 0.0),
@@ -600,32 +603,32 @@ impl Render for ConversationNavigationRail {
         let preview = emphasized_turn_index.map(|turn_index| {
             let turn = &turns[turn_index];
             let scroll_top = -self.turn_list_state.scroll_px_offset_for_scrollbar().y;
-            let preview_height = 126.0;
-            let max_preview_top = (viewport_height - preview_height - 12.0).max(12.0);
-            let preview_top = (rail_top + turn_index as f32 * NAVIGATION_RAIL_TURN_HEIGHT
-                - f32::from(scroll_top)
-                + NAVIGATION_RAIL_TURN_HEIGHT / 2.0
+            let preview_height = 126.0 * scale;
+            let margin = 12.0 * scale;
+            let max_preview_top = (viewport_height - preview_height - margin).max(margin);
+            let preview_top = (rail_top + turn_index as f32 * turn_height - f32::from(scroll_top)
+                + turn_height / 2.0
                 - preview_height / 2.0)
-                .clamp(12.0, max_preview_top);
+                .clamp(margin, max_preview_top);
             div()
                 .absolute()
-                .left(px(NAVIGATION_RAIL_LEFT
+                .left(sx(NAVIGATION_RAIL_LEFT
                     + NAVIGATION_RAIL_WIDTH
                     + NAVIGATION_RAIL_CONTENT_GAP))
                 .top(px(preview_top))
-                .w(px(320.0))
+                .w(sp(320.0))
                 .max_h(px(preview_height))
                 .overflow_hidden()
-                .rounded(px(14.0))
+                .rounded(sp(14.0))
                 .border_1()
                 .border_color(theme.border_strong)
                 .bg(theme.raised)
                 .shadow_lg()
-                .px(px(15.0))
-                .py(px(12.0))
+                .px(sp(15.0))
+                .py(sp(12.0))
                 .flex()
                 .flex_col()
-                .gap(px(7.0))
+                .gap(sp(7.0))
                 .child(
                     div()
                         .w_full()
@@ -640,7 +643,7 @@ impl Render for ConversationNavigationRail {
                     preview.child(
                         div()
                             .w_full()
-                            .max_h(px(60.0))
+                            .max_h(sp(60.0))
                             .overflow_hidden()
                             .whitespace_normal()
                             .text_size(sp(13.0))
@@ -700,21 +703,21 @@ impl ConversationNavigationRail {
             "conversation-navigation-tick-animation-{message_id}-{animation_generation}"
         ));
         let tick = div()
-            .h(px(NAVIGATION_RAIL_TICK_HEIGHT))
+            .h(sx(NAVIGATION_RAIL_TICK_HEIGHT))
             .rounded_full()
             .bg(tick_color)
             .with_animation(
                 animation_id,
                 Animation::new(NAVIGATION_RAIL_ANIMATION_DURATION).with_easing(ease_out_quint()),
-                move |element, delta| element.w(px(from_width + (to_width - from_width) * delta)),
+                move |element, delta| element.w(sx(from_width + (to_width - from_width) * delta)),
             );
 
         div()
             .id(SharedString::from(format!(
                 "conversation-navigation-turn-hit-{message_id}"
             )))
-            .w(px(NAVIGATION_RAIL_WIDTH))
-            .h(px(NAVIGATION_RAIL_TURN_HEIGHT))
+            .w(sx(NAVIGATION_RAIL_WIDTH))
+            .h(sx(NAVIGATION_RAIL_TURN_HEIGHT))
             .flex_none()
             .flex()
             .items_center()
@@ -736,13 +739,13 @@ impl ConversationNavigationRail {
                     .id(SharedString::from(format!(
                         "conversation-navigation-turn-focus-{message_id}"
                     )))
-                    .w(px(NAVIGATION_RAIL_TICK_WIDTH + 4.0))
-                    .h(px(8.0))
-                    .ml(px(-2.0))
-                    .pl(px(2.0))
+                    .w(sx(NAVIGATION_RAIL_TICK_WIDTH + 4.0))
+                    .h(sp(8.0))
+                    .ml(sp(-2.0))
+                    .pl(sp(2.0))
                     .flex()
                     .items_center()
-                    .rounded(px(4.0))
+                    .rounded(sp(4.0))
                     .track_focus(&focus_handle)
                     .tab_index(turn_index as isize)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
@@ -937,9 +940,9 @@ impl Padu {
             .id(SharedString::from(id))
             .track_focus(&focus)
             .tab_index(0)
-            .size(px(20.0))
+            .size(sp(20.0))
             .flex_none()
-            .rounded(px(5.0))
+            .rounded(sp(5.0))
             .flex()
             .items_center()
             .justify_center()
@@ -987,12 +990,12 @@ impl Padu {
             .id(SharedString::from(id))
             .track_focus(&focus)
             .tab_index(0)
-            .h(px(24.0))
-            .px(px(8.0))
-            .rounded(px(6.0))
+            .h(sp(24.0))
+            .px(sp(8.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(sp(6.0))
             .cursor_pointer()
             .text_size(sp(12.5))
             .line_height(sp(16.0))
@@ -1699,21 +1702,21 @@ impl Padu {
             .w_full()
             .flex()
             .justify_center()
-            .px(px(20.0))
-            .py(px(8.0))
+            .px(sp(20.0))
+            .py(sp(8.0))
             .when(
                 matches!(kind, TranscriptRowKind::ResponseFooter(_, _)),
-                |element| element.pt(px(0.0)),
+                |element| element.pt(sp(0.0)),
             )
-            .when(index == 0, |element| element.pt(px(22.0)))
+            .when(index == 0, |element| element.pt(sp(22.0)))
             .when(starts_followup_turn, |element| {
-                element.pt(px(FOLLOWUP_TURN_TOP_GAP))
+                element.pt(sp(FOLLOWUP_TURN_TOP_GAP))
             })
-            .when(index + 1 == row_count, |element| element.pb(px(22.0)))
+            .when(index + 1 == row_count, |element| element.pb(sp(22.0)))
             .child(
                 div()
                     .w_full()
-                    .max_w(px(CONTENT_MAX_WIDTH))
+                    .max_w(px(self.state.chat_content_width))
                     .min_w_0()
                     .child(inner),
             );
@@ -1763,10 +1766,10 @@ impl Padu {
             .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(3.0))
+            .gap(sp(3.0))
             .group(group_name.clone());
         if let Some(changed_files) = self.render_changed_files_row(turn_id, theme, cx) {
-            column = column.child(div().w_full().mb(px(3.0)).child(changed_files));
+            column = column.child(div().w_full().mb(sp(3.0)).child(changed_files));
         }
         let is_menu_open = self.chat_message_menu.showing(&message.id);
         column
@@ -1843,14 +1846,14 @@ impl Padu {
             )))
             .track_focus(&review_focus)
             .tab_index(0)
-            .h(px(28.0))
-            .px(px(10.0))
-            .rounded(px(7.0))
+            .h(sp(28.0))
+            .px(sp(10.0))
+            .rounded(sp(7.0))
             .border_1()
             .border_color(theme.border_strong)
             .flex()
             .items_center()
-            .gap(px(5.0))
+            .gap(sp(5.0))
             .cursor_pointer()
             .text_size(sp(12.5))
             .font_weight(FontWeight::MEDIUM)
@@ -1879,7 +1882,7 @@ impl Padu {
             .id(SharedString::from(format!("changed-files-card-{turn_id}")))
             .w_full()
             .min_w_0()
-            .rounded(px(12.0))
+            .rounded(sp(12.0))
             .border_1()
             .border_color(theme.border_strong)
             .bg(theme.overlay)
@@ -1889,17 +1892,17 @@ impl Padu {
             .overflow_hidden()
             .child(
                 div()
-                    .min_h(px(58.0))
-                    .px(px(12.0))
-                    .py(px(9.0))
+                    .min_h(sp(58.0))
+                    .px(sp(12.0))
+                    .py(sp(9.0))
                     .flex()
                     .items_center()
-                    .gap(px(10.0))
+                    .gap(sp(10.0))
                     .child(
                         div()
-                            .size(px(36.0))
+                            .size(sp(36.0))
                             .flex_none()
-                            .rounded(px(9.0))
+                            .rounded(sp(9.0))
                             .bg(theme.overlay_strong)
                             .flex()
                             .items_center()
@@ -1912,7 +1915,7 @@ impl Padu {
                             .flex_1()
                             .flex()
                             .flex_col()
-                            .gap(px(2.0))
+                            .gap(sp(2.0))
                             .child(
                                 div()
                                     .truncate()
@@ -1925,7 +1928,7 @@ impl Padu {
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(px(6.0))
+                                    .gap(sp(6.0))
                                     .text_size(sp(12.5))
                                     .line_height(sp(14.0))
                                     .child(
@@ -1953,11 +1956,11 @@ impl Padu {
         for file in files.iter().take(visible_count) {
             file_rows = file_rows.child(
                 div()
-                    .h(px(31.0))
-                    .px(px(12.0))
+                    .h(sp(31.0))
+                    .px(sp(12.0))
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .child(
                         div()
                             .id(SharedString::from(format!(
@@ -2008,13 +2011,13 @@ impl Padu {
                     )))
                     .track_focus(&toggle_focus)
                     .tab_index(0)
-                    .h(px(34.0))
-                    .px(px(12.0))
+                    .h(sp(34.0))
+                    .px(sp(12.0))
                     .border_t_1()
                     .border_color(theme.border)
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .cursor_pointer()
                     .text_size(sp(12.5))
                     .font_weight(FontWeight::MEDIUM)
@@ -2077,20 +2080,20 @@ impl Padu {
             .unwrap_or_else(|| tr!("transcript.worked"));
         div()
             .w_full()
-            .h(px(24.0))
+            .h(sp(24.0))
             .flex()
             .items_center()
-            .gap(px(10.0))
-            .child(div().h(px(1.0)).flex_1().bg(theme.border))
+            .gap(sp(10.0))
+            .child(div().h(sp(1.0)).flex_1().bg(theme.border))
             .child(
                 div()
                     .id(SharedString::from(format!("turn-fold-{turn_id}")))
-                    .h(px(24.0))
-                    .px(px(2.0))
+                    .h(sp(24.0))
+                    .px(sp(2.0))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(sp(5.0))
                     .cursor_pointer()
                     .text_size(sp(13.5))
                     .line_height(sp(18.0))
@@ -2110,7 +2113,7 @@ impl Padu {
                         this.toggle_turn_fold(turn_id, expanded, cx);
                     })),
             )
-            .child(div().h(px(1.0)).flex_1().bg(theme.border))
+            .child(div().h(sp(1.0)).flex_1().bg(theme.border))
             .into_any_element()
     }
 
@@ -2126,10 +2129,10 @@ impl Padu {
             .map(|turn| unix_time().saturating_sub(turn.started_at))
             .unwrap_or(0);
         div()
-            .h(px(22.0))
+            .h(sp(22.0))
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(sp(8.0))
             .child(working_wave_dots(theme.text_tertiary))
             .child(
                 div()
@@ -2225,7 +2228,7 @@ impl Padu {
             .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(4.0))
+            .gap(sp(4.0))
             .child(
                 div()
                     .id(SharedString::from(format!("activity-toggle-{block_index}")))
@@ -2233,10 +2236,10 @@ impl Padu {
                     .tab_index(0)
                     .w_full()
                     .min_w_0()
-                    .h(px(26.0))
+                    .h(sp(26.0))
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .text_size(sp(12.5))
                     .line_height(sp(16.0))
                     .cursor_pointer()
@@ -2279,14 +2282,14 @@ impl Padu {
         let mut items = div()
             .w_full()
             .min_w_0()
-            .ml(px(6.0))
-            .pl(px(12.0))
-            .pb(px(2.0))
+            .ml(sp(6.0))
+            .pl(sp(12.0))
+            .pb(sp(2.0))
             .border_l_1()
             .border_color(theme.border)
             .flex()
             .flex_col()
-            .gap(px(8.0));
+            .gap(sp(8.0));
         let total = activities.len();
         let show_all = self.activities_show_all.contains(&block_index);
         let capped = !show_all && total > ACTIVITY_PREVIEW_LIMIT;
@@ -2317,9 +2320,9 @@ impl Padu {
                     .id(SharedString::from(format!("activity-background-{id}")))
                     .track_focus(&focus)
                     .tab_index(0)
-                    .h(px(20.0))
-                    .px(px(6.0))
-                    .rounded(px(5.0))
+                    .h(sp(20.0))
+                    .px(sp(6.0))
+                    .rounded(sp(5.0))
                     .border_1()
                     .border_color(theme.border_strong)
                     .flex_none()
@@ -2391,7 +2394,7 @@ impl Padu {
                 .w_full()
                 .min_w_0()
                 .overflow_hidden()
-                .rounded(px(9.0))
+                .rounded(sp(9.0))
                 .border_1()
                 .border_color(theme.border_strong)
                 .bg(activity_surface)
@@ -2402,15 +2405,15 @@ impl Padu {
                         .id(SharedString::from(format!("activity-item-{id}")))
                         // The parent owns a 1px border on each edge, so a
                         // 28px row makes the visible activity header 30px.
-                        .h(px(28.0))
-                        .px(px(8.0))
+                        .h(sp(28.0))
+                        .px(sp(8.0))
                         .flex()
                         .items_center()
-                        .gap(px(8.0))
-                        .rounded_tl(px(8.0))
-                        .rounded_tr(px(8.0))
+                        .gap(sp(8.0))
+                        .rounded_tl(sp(8.0))
+                        .rounded_tr(sp(8.0))
                         .when(!item_expanded, |element| {
-                            element.rounded_bl(px(8.0)).rounded_br(px(8.0))
+                            element.rounded_bl(sp(8.0)).rounded_br(sp(8.0))
                         })
                         .text_size(sp(12.5))
                         .line_height(sp(16.0))
@@ -2544,7 +2547,7 @@ impl Padu {
                         .w_full()
                         .min_w_0()
                         .relative()
-                        .max_h(px(400.0))
+                        .max_h(sp(400.0))
                         .overflow_hidden()
                         .border_t_1()
                         .border_color(theme.border_strong)
@@ -2553,11 +2556,11 @@ impl Padu {
                                 .id(SharedString::from(format!("reasoning-scroll-{id}")))
                                 .w_full()
                                 .min_w_0()
-                                .max_h(px(400.0))
+                                .max_h(sp(400.0))
                                 .overflow_y_scroll()
                                 .track_scroll(&reasoning_viewport.scroll_handle)
-                                .px(px(12.0))
-                                .py(px(8.0))
+                                .px(sp(12.0))
+                                .py(sp(8.0))
                                 .children(markdown)
                                 .on_scroll_wheel(move |_, window, cx| {
                                     contain_scroll(&wheel_scroll, cx);
@@ -2614,11 +2617,11 @@ impl Padu {
                     .min_w_0()
                     .border_t_1()
                     .border_color(theme.border_strong)
-                    .px(px(12.0))
-                    .py(px(8.0))
+                    .px(sp(12.0))
+                    .py(sp(8.0))
                     .flex()
                     .flex_col()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .font_family(md::render::MONO_FAMILY)
                     .text_size(px(mono_size))
                     .line_height(px(mono_line))
@@ -2628,7 +2631,7 @@ impl Padu {
                 for section in sections {
                     let section_kind = section.kind;
                     let content = section.content;
-                    let mut section_view = div().w_full().min_w_0().flex().flex_col().gap(px(3.0));
+                    let mut section_view = div().w_full().min_w_0().flex().flex_col().gap(sp(3.0));
                     if let Some(label) = section_kind.label() {
                         let copy_content = content.clone();
                         let copied = self
@@ -2642,7 +2645,7 @@ impl Padu {
                         });
                         section_view = section_view.child(
                             div()
-                                .h(px(20.0))
+                                .h(sp(20.0))
                                 .flex()
                                 .items_center()
                                 .justify_between()
@@ -2660,8 +2663,8 @@ impl Padu {
                                                 id,
                                                 section_kind.id()
                                             )))
-                                            .size(px(20.0))
-                                            .rounded(px(5.0))
+                                            .size(sp(20.0))
+                                            .rounded(sp(5.0))
                                             .flex()
                                             .items_center()
                                             .justify_center()
@@ -2729,7 +2732,7 @@ impl Padu {
                                     .w_full()
                                     .min_w_0()
                                     .relative()
-                                    .max_h(px(400.0))
+                                    .max_h(sp(400.0))
                                     .overflow_hidden()
                                     .child(
                                         div()
@@ -2738,11 +2741,11 @@ impl Padu {
                                             )))
                                             .w_full()
                                             .min_w_0()
-                                            .max_h(px(400.0))
+                                            .max_h(sp(400.0))
                                             .overflow_y_scroll()
                                             .track_scroll(&output_viewport.scroll_handle)
-                                            .py(px(4.0))
-                                            .pr(px(8.0))
+                                            .py(sp(4.0))
+                                            .pr(sp(8.0))
                                             .child(tool_output_pane(
                                                 SharedString::from(format!(
                                                     "activity-detail-{}-{}",
@@ -2847,7 +2850,7 @@ impl Padu {
             .id(SharedString::from(format!("activity-diff-scroll-{id}")))
             .w_full()
             .min_w_0()
-            .max_h(px(ACTIVITY_DIFF_MAX_HEIGHT))
+            .max_h(sp(ACTIVITY_DIFF_MAX_HEIGHT))
             .overflow_y_scroll()
             .track_scroll(&viewport.scroll_handle)
             .flex()
@@ -2876,8 +2879,8 @@ impl Padu {
                 div()
                     .w_full()
                     .min_w_0()
-                    .px(px(12.0))
-                    .py(px(4.0))
+                    .px(sp(12.0))
+                    .py(sp(4.0))
                     .text_color(theme.text_tertiary)
                     .child(SharedString::from(note)),
             );
@@ -2893,7 +2896,7 @@ impl Padu {
             .w_full()
             .min_w_0()
             .relative()
-            .max_h(px(ACTIVITY_DIFF_MAX_HEIGHT))
+            .max_h(sp(ACTIVITY_DIFF_MAX_HEIGHT))
             .overflow_hidden()
             .border_t_1()
             .border_color(theme.border_strong)
@@ -2963,13 +2966,13 @@ impl Padu {
                 div()
                     .w_full()
                     .min_w_0()
-                    .h(px(24.0))
-                    .pl(px(10.0))
-                    .pr(px(6.0))
+                    .h(sp(24.0))
+                    .pl(sp(10.0))
+                    .pr(sp(6.0))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .bg(theme.overlay)
                     .border_b_1()
                     .border_color(theme.border)
@@ -3071,7 +3074,7 @@ fn activity_diff_break_row(label: Option<String>, theme: &Theme) -> AnyElement {
     div()
         .w_full()
         .min_w_0()
-        .h(px(20.0))
+        .h(sp(20.0))
         .flex_none()
         .flex()
         .items_center()
@@ -3096,7 +3099,7 @@ fn activity_diff_break_row(label: Option<String>, theme: &Theme) -> AnyElement {
         .children(label.map(|label| {
             div()
                 .min_w_0()
-                .pl(px(12.0))
+                .pl(sp(12.0))
                 .truncate()
                 .child(SharedString::from(label))
         }))
@@ -3216,8 +3219,8 @@ fn activity_scroll_guard(viewport: ActivityScrollViewport, live: bool) -> impl I
         |_, _, _, _| {},
     )
     .absolute()
-    .w(px(0.0))
-    .h(px(0.0))
+    .w(sp(0.0))
+    .h(sp(0.0))
 }
 
 fn activity_scroll_fade(
@@ -3259,7 +3262,7 @@ fn activity_scroll_fade(
     .absolute()
     .left_0()
     .w_full()
-    .h(px(18.0))
+    .h(sp(18.0))
     .when(matches!(side, ActivityScrollFadeSide::Top), |element| {
         element.top_0()
     })
@@ -3282,11 +3285,11 @@ fn render_activity_image(
     if let Some(image) = image {
         return img(image)
             .id(id)
-            .w(px(ACTIVITY_IMAGE_WIDTH))
+            .w(sp(ACTIVITY_IMAGE_WIDTH))
             .max_w(gpui::relative(1.0))
-            .max_h(px(ACTIVITY_IMAGE_HEIGHT))
-            .mt(px(8.0))
-            .rounded(px(4.0))
+            .max_h(sp(ACTIVITY_IMAGE_HEIGHT))
+            .mt(sp(8.0))
+            .rounded(sp(4.0))
             .object_fit(ObjectFit::Contain)
             .into_any_element();
     }
@@ -3295,11 +3298,11 @@ fn render_activity_image(
     {
         return div()
             .id(id)
-            .w(px(ACTIVITY_IMAGE_WIDTH))
+            .w(sp(ACTIVITY_IMAGE_WIDTH))
             .max_w(gpui::relative(1.0))
-            .h(px(80.0))
-            .mt(px(8.0))
-            .rounded(px(4.0))
+            .h(sp(80.0))
+            .mt(sp(8.0))
+            .rounded(sp(4.0))
             .bg(theme.inset)
             .flex()
             .items_center()
@@ -3313,11 +3316,11 @@ fn render_activity_image(
         None => img(image_url.to_owned()),
     }
     .id(id)
-    .w(px(ACTIVITY_IMAGE_WIDTH))
+    .w(sp(ACTIVITY_IMAGE_WIDTH))
     .max_w(gpui::relative(1.0))
-    .max_h(px(ACTIVITY_IMAGE_HEIGHT))
-    .mt(px(8.0))
-    .rounded(px(4.0))
+    .max_h(sp(ACTIVITY_IMAGE_HEIGHT))
+    .mt(sp(8.0))
+    .rounded(sp(4.0))
     .object_fit(ObjectFit::Contain)
     .into_any_element()
 }
@@ -3353,7 +3356,7 @@ mod navigation_rail_scroll_tests {
                 .relative()
                 .child(
                     list(self.transcript.clone(), |_, _, _| {
-                        div().h(px(24.0)).w_full().into_any_element()
+                        div().h(sp(24.0)).w_full().into_any_element()
                     })
                     .size_full(),
                 )

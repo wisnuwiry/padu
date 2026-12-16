@@ -2183,7 +2183,7 @@ impl Padu {
             return;
         };
 
-        let input = cx.new(|cx| ComposerInput::new(window, cx).padding_x(px(12.0), cx));
+        let input = cx.new(|cx| ComposerInput::new(window, cx).padding_x(12.0, cx));
         input.update(cx, |input, cx| input.set_content(initial_message, cx));
         cx.subscribe(
             &input,

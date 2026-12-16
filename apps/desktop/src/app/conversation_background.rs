@@ -362,9 +362,9 @@ impl Padu {
 
     pub(super) fn conversation_card_corner_radius(&self) -> Pixels {
         if self.right_panel_fullscreen_active() && self.right_panel_fullscreen_conversation {
-            px(14.0)
+            sx(14.0)
         } else {
-            px(10.0)
+            sx(10.0)
         }
     }
 

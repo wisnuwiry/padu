@@ -401,9 +401,9 @@ impl Padu {
             .tab_group()
             .tab_stop(false)
             .w_full()
-            .max_w(px(420.0))
+            .max_w(sp(420.0))
             .overflow_hidden()
-            .rounded(px(18.0))
+            .rounded(sp(18.0))
             .bg(theme.composer)
             .shadow_xl()
             .flex()
@@ -411,12 +411,12 @@ impl Padu {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .h(px(48.0))
-                    .px(px(16.0))
+                    .h(sp(48.0))
+                    .px(sp(16.0))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(9.0))
+                    .gap(sp(9.0))
                     .text_size(sp(14.0))
                     .text_color(theme.text)
                     .child(icon("icons/target.svg", 15.0, theme.text))
@@ -426,9 +426,9 @@ impl Padu {
                             .child(
                                 div()
                                     .flex_none()
-                                    .px(px(7.0))
-                                    .py(px(2.0))
-                                    .rounded(px(9.0))
+                                    .px(sp(7.0))
+                                    .py(sp(2.0))
+                                    .rounded(sp(9.0))
                                     .bg(theme.overlay)
                                     .text_size(sp(12.0))
                                     .text_color(color)
@@ -448,9 +448,9 @@ impl Padu {
             )
             .child(
                 div()
-                    .h(px(112.0))
-                    .px(px(16.0))
-                    .py(px(10.0))
+                    .h(sp(112.0))
+                    .px(sp(16.0))
+                    .py(sp(10.0))
                     .text_size(sp(14.0))
                     .line_height(sp(21.0))
                     .text_color(theme.text)
@@ -459,8 +459,8 @@ impl Padu {
         if replace && current.is_some() {
             card = card.child(
                 div()
-                    .px(px(20.0))
-                    .pb(px(10.0))
+                    .px(sp(20.0))
+                    .pb(sp(10.0))
                     .text_size(sp(12.5))
                     .line_height(sp(16.0))
                     .text_color(theme.warning)
@@ -479,7 +479,7 @@ impl Padu {
             &theme,
             |padu, window, cx| padu.confirm_goal_dialog(window, cx),
         );
-        let mut actions_column = div().p(px(8.0)).flex().flex_col().gap(px(2.0)).child(save);
+        let mut actions_column = div().p(sp(8.0)).flex().flex_col().gap(sp(2.0)).child(save);
         if let Some((status, label, icon_path)) = status_action {
             let toggle_weak = cx.entity().downgrade();
             actions_column = actions_column.child(render_goal_action_row(
@@ -511,7 +511,7 @@ impl Padu {
             ));
         }
         let card = card
-            .child(div().mx(px(8.0)).h(px(1.0)).bg(theme.border))
+            .child(div().mx(sp(8.0)).h(sp(1.0)).bg(theme.border))
             .child(actions_column);
 
         Some(dialog_backdrop(
@@ -545,13 +545,13 @@ fn render_goal_action_row(
         .id(id)
         .track_focus(focus)
         .when(enabled, |row| row.tab_index(0))
-        .h(px(38.0))
+        .h(sp(38.0))
         .w_full()
-        .px(px(10.0))
-        .rounded(px(9.0))
+        .px(sp(10.0))
+        .rounded(sp(9.0))
         .flex()
         .items_center()
-        .gap(px(10.0))
+        .gap(sp(10.0))
         .cursor_pointer()
         .text_size(sp(14.0))
         .text_color(foreground)
@@ -564,10 +564,10 @@ fn render_goal_action_row(
         .when_some(shortcut, |row, shortcut| {
             row.child(
                 div()
-                    .h(px(22.0))
-                    .min_w(px(34.0))
-                    .px(px(7.0))
-                    .rounded(px(11.0))
+                    .h(sp(22.0))
+                    .min_w(sp(34.0))
+                    .px(sp(7.0))
+                    .rounded(sp(11.0))
                     .flex_none()
                     .flex()
                     .items_center()

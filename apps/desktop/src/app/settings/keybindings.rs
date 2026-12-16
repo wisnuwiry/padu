@@ -305,8 +305,8 @@ impl Padu {
         let mut content = div()
             .flex()
             .flex_col()
-            .gap(px(20.0))
-            .mt(px(15.0))
+            .gap(sp(20.0))
+            .mt(sp(15.0))
             .child(search_input);
 
         let mut matched_any = false;
@@ -341,18 +341,18 @@ impl Padu {
             for (index, (title_key, desc_key, shortcut)) in matching_shortcuts.iter().enumerate() {
                 if index > 0 {
                     section_card =
-                        section_card.child(div().mx(px(20.0)).h(px(1.0)).bg(theme.border));
+                        section_card.child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border));
                 }
 
                 let row = div()
                     .w_full()
-                    .min_h(px(54.0))
-                    .px(px(20.0))
-                    .py(px(10.0))
+                    .min_h(sp(54.0))
+                    .px(sp(20.0))
+                    .py(sp(10.0))
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(24.0))
+                    .gap(sp(24.0))
                     .child(
                         div()
                             .flex_1()
@@ -366,7 +366,7 @@ impl Padu {
                             )
                             .child(
                                 div()
-                                    .mt(px(3.0))
+                                    .mt(sp(3.0))
                                     .text_size(sp(12.0))
                                     .line_height(sp(16.0))
                                     .text_color(theme.text_secondary)
@@ -375,10 +375,10 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .h(px(24.0))
-                            .min_w(px(32.0))
-                            .px(px(8.0))
-                            .rounded(px(Theme::control_radius()))
+                            .h(sp(24.0))
+                            .min_w(sp(32.0))
+                            .px(sp(8.0))
+                            .rounded(sp(Theme::control_radius()))
                             .border_1()
                             .border_color(theme.border_strong)
                             .bg(theme.surface)
@@ -398,10 +398,10 @@ impl Padu {
             let section_block = div()
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
+                .gap(sp(8.0))
                 .child(
                     div()
-                        .px(px(4.0))
+                        .px(sp(4.0))
                         .text_size(sp(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.text_secondary)
@@ -416,7 +416,7 @@ impl Padu {
             content = content.child(
                 div()
                     .w_full()
-                    .py(px(32.0))
+                    .py(sp(32.0))
                     .flex()
                     .items_center()
                     .justify_center()

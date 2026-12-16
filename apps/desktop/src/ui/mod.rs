@@ -57,10 +57,10 @@ pub fn kbd_badge_styled(
     border_color: Hsla,
 ) -> AnyElement {
     div()
-        .h(px(20.0))
-        .min_w(px(20.0))
-        .px(px(5.0))
-        .rounded(px(5.0))
+        .h(sp(20.0))
+        .min_w(sp(20.0))
+        .px(sp(5.0))
+        .rounded(sp(5.0))
         .flex_none()
         .flex()
         .items_center()
@@ -92,10 +92,10 @@ pub fn kbd_badge_icon(
     border_color: Hsla,
 ) -> AnyElement {
     div()
-        .h(px(20.0))
-        .min_w(px(20.0))
-        .px(px(4.0))
-        .rounded(px(5.0))
+        .h(sp(20.0))
+        .min_w(sp(20.0))
+        .px(sp(4.0))
+        .rounded(sp(5.0))
         .flex_none()
         .flex()
         .items_center()
@@ -131,8 +131,8 @@ pub fn file_icon(path: &'static str, size: f32) -> Img {
 pub fn icon_button(id: impl Into<ElementId>, path: &'static str, theme: Theme) -> Stateful<Div> {
     div()
         .id(id)
-        .size(px(22.0))
-        .rounded(px(6.0))
+        .size(sp(22.0))
+        .rounded(sp(6.0))
         .flex()
         .items_center()
         .justify_center()
@@ -351,7 +351,7 @@ pub struct MenuChip {
     outlined: bool,
     selected: bool,
     disabled: bool,
-    height: Option<Pixels>,
+    height: Option<f32>,
     background: Option<Hsla>,
 }
 
@@ -372,7 +372,7 @@ impl MenuChip {
 
     /// Override the chip's fixed height, for rows whose controls share a
     /// different one.
-    pub fn height(mut self, height: Pixels) -> Self {
+    pub fn height(mut self, height: f32) -> Self {
         self.height = Some(height);
         self
     }
@@ -441,12 +441,13 @@ impl RenderOnce for MenuChip {
         self.base
             .h(self
                 .height
-                .unwrap_or(if self.outlined { px(30.0) } else { px(26.0) }))
-            .px(if self.outlined { px(10.0) } else { px(7.0) })
-            .rounded(if self.outlined { px(7.0) } else { px(6.0) })
+                .map(sp)
+                .unwrap_or(if self.outlined { sp(30.0) } else { sp(26.0) }))
+            .px(if self.outlined { sp(10.0) } else { sp(7.0) })
+            .rounded(if self.outlined { sp(7.0) } else { sp(6.0) })
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(sp(6.0))
             .text_size(sp(13.0))
             .line_height(sp(16.0))
             .cursor_pointer()

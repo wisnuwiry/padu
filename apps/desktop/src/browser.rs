@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
+use crate::theme::sp;
 use bezel::{
     gpui::{
         self, AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -686,9 +687,9 @@ impl Render for Browser {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap(px(2.))
-                    .px(px(6.))
-                    .py(px(4.))
+                    .gap(sp(2.0))
+                    .px(sp(6.0))
+                    .py(sp(4.0))
                     .border_b_1()
                     .border_color(theme.border)
                     .child(match can_back {

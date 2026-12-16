@@ -347,7 +347,7 @@ impl Padu {
             // The startup prefetch makes this a first-frames-only state.
             return div()
                 .size_full()
-                .pt(px(12.0))
+                .pt(sp(12.0))
                 .child(skills_status_row(&theme, tr!("skills.scanning")))
                 .into_any_element();
         };
@@ -446,7 +446,7 @@ impl Padu {
                 .min_h_0()
                 .relative()
                 .child(
-                    div().px(px(8.0)).size_full().child(
+                    div().px(sp(8.0)).size_full().child(
                         list(self.skills_list_state.clone(), move |index, _window, cx| {
                             entity
                                 .upgrade()
@@ -473,7 +473,7 @@ impl Padu {
             .on_action(cx.listener(|this, _: &SelectPreviousEntry, _, cx| {
                 this.step_skill_selection("up", cx);
             }))
-            .w(px(SKILLS_LIST_WIDTH))
+            .w(sp(SKILLS_LIST_WIDTH))
             .flex_none()
             .flex()
             .flex_col()
@@ -482,14 +482,14 @@ impl Padu {
             .child(
                 div()
                     .flex_none()
-                    .px(px(10.0))
+                    .px(sp(10.0))
                     // Level with the detail pane's header: its icon tile spans
                     // 18–56, so the 28px search row centers on the same axis.
-                    .pt(px(22.0))
-                    .pb(px(8.0))
+                    .pt(sp(22.0))
+                    .pb(sp(8.0))
                     .flex()
                     .flex_col()
-                    .gap(px(7.0))
+                    .gap(sp(7.0))
                     .child(
                         TextField::new("skills-search-field", self.skills_search.clone())
                             .icon("icons/search.svg", 13.0)
@@ -501,8 +501,8 @@ impl Padu {
             .child(
                 div()
                     .flex_none()
-                    .h(px(26.0))
-                    .px(px(12.0))
+                    .h(sp(26.0))
+                    .px(sp(12.0))
                     .border_t_1()
                     .border_color(theme.border)
                     .flex()
@@ -564,7 +564,7 @@ impl Padu {
                 .label(chip_label)
                 .outlined()
                 .background(theme.raised)
-                .height(px(26.0))
+                .height(26.0)
                 .selected(handle.is_open())
                 .w_full()
                 .justify_between(),
@@ -707,12 +707,12 @@ impl Padu {
                 let first = row == 0;
                 div()
                     .w_full()
-                    .pt(px(if first { 10.0 } else { 18.0 }))
-                    .pb(px(4.0))
-                    .px(px(9.0))
+                    .pt(sp(if first { 10.0 } else { 18.0 }))
+                    .pb(sp(4.0))
+                    .px(sp(9.0))
                     .flex()
                     .items_baseline()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .child(
                         div()
                             .text_size(sp(12.5))
@@ -757,16 +757,16 @@ impl Padu {
         let enabled = skill.enabled;
         div()
             .w_full()
-            .pb(px(1.0))
+            .pb(sp(1.0))
             .child(
                 div()
                     .id(SharedString::from(format!("skill-item-{}", skill.row_key)))
                     .tab_index(0)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
                     .w_full()
-                    .px(px(9.0))
-                    .py(px(7.0))
-                    .rounded(px(8.0))
+                    .px(sp(9.0))
+                    .py(sp(7.0))
+                    .rounded(sp(8.0))
                     .cursor_pointer()
                     .when(selected, |element| {
                         element.bg(theme.sidebar_item_background)
@@ -776,13 +776,13 @@ impl Padu {
                     })
                     .flex()
                     .items_center()
-                    .gap(px(9.0))
+                    .gap(sp(9.0))
                     .child(
                         div()
-                            .w(px(26.0))
-                            .h(px(26.0))
+                            .w(sp(26.0))
+                            .h(sp(26.0))
                             .flex_none()
-                            .rounded(px(6.0))
+                            .rounded(sp(6.0))
                             .bg(theme.overlay)
                             .flex()
                             .items_center()
@@ -803,7 +803,7 @@ impl Padu {
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(px(6.0))
+                                    .gap(sp(6.0))
                                     .child(
                                         div()
                                             .flex_1()
@@ -830,7 +830,7 @@ impl Padu {
                             )
                             .child(
                                 div()
-                                    .mt(px(1.0))
+                                    .mt(sp(1.0))
                                     .text_size(sp(12.5))
                                     .text_color(theme.text_tertiary)
                                     .truncate()
@@ -897,7 +897,7 @@ impl Padu {
                 .min_w_0()
                 .truncate()
                 .font_family(crate::md::render::MONO_FAMILY)
-                .text_size(px(size.max(12.5)))
+                .text_size(sp(size.max(12.5)))
                 .text_color(theme.text_secondary)
                 .child(SharedString::from(value))
                 .into_any_element()
@@ -936,7 +936,7 @@ impl Padu {
             info_rows.push((tr!("skills.allowed_tools"), mono_value(tools.clone(), 10.0)));
         }
         let info_count = info_rows.len();
-        let mut info = div().mt(px(16.0)).flex().flex_col();
+        let mut info = div().mt(sp(16.0)).flex().flex_col();
         for (index, (label, value)) in info_rows.into_iter().enumerate() {
             info = info.child(skill_info_row(theme, label, value, index + 1 == info_count));
         }
@@ -1048,8 +1048,8 @@ impl Padu {
                 self.skills_selection.clone(),
             );
             div()
-                .mt(px(18.0))
-                .pt(px(14.0))
+                .mt(sp(18.0))
+                .pt(sp(14.0))
                 .border_t_1()
                 .border_color(theme.border)
                 .child(
@@ -1061,7 +1061,7 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(10.0))
+                        .mt(sp(10.0))
                         .text_color(theme.text_secondary)
                         .children(md::render::markdown(view, &ctx)),
                 )
@@ -1074,8 +1074,8 @@ impl Padu {
                 move |_, _, window, _| md::render::install_selection_input(window, &selection),
             )
             .absolute()
-            .w(px(0.0))
-            .h(px(0.0))
+            .w(sp(0.0))
+            .h(sp(0.0))
         };
 
         let content = div()
@@ -1083,9 +1083,9 @@ impl Padu {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.skills_detail_scroll)
-            .px(px(24.0))
-            .pt(px(18.0))
-            .pb(px(20.0))
+            .px(sp(24.0))
+            .pt(sp(18.0))
+            .pb(sp(20.0))
             // Painted before the document, so the frame's selection registry
             // holds exactly the text elements this frame put on screen.
             .child(md::render::frame_reset(self.skills_selection.clone()))
@@ -1093,13 +1093,13 @@ impl Padu {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(12.0))
+                    .gap(sp(12.0))
                     .child(
                         div()
-                            .w(px(38.0))
-                            .h(px(38.0))
+                            .w(sp(38.0))
+                            .h(sp(38.0))
                             .flex_none()
-                            .rounded(px(9.0))
+                            .rounded(sp(9.0))
                             .bg(theme.overlay)
                             .flex()
                             .items_center()
@@ -1120,7 +1120,7 @@ impl Padu {
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(px(7.0))
+                                    .gap(sp(7.0))
                                     .child(
                                         div()
                                             .min_w_0()
@@ -1146,7 +1146,7 @@ impl Padu {
                             )
                             .child(
                                 div()
-                                    .mt(px(2.0))
+                                    .mt(sp(2.0))
                                     .text_size(sp(12.5))
                                     .text_color(theme.text_tertiary)
                                     .truncate()
@@ -1157,7 +1157,7 @@ impl Padu {
             )
             .child(
                 div()
-                    .mt(px(14.0))
+                    .mt(sp(14.0))
                     .text_size(sp(12.5))
                     .line_height(sp(17.0))
                     .text_color(theme.text_secondary)
@@ -1171,10 +1171,10 @@ impl Padu {
             .when(skill.duplicates > 0, |element| {
                 element.child(
                     div()
-                        .mt(px(12.0))
+                        .mt(sp(12.0))
                         .flex()
                         .items_center()
-                        .gap(px(6.0))
+                        .gap(sp(6.0))
                         .child(icon("icons/alert.svg", 11.0, theme.warning))
                         .child(div().text_size(sp(12.5)).text_color(theme.warning).child(
                             SharedString::from(if skill.duplicates == 1 {
@@ -1187,11 +1187,11 @@ impl Padu {
             })
             .child(
                 div()
-                    .mt(px(16.0))
+                    .mt(sp(16.0))
                     .flex()
                     .items_center()
                     .flex_wrap()
-                    .gap(px(7.0))
+                    .gap(sp(7.0))
                     .child(open_button)
                     .child(reveal_button)
                     .child(copy_button)
@@ -1220,14 +1220,14 @@ fn skills_empty_state(theme: &Theme) -> Div {
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(10.0))
-        .px(px(40.0))
-        .py(px(40.0))
+        .gap(sp(10.0))
+        .px(sp(40.0))
+        .py(sp(40.0))
         .child(
             div()
-                .w(px(44.0))
-                .h(px(44.0))
-                .rounded(px(11.0))
+                .w(sp(44.0))
+                .h(sp(44.0))
+                .rounded(sp(11.0))
                 .bg(theme.overlay)
                 .flex()
                 .items_center()
@@ -1243,7 +1243,7 @@ fn skills_empty_state(theme: &Theme) -> Div {
         )
         .child(
             div()
-                .max_w(px(420.0))
+                .max_w(sp(420.0))
                 .text_size(sp(12.5))
                 .line_height(sp(17.0))
                 .text_color(theme.text_secondary)
@@ -1260,7 +1260,7 @@ fn skills_detail_placeholder(theme: &Theme) -> Div {
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(8.0))
+        .gap(sp(8.0))
         .child(icon("icons/package.svg", 22.0, theme.text_ghost))
         .child(
             div()
@@ -1273,16 +1273,16 @@ fn skills_detail_placeholder(theme: &Theme) -> Div {
 /// One label/value line of the detail pane's info table.
 fn skill_info_row(theme: &Theme, label: String, value: AnyElement, last: bool) -> Div {
     div()
-        .py(px(8.0))
+        .py(sp(8.0))
         .when(!last, |element| {
             element.border_b_1().border_color(theme.border)
         })
         .flex()
         .items_baseline()
-        .gap(px(12.0))
+        .gap(sp(12.0))
         .child(
             div()
-                .w(px(84.0))
+                .w(sp(84.0))
                 .flex_none()
                 .text_size(sp(12.5))
                 .text_color(theme.text_tertiary)
@@ -1322,8 +1322,8 @@ fn skill_matches(skill: &SkillEntry, query: &str) -> bool {
 
 fn skills_status_row(theme: &Theme, message: String) -> Div {
     div()
-        .px(px(18.0))
-        .py(px(16.0))
+        .px(sp(18.0))
+        .py(sp(16.0))
         .text_size(sp(12.5))
         .text_color(theme.text_tertiary)
         .child(SharedString::from(message))

@@ -78,7 +78,7 @@ pub fn init(cx: &mut App) {
     ]);
 }
 
-use crate::theme::{Theme, sp};
+use crate::theme::{Theme, sp, sx};
 use crate::ui::icon;
 
 /// One row of a menu.
@@ -305,7 +305,7 @@ impl ContextMenuHandle {
         let position = self
             .trigger_bounds
             .get()
-            .map(|bounds| Point::new(bounds.left() + px(8.0), bounds.bottom()))
+            .map(|bounds| Point::new(bounds.left() + sx(8.0), bounds.bottom()))
             .unwrap_or_else(|| window.mouse_position());
         open_menu(self, position, SurfaceFocus::Card, false, window, cx);
     }
@@ -765,7 +765,7 @@ pub fn toggle_popover(
     let Some(anchor) = handle
         .trigger_bounds
         .get()
-        .map(|bounds| align.anchor_point(bounds, px(TRIGGER_GAP)))
+        .map(|bounds| align.anchor_point(bounds, sx(TRIGGER_GAP)))
     else {
         return;
     };
@@ -820,8 +820,8 @@ where
                 card(handle),
                 trigger_bounds,
                 align,
-                px(TRIGGER_GAP),
-                px(8.0),
+                sx(TRIGGER_GAP),
+                sx(8.0),
             ))
             .with_priority(1),
         )
@@ -843,7 +843,7 @@ fn toggle_anchored_surface(
     let anchor = handle
         .trigger_bounds
         .get()
-        .map(|bounds| align.anchor_point(bounds, px(TRIGGER_GAP)))
+        .map(|bounds| align.anchor_point(bounds, sx(TRIGGER_GAP)))
         .unwrap_or_else(|| window.mouse_position());
     open_menu(handle, anchor, focus_target, true, window, cx);
 }
@@ -923,7 +923,7 @@ where
             deferred(
                 anchored()
                     .position(position)
-                    .snap_to_window_with_margin(px(8.0))
+                    .snap_to_window_with_margin(sx(8.0))
                     .child(MenuCard {
                         id,
                         handle: handle.clone(),
@@ -965,10 +965,10 @@ impl RenderOnce for MenuCard {
 
         let mut root_card = div()
             .id(self.id)
-            .min_w(px(176.0))
-            .max_w(px(320.0))
-            .py(px(4.0))
-            .rounded(px(9.0))
+            .min_w(sp(176.0))
+            .max_w(sp(320.0))
+            .py(sp(4.0))
+            .rounded(sp(9.0))
             .border_1()
             .border_color(theme.border_strong)
             .bg(theme.raised)
@@ -1019,11 +1019,11 @@ impl RenderOnce for MenuCard {
         if let Some((parent_index, submenu_items)) = submenu {
             let mut submenu_card = div()
                 .id(SharedString::from(format!("submenu-{parent_index}")))
-                .ml(px(-4.0))
-                .min_w(px(176.0))
-                .max_w(px(320.0))
-                .py(px(4.0))
-                .rounded(px(9.0))
+                .ml(sp(-4.0))
+                .min_w(sp(176.0))
+                .max_w(sp(320.0))
+                .py(sp(4.0))
+                .rounded(sp(9.0))
                 .border_1()
                 .border_color(theme.border_strong)
                 .bg(theme.raised)
@@ -1060,15 +1060,15 @@ fn render_menu_item(
 ) -> AnyElement {
     match item {
         MenuItem::Separator => div()
-            .my(px(4.0))
-            .mx(px(6.0))
-            .h(px(1.0))
+            .my(sp(4.0))
+            .mx(sp(6.0))
+            .h(sp(1.0))
             .bg(theme.border)
             .into_any_element(),
         MenuItem::Header(label) => div()
-            .px(px(10.0))
-            .pt(px(6.0))
-            .pb(px(2.0))
+            .px(sp(10.0))
+            .pt(sp(6.0))
+            .pb(sp(2.0))
             .text_size(sp(12.5))
             .line_height(sp(14.0))
             .font_weight(FontWeight::MEDIUM)
@@ -1104,7 +1104,7 @@ fn render_menu_item(
                 element.child(icon(path, 12.0, color))
             })
             .when_some(image, |element, image| {
-                element.child(img(image).size(px(16.0)).flex_none())
+                element.child(img(image).size(sp(16.0)).flex_none())
             })
             .child(div().flex_1().min_w_0().truncate().child(label))
             .when(selected, |element| {
@@ -1175,7 +1175,7 @@ fn render_menu_item(
                 }
                 // Non-interactive rows still need the row's insets so they
                 // line up with the entries around them.
-                None => div().mx(px(4.0)).px(px(8.0)).child(body).into_any_element(),
+                None => div().mx(sp(4.0)).px(sp(8.0)).child(body).into_any_element(),
             }
         }
     }
@@ -1240,13 +1240,13 @@ fn row(
     };
     div()
         .id(index)
-        .mx(px(4.0))
-        .px(px(8.0))
-        .min_h(px(26.0))
-        .rounded(px(6.0))
+        .mx(sp(4.0))
+        .px(sp(8.0))
+        .min_h(sp(26.0))
+        .rounded(sp(6.0))
         .flex()
         .items_center()
-        .gap(px(8.0))
+        .gap(sp(8.0))
         .text_size(sp(12.5))
         .line_height(sp(15.0))
         .when(highlighted, |element| element.bg(highlight))
@@ -1521,7 +1521,7 @@ mod tests {
 
     impl Render for Harness {
         fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            let trigger = div().w(px(120.0)).h(px(32.0));
+            let trigger = div().w(sp(120.0)).h(sp(32.0));
             div()
                 .size_full()
                 .tab_index(0)
@@ -1530,7 +1530,7 @@ mod tests {
                 .child(match self.surface {
                     Surface::Popover => {
                         popover(trigger, &self.handle, MenuAlign::BelowLeft, |_, _, _| {
-                            div().w(px(200.0)).h(px(100.0)).into_any_element()
+                            div().w(sp(200.0)).h(sp(100.0)).into_any_element()
                         })
                     }
                     Surface::Dropdown => dropdown_menu(
@@ -1551,14 +1551,14 @@ mod tests {
         fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
             let descendant_focus = self.descendant_focus.clone();
             popover(
-                div().w(px(120.0)).h(px(32.0)),
+                div().w(sp(120.0)).h(sp(32.0)),
                 &self.handle,
                 MenuAlign::BelowLeft,
                 move |_, _, _| {
                     div()
                         .track_focus(&descendant_focus)
-                        .w(px(200.0))
-                        .h(px(100.0))
+                        .w(sp(200.0))
+                        .h(sp(100.0))
                         .into_any_element()
                 },
             )
@@ -1569,7 +1569,7 @@ mod tests {
         fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
             let activated = self.activated.clone();
             dropdown_menu(
-                div().w(px(120.0)).h(px(32.0)),
+                div().w(sp(120.0)).h(sp(32.0)),
                 "submenu-dropdown",
                 &self.handle,
                 MenuAlign::BelowLeft,

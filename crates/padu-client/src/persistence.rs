@@ -189,6 +189,10 @@ fn default_code_font_size() -> f32 {
     DEFAULT_CODE_FONT_SIZE
 }
 
+fn default_chat_content_width() -> f32 {
+    DEFAULT_CHAT_CONTENT_WIDTH
+}
+
 fn default_analytics_enabled() -> bool {
     true
 }
@@ -382,6 +386,10 @@ pub struct AppSettings {
     /// blocks. When off those surfaces scroll horizontally instead.
     #[serde(default = "default_code_word_wrap")]
     pub code_word_wrap: bool,
+    /// Maximum width of the conversation column (messages and composer),
+    /// in pixels. Wider windows centre the column.
+    #[serde(default = "default_chat_content_width")]
+    pub chat_content_width: f32,
     pub daemon_exposure: DaemonExposureSettings,
     /// Preferred target of the header's "open project in app" control, by
     /// catalog id. `None` — and an id no longer installed — fall back to the
@@ -414,6 +422,7 @@ impl Default for AppSettings {
             ui_font_size: DEFAULT_UI_FONT_SIZE,
             code_font_size: DEFAULT_CODE_FONT_SIZE,
             code_word_wrap: default_code_word_wrap(),
+            chat_content_width: DEFAULT_CHAT_CONTENT_WIDTH,
             daemon_exposure: DaemonExposureSettings::default(),
             open_in_app: None,
             hosts: Vec::new(),
@@ -475,11 +484,17 @@ pub fn display_host(address: &str) -> String {
 
 pub const DEFAULT_UI_FONT_SIZE: f32 = 14.0;
 pub const DEFAULT_CODE_FONT_SIZE: f32 = 13.0;
+pub const MIN_FONT_SIZE: f32 = 9.0;
+pub const MAX_FONT_SIZE: f32 = 32.0;
+
+pub const DEFAULT_CHAT_CONTENT_WIDTH: f32 = 720.0;
+pub const MIN_CHAT_CONTENT_WIDTH: f32 = 480.0;
+pub const MAX_CHAT_CONTENT_WIDTH: f32 = 1600.0;
 
 /// Bounds a possibly hand-edited font size to something the layout survives.
 fn sanitized_font_size(size: f32, fallback: f32) -> f32 {
     if size.is_finite() {
-        size.clamp(9.0, 24.0)
+        size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)
     } else {
         fallback
     }
@@ -491,6 +506,18 @@ pub fn sanitized_ui_font_size(size: f32) -> f32 {
 
 pub fn sanitized_code_font_size(size: f32) -> f32 {
     sanitized_font_size(size, DEFAULT_CODE_FONT_SIZE)
+}
+
+/// Bounds the conversation column width. The width is the maximum readable
+/// line length; narrower windows still clamp the column to the viewport.
+pub fn sanitized_chat_content_width(width: f32) -> f32 {
+    if width.is_finite() {
+        width
+            .round()
+            .clamp(MIN_CHAT_CONTENT_WIDTH, MAX_CHAT_CONTENT_WIDTH)
+    } else {
+        DEFAULT_CHAT_CONTENT_WIDTH
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -583,6 +610,8 @@ pub struct PersistedState {
     /// blocks. When off those surfaces scroll horizontally instead.
     #[serde(default = "default_code_word_wrap")]
     pub code_word_wrap: bool,
+    #[serde(default = "default_chat_content_width")]
+    pub chat_content_width: f32,
     #[serde(default)]
     pub daemon_exposure: DaemonExposureSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -699,6 +728,7 @@ impl PersistedState {
             ui_font_size: DEFAULT_UI_FONT_SIZE,
             code_font_size: DEFAULT_CODE_FONT_SIZE,
             code_word_wrap: default_code_word_wrap(),
+            chat_content_width: DEFAULT_CHAT_CONTENT_WIDTH,
             daemon_exposure: DaemonExposureSettings::default(),
             open_in_app: None,
             hosts: Vec::new(),
@@ -833,6 +863,7 @@ impl PersistedState {
             ui_font_size: self.ui_font_size,
             code_font_size: self.code_font_size,
             code_word_wrap: self.code_word_wrap,
+            chat_content_width: self.chat_content_width,
             daemon_exposure: self.daemon_exposure.clone(),
             open_in_app: self.open_in_app.clone(),
             hosts: self.hosts.clone(),
@@ -879,6 +910,7 @@ impl PersistedState {
         self.ui_font_size = sanitized_ui_font_size(settings.ui_font_size);
         self.code_font_size = sanitized_code_font_size(settings.code_font_size);
         self.code_word_wrap = settings.code_word_wrap;
+        self.chat_content_width = sanitized_chat_content_width(settings.chat_content_width);
         self.daemon_exposure = settings.daemon_exposure;
         self.open_in_app = settings.open_in_app;
         self.hosts = settings.hosts;
@@ -1680,6 +1712,21 @@ mod tests {
         assert!(state.hosts.is_empty());
         assert!(state.is_local_host());
         assert_eq!(state.active_host_display_name("MacBook"), "MacBook");
+    }
+
+    #[test]
+    fn font_sizes_and_chat_width_clamp_to_supported_ranges() {
+        assert_eq!(sanitized_ui_font_size(64.0), MAX_FONT_SIZE);
+        assert_eq!(sanitized_code_font_size(32.0), 32.0);
+        assert_eq!(sanitized_ui_font_size(1.0), MIN_FONT_SIZE);
+        assert_eq!(sanitized_code_font_size(f32::NAN), DEFAULT_CODE_FONT_SIZE);
+        assert_eq!(sanitized_chat_content_width(100.0), MIN_CHAT_CONTENT_WIDTH);
+        assert_eq!(sanitized_chat_content_width(5000.0), MAX_CHAT_CONTENT_WIDTH);
+        assert_eq!(sanitized_chat_content_width(812.4), 812.0);
+        assert_eq!(
+            sanitized_chat_content_width(f32::INFINITY),
+            DEFAULT_CHAT_CONTENT_WIDTH
+        );
     }
 
     #[test]

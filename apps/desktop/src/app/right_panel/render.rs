@@ -13,10 +13,10 @@ impl Padu {
         let theme = Theme::current(cx);
         div()
             .id("toggle-right-panel")
-            .w(px(26.0))
-            .h(px(26.0))
+            .w(sp(26.0))
+            .h(sp(26.0))
             .flex_none()
-            .rounded(px(6.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
             .justify_center()
@@ -114,13 +114,13 @@ impl Padu {
                 .min_w_0()
                 .ml(
                     if self.right_panel_fullscreen_active() && !self.sidebar_visible {
-                        px(8.0)
+                        sp(8.0)
                     } else {
-                        px(2.0)
+                        sp(2.0)
                     },
                 )
-                .mr(px(8.0))
-                .mb(px(8.0))
+                .mr(sp(8.0))
+                .mb(sp(8.0))
                 .overflow_hidden()
                 .flex()
                 .flex_col()
@@ -133,13 +133,13 @@ impl Padu {
                 .min_h_0()
                 .ml(
                     if self.right_panel_fullscreen_active() && !self.sidebar_visible {
-                        px(8.0)
+                        sp(8.0)
                     } else {
-                        px(2.0)
+                        sp(2.0)
                     },
                 )
-                .mr(px(8.0))
-                .mb(px(8.0))
+                .mr(sp(8.0))
+                .mb(sp(8.0))
                 .bg(theme.surface)
                 .child(body)
         };
@@ -436,7 +436,7 @@ impl Padu {
                     element.child(
                         div()
                             .id(SharedString::from(format!("right-panel-tab-dirty-{index}")))
-                            .size(px(7.0))
+                            .size(sp(7.0))
                             .flex_none()
                             .rounded_full()
                             .bg(theme.warning)
@@ -506,24 +506,24 @@ impl Padu {
 
         let mut header = div()
             .id("right-panel-header")
-            .h(px(48.0))
+            .h(sp(48.0))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(sp(6.0))
             .children(left_window_controls)
             .pl(if fullscreen && !self.sidebar_visible {
                 if cfg!(target_os = "macos") {
-                    px(0.0)
+                    sp(0.0)
                 } else {
-                    px(10.0)
+                    sp(10.0)
                 }
             } else if !fullscreen {
-                px(6.0)
+                sp(6.0)
             } else {
-                px(10.0)
+                sp(10.0)
             })
-            .pr(px(14.0))
+            .pr(sp(14.0))
             .when(fullscreen && !self.sidebar_visible, |element| {
                 element
                     .child(
@@ -553,9 +553,9 @@ impl Padu {
                         .id("fullscreen-conversation-title")
                         .flex()
                         .items_center()
-                        .gap(px(6.0))
+                        .gap(sp(6.0))
                         .min_w_0()
-                        .max_w(px(220.0))
+                        .max_w(sp(220.0))
                         .child(
                             div()
                                 .min_w_0()
@@ -567,14 +567,14 @@ impl Padu {
                         )
                         .children(agent_preset_label.map(|label| {
                             div()
-                                .h(px(20.0))
-                                .max_w(px(120.0))
-                                .px(px(6.0))
-                                .rounded(px(4.0))
+                                .h(sp(20.0))
+                                .max_w(sp(120.0))
+                                .px(sp(6.0))
+                                .rounded(sp(4.0))
                                 .flex_none()
                                 .flex()
                                 .items_center()
-                                .gap(px(4.0))
+                                .gap(sp(4.0))
                                 .bg(theme.overlay)
                                 .text_size(sp(11.5))
                                 .font_weight(FontWeight::MEDIUM)
@@ -626,8 +626,8 @@ impl Padu {
                 .relative()
                 .track_focus(&focus)
                 .tab_index(0)
-                .size(px(22.0))
-                .rounded(px(6.0))
+                .size(sp(22.0))
+                .rounded(sp(6.0))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -684,8 +684,8 @@ impl Padu {
                     .id("toggle-right-panel-fullscreen")
                     .track_focus(&focus)
                     .tab_index(0)
-                    .size(px(22.0))
-                    .rounded(px(6.0))
+                    .size(sp(22.0))
+                    .rounded(sp(6.0))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -807,12 +807,12 @@ impl Padu {
             .flex()
             .items_center()
             .justify_center()
-            .px(px(20.0))
-            .pb(px(32.0))
+            .px(sp(20.0))
+            .pb(sp(32.0))
             .child(
                 div()
                     .w_full()
-                    .max_w(px(420.0))
+                    .max_w(sp(420.0))
                     .flex()
                     .flex_col()
                     .items_center()
@@ -825,17 +825,17 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .mt(px(5.0))
+                            .mt(sp(5.0))
                             .text_size(sp(12.5))
                             .text_color(theme.text_tertiary)
                             .child(tr!("right_panel.choose_surface")),
                     )
                     .child(
                         div()
-                            .mt(px(18.0))
+                            .mt(sp(18.0))
                             .w_full()
                             .flex()
-                            .gap(px(8.0))
+                            .gap(sp(8.0))
                             .child(self.render_right_panel_card(
                                 RightPanelSurface::new_browser(),
                                 tr!("right_panel.browser_description"),
@@ -850,10 +850,10 @@ impl Padu {
                     .when(has_project, |chooser| {
                         chooser.child(
                             div()
-                                .mt(px(8.0))
+                                .mt(sp(8.0))
                                 .w_full()
                                 .flex()
-                                .gap(px(8.0))
+                                .gap(sp(8.0))
                                 .child(self.render_right_panel_card(
                                     RightPanelSurface::Files,
                                     tr!("right_panel.files_description"),
@@ -888,11 +888,11 @@ impl Padu {
             .id(id)
             .track_focus(&focus)
             .tab_index(0)
-            .h(px(114.0))
+            .h(sp(114.0))
             .flex_1()
             .min_w_0()
-            .p(px(14.0))
-            .rounded(px(8.0))
+            .p(sp(14.0))
+            .rounded(sp(8.0))
             .border_1()
             .border_color(theme.border_strong)
             .bg(theme.composer)
@@ -916,7 +916,7 @@ impl Padu {
             )
             .child(
                 div()
-                    .mt(px(12.0))
+                    .mt(sp(12.0))
                     .text_size(sp(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text)
@@ -924,7 +924,7 @@ impl Padu {
             )
             .child(
                 div()
-                    .mt(px(4.0))
+                    .mt(sp(4.0))
                     .text_size(sp(12.5))
                     .line_height(sp(15.0))
                     .text_color(theme.text_tertiary)
@@ -1042,7 +1042,7 @@ impl Padu {
             .flex_col()
             .items_center()
             .justify_center()
-            .pb(px(32.0))
+            .pb(sp(32.0))
             .child(
                 div()
                     .text_size(sp(13.0))
@@ -1052,8 +1052,8 @@ impl Padu {
             )
             .child(
                 div()
-                    .mt(px(6.0))
-                    .max_w(px(300.0))
+                    .mt(sp(6.0))
+                    .max_w(sp(300.0))
                     .text_center()
                     .text_size(sp(12.5))
                     .line_height(sp(17.0))

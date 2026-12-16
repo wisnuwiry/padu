@@ -1724,11 +1724,11 @@ impl TerminalView {
             screen = screen.child(
                 div()
                     .absolute()
-                    .bottom(px(8.0))
-                    .right(px(14.0))
-                    .px(px(8.0))
-                    .py(px(4.0))
-                    .rounded(px(4.0))
+                    .bottom(sp(8.0))
+                    .right(sp(14.0))
+                    .px(sp(8.0))
+                    .py(sp(4.0))
+                    .rounded(sp(4.0))
                     .bg(theme.raised)
                     .border_1()
                     .border_color(theme.border)
@@ -1798,7 +1798,7 @@ impl TerminalView {
         } else {
             screen = screen.child(
                 div()
-                    .p(px(12.0))
+                    .p(sp(12.0))
                     .text_size(sp(12.5))
                     .line_height(sp(17.0))
                     .text_color(if pane.error.is_some() {
@@ -1915,7 +1915,7 @@ impl TerminalView {
         let expand_shortcut = crate::platform::primary_shortcut("⌘⇧Enter", "Ctrl+Shift+Enter");
         let close_shortcut = crate::platform::primary_shortcut("⌘⇧W", "Ctrl+Shift+W");
 
-        let mut actions_bar = div().flex().items_center().gap(px(2.0));
+        let mut actions_bar = div().flex().items_center().gap(sp(2.0));
 
         let split_h_shortcut = h_shortcut;
         actions_bar = actions_bar.child(
@@ -2024,20 +2024,20 @@ impl TerminalView {
         let actions_overlay = div()
             .id(SharedString::from(format!("terminal-actions-{pane_id}")))
             .absolute()
-            .top(px(6.0))
-            .right(px(12.0))
+            .top(sp(6.0))
+            .right(sp(12.0))
             .flex()
             .items_center()
-            .gap(px(2.0))
-            .p(px(2.0))
-            .rounded(px(bezel::theme::Theme::control_radius()))
+            .gap(sp(2.0))
+            .p(sp(2.0))
+            .rounded(sp(bezel::theme::Theme::control_radius()))
             .when(pane.exited, |el| {
                 el.child(
                     div()
-                        .px(px(4.0))
-                        .py(px(1.0))
-                        .mr(px(2.0))
-                        .rounded(px(3.0))
+                        .px(sp(4.0))
+                        .py(sp(1.0))
+                        .mr(sp(2.0))
+                        .rounded(sp(3.0))
                         .bg(theme.danger.opacity(0.15))
                         .text_size(sp(10.0))
                         .text_color(theme.danger)
@@ -2057,7 +2057,7 @@ impl TerminalView {
                         .top(offset.y)
                         .w(preview.size.width)
                         .h(preview.size.height)
-                        .rounded(px(bezel::theme::Theme::panel_radius()))
+                        .rounded(sp(bezel::theme::Theme::panel_radius()))
                         .bg(theme.accent.opacity(0.18))
                         .border_2()
                         .border_color(theme.accent),
@@ -2077,8 +2077,8 @@ impl TerminalView {
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .px(px(TERMINAL_PADDING_X))
-            .py(px(TERMINAL_PADDING_Y))
+            .px(sp(TERMINAL_PADDING_X))
+            .py(sp(TERMINAL_PADDING_Y))
             .bg(theme.surface)
             .overflow_hidden()
             .flex()
@@ -2105,7 +2105,7 @@ impl TerminalView {
             .min_w_0()
             .flex()
             .flex_col()
-            .rounded(px(bezel::theme::Theme::panel_radius()))
+            .rounded(sp(bezel::theme::Theme::panel_radius()))
             .border_1()
             .border_color(if is_active {
                 theme.border
@@ -2185,8 +2185,8 @@ impl TerminalView {
                         "terminal-split-handle".into(),
                         split_id,
                     ))
-                    .when(axis == gpui::Axis::Horizontal, |el| el.w(px(8.0)).h_full())
-                    .when(axis == gpui::Axis::Vertical, |el| el.h(px(8.0)).w_full())
+                    .when(axis == gpui::Axis::Horizontal, |el| el.w(sp(8.0)).h_full())
+                    .when(axis == gpui::Axis::Vertical, |el| el.h(sp(8.0)).w_full())
                     .on_drag(TerminalSplitDrag { split_id }, |_, _, _, cx| {
                         cx.new(|_| gpui::Empty)
                     });
@@ -2292,10 +2292,10 @@ impl TerminalView {
 
         div()
             .id("terminal-fullsize-bottom-bar")
-            .h(px(32.0))
+            .h(sp(32.0))
             .flex_none()
-            .px(px(10.0))
-            .rounded(px(bezel::theme::Theme::control_radius()))
+            .px(sp(10.0))
+            .rounded(sp(bezel::theme::Theme::control_radius()))
             .bg(theme.raised)
             .border_1()
             .border_color(theme.border)
@@ -2306,7 +2306,7 @@ impl TerminalView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .child(icon(
                         "icons/terminal-square.svg",
                         13.0,
@@ -2321,16 +2321,16 @@ impl TerminalView {
             )
             .child(
                 div()
-                    .h(px(24.0))
-                    .px(px(8.0))
-                    .rounded(px(4.0))
+                    .h(sp(24.0))
+                    .px(sp(8.0))
+                    .rounded(sp(4.0))
                     .flex_none()
                     .bg(theme.overlay)
                     .hover(|el| el.bg(theme.overlay_strong))
                     .cursor_pointer()
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(sp(4.0))
                     .id("terminal-restore-panes-button")
                     .child(icon("icons/minimize.svg", 12.0, theme.text_secondary))
                     .child(
@@ -2378,7 +2378,7 @@ impl Render for TerminalView {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .child(pane_el)
                     .child(bottom_bar)
                     .into_any_element()

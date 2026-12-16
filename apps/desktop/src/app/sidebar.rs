@@ -162,8 +162,8 @@ fn sidebar_ordering_label(ordering: SidebarOrdering) -> String {
 
 fn session_group_header(theme: &Theme) -> Div {
     div()
-        .h(px(SIDEBAR_GROUP_HEADER_HEIGHT))
-        .px(px(6.0))
+        .h(sp(SIDEBAR_GROUP_HEADER_HEIGHT))
+        .px(sp(6.0))
         .flex()
         .items_center()
         .text_size(sp(13.0))
@@ -302,14 +302,14 @@ impl Render for SessionTooltip {
             self.host.as_ref() != "Local" && self.host.as_ref() != tr!("host.local").as_str();
 
         let card = div()
-            .min_w(px(240.0))
-            .max_w(px(320.0))
-            .px(px(12.0))
-            .py(px(10.0))
-            .rounded(px(surface_radius))
+            .min_w(sp(240.0))
+            .max_w(sp(320.0))
+            .px(sp(12.0))
+            .py(sp(10.0))
+            .rounded(sp(surface_radius))
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(sp(8.0))
             // Prominent title with increased font size
             .child(
                 div()
@@ -326,7 +326,7 @@ impl Render for SessionTooltip {
                     div()
                         .flex()
                         .items_start()
-                        .gap(px(5.0))
+                        .gap(sp(5.0))
                         .text_size(sp(12.0))
                         .line_height(sp(15.0))
                         .text_color(theme.text_secondary)
@@ -339,17 +339,17 @@ impl Render for SessionTooltip {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(sp(5.0))
                     .flex_wrap()
                     .when_some(self.model.clone(), |row, model| {
                         row.child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(4.0))
-                                .px(px(6.0))
-                                .py(px(2.5))
-                                .rounded(px(control_radius))
+                                .gap(sp(4.0))
+                                .px(sp(6.0))
+                                .py(sp(2.5))
+                                .rounded(sp(control_radius))
                                 .bg(theme.overlay)
                                 .text_size(sp(11.0))
                                 .text_color(theme.text_secondary)
@@ -365,10 +365,10 @@ impl Render for SessionTooltip {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(4.0))
-                            .px(px(6.0))
-                            .py(px(2.5))
-                            .rounded(px(control_radius))
+                            .gap(sp(4.0))
+                            .px(sp(6.0))
+                            .py(sp(2.5))
+                            .rounded(sp(control_radius))
                             .bg(theme.overlay)
                             .text_size(sp(11.0))
                             .text_color(theme.text_secondary)
@@ -380,10 +380,10 @@ impl Render for SessionTooltip {
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(4.0))
-                                .px(px(6.0))
-                                .py(px(2.5))
-                                .rounded(px(control_radius))
+                                .gap(sp(4.0))
+                                .px(sp(6.0))
+                                .py(sp(2.5))
+                                .rounded(sp(control_radius))
                                 .bg(theme.overlay)
                                 .text_size(sp(11.0))
                                 .text_color(theme.text_secondary)
@@ -396,10 +396,10 @@ impl Render for SessionTooltip {
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(4.0))
-                                .px(px(6.0))
-                                .py(px(2.5))
-                                .rounded(px(control_radius))
+                                .gap(sp(4.0))
+                                .px(sp(6.0))
+                                .py(sp(2.5))
+                                .rounded(sp(control_radius))
                                 .bg(theme.overlay)
                                 .text_size(sp(11.0))
                                 .text_color(theme.text_secondary)
@@ -412,10 +412,10 @@ impl Render for SessionTooltip {
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(4.0))
-                                .px(px(6.0))
-                                .py(px(2.5))
-                                .rounded(px(control_radius))
+                                .gap(sp(4.0))
+                                .px(sp(6.0))
+                                .py(sp(2.5))
+                                .rounded(sp(control_radius))
                                 .bg(theme.overlay)
                                 .text_size(sp(11.0))
                                 .text_color(theme.text_secondary)
@@ -429,7 +429,7 @@ impl Render for SessionTooltip {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.0))
+                    .gap(sp(10.0))
                     .text_size(sp(11.0))
                     .text_color(theme.text_tertiary)
                     .when_some(self.activity_time.clone(), |row, time| {
@@ -437,7 +437,7 @@ impl Render for SessionTooltip {
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(3.5))
+                                .gap(sp(3.5))
                                 .child(icon("icons/clock.svg", 11.0, theme.text_ghost))
                                 .child(time),
                         )
@@ -449,7 +449,7 @@ impl Render for SessionTooltip {
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(3.5))
+                                .gap(sp(3.5))
                                 .child(icon("icons/list-checks.svg", 11.0, theme.text_ghost))
                                 .child(label),
                         )
@@ -459,7 +459,7 @@ impl Render for SessionTooltip {
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(3.5))
+                                .gap(sp(3.5))
                                 .child(icon("icons/zap.svg", 11.0, theme.text_ghost))
                                 .child(tokens),
                         )
@@ -472,10 +472,10 @@ impl Render for SessionTooltip {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(5.0))
-                        .px(px(6.0))
-                        .py(px(3.0))
-                        .rounded(px(control_radius))
+                        .gap(sp(5.0))
+                        .px(sp(6.0))
+                        .py(sp(3.0))
+                        .rounded(sp(control_radius))
                         .bg(status_color.opacity(0.10))
                         .text_size(sp(11.0))
                         .text_color(status_color)
@@ -501,7 +501,7 @@ impl Render for SessionTooltip {
                         .child(div().font_weight(FontWeight::MEDIUM).child(status_text)),
                 )
             });
-        div().pt(px(4.0)).pl(px(2.0)).child(bezel::ui::surface::of(
+        div().pt(sp(4.0)).pl(sp(2.0)).child(bezel::ui::surface::of(
             "session-tooltip-surface",
             bezel_theme.popover_surface,
             |_, _, _| card,
@@ -650,7 +650,7 @@ fn sidebar_session_row_index(rows: &[SidebarRow], session_id: Uuid) -> Option<us
 }
 
 fn sidebar_row_height(row: SidebarRow, grouping: SidebarGrouping) -> Pixels {
-    px(match row {
+    sx(match row {
         SidebarRow::Search => SIDEBAR_ACTION_ROW_HEIGHT,
         SidebarRow::Board => SIDEBAR_ACTION_ROW_HEIGHT,
         SidebarRow::Notes => SIDEBAR_ACTION_ROW_HEIGHT,
@@ -775,14 +775,14 @@ impl Padu {
         };
         div()
             .flex_none()
-            .h(px(26.0))
-            .px(px(6.0))
+            .h(sp(26.0))
+            .px(sp(6.0))
             .flex()
             .items_center()
-            .gap(px(5.0))
+            .gap(sp(5.0))
             .text_size(sp(12.5))
             .line_height(sp(0.0))
-            .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(dot))
+            .child(div().w(sp(6.0)).h(sp(6.0)).rounded_full().bg(dot))
             .child(
                 div()
                     .text_color(theme.text_tertiary)
@@ -800,10 +800,10 @@ impl Padu {
         };
         div()
             .id("toggle-sidebar")
-            .w(px(26.0))
-            .h(px(26.0))
+            .w(sp(26.0))
+            .h(sp(26.0))
             .flex_none()
-            .rounded(px(6.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
             .justify_center()
@@ -845,10 +845,10 @@ impl Padu {
         };
         div()
             .id(id)
-            .w(px(26.0))
-            .h(px(26.0))
+            .w(sp(26.0))
+            .h(sp(26.0))
             .flex_none()
-            .rounded(px(6.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
             .justify_center()
@@ -883,14 +883,14 @@ impl Padu {
         div()
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(sp(6.0))
             .child(self.render_sidebar_toggle(cx))
             .when(show_history, |element| {
                 element.child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(2.0))
+                        .gap(sp(2.0))
                         .child(self.render_history_button(
                             "navigate-back",
                             "icons/arrow-left.svg",
@@ -914,7 +914,7 @@ impl Padu {
     fn render_sidebar_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id("sidebar-titlebar")
-            .h(px(48.0))
+            .h(sp(48.0))
             .flex_none()
             .flex()
             .items_center()
@@ -950,9 +950,9 @@ impl Padu {
         let options = dropdown_menu(
             div()
                 .id("sidebar-options")
-                .w(px(20.0))
-                .h(px(20.0))
-                .rounded(px(6.0))
+                .w(sp(20.0))
+                .h(sp(20.0))
+                .rounded(sp(6.0))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1020,9 +1020,9 @@ impl Padu {
         let add_project = div()
             .id("add-project")
             .tab_index(0)
-            .w(px(20.0))
-            .h(px(22.0))
-            .rounded(px(6.0))
+            .w(sp(20.0))
+            .h(sp(22.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
             .justify_center()
@@ -1050,7 +1050,7 @@ impl Padu {
         div()
             .flex()
             .items_center()
-            .gap(px(2.0))
+            .gap(sp(2.0))
             .child(options)
             .child(add_project)
     }
@@ -1069,20 +1069,20 @@ impl Padu {
             .id(id)
             .tab_index(0)
             .w_full()
-            .h(px(SIDEBAR_ACTION_ROW_HEIGHT))
+            .h(sp(SIDEBAR_ACTION_ROW_HEIGHT))
             .flex_none()
-            .px(px(6.0))
-            .rounded(px(bezel::theme::Theme::control_radius()))
+            .px(sp(6.0))
+            .rounded(sp(bezel::theme::Theme::control_radius()))
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .gap(sp(10.0))
             .cursor_pointer()
             .focus_visible(|style| style.border_1().border_color(theme.accent))
             .hover(|element| element.bg(bezel_theme.element_hover))
             .active(|element| element.bg(bezel_theme.element_active))
             .child(
                 div()
-                    .size(px(20.0))
+                    .size(sp(20.0))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -1142,7 +1142,7 @@ impl Padu {
             }));
         div()
             .w_full()
-            .h(px(SIDEBAR_ACTION_ROW_HEIGHT))
+            .h(sp(SIDEBAR_ACTION_ROW_HEIGHT))
             .flex_none()
             .child(search)
     }
@@ -1213,8 +1213,8 @@ impl Padu {
             .id("sidebar-update")
             .track_focus(&self.updater_button_focus)
             .when(available, |button| button.tab_index(0))
-            .w(px(UPDATER_BUTTON_COLLAPSED_WIDTH))
-            .h(px(20.0))
+            .w(sp(UPDATER_BUTTON_COLLAPSED_WIDTH))
+            .h(sp(20.0))
             .flex_none()
             .overflow_hidden()
             .rounded_full()
@@ -1296,7 +1296,7 @@ impl Padu {
                         let reveal = from_reveal + (target_reveal - from_reveal) * delta;
                         current_width.set(width);
                         current_reveal.set(reveal);
-                        button.w(px(width)).child(updater_button_available_content(
+                        button.w(sx(width)).child(updater_button_available_content(
                             foreground,
                             label.clone(),
                             reveal,
@@ -1376,13 +1376,13 @@ impl Padu {
                 .id("sidebar-host-button")
                 .tab_index(0)
                 .focus_visible(|style| style.border_1().border_color(theme.accent))
-                .h(px(26.0))
-                .px(px(6.0))
-                .rounded(px(6.0))
+                .h(sp(26.0))
+                .px(sp(6.0))
+                .rounded(sp(6.0))
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap(px(5.0))
+                .gap(sp(5.0))
                 .cursor_pointer()
                 .when(menu_open, |element| element.bg(theme.overlay_strong))
                 .hover(|element| element.bg(theme.overlay))
@@ -1391,7 +1391,7 @@ impl Padu {
                 .child(icon("icons/server.svg", 13.0, theme.text_tertiary))
                 .child(
                     div()
-                        .max_w(px(100.0))
+                        .max_w(sp(100.0))
                         .min_w_0()
                         .truncate()
                         .text_size(sp(12.0))
@@ -1489,20 +1489,20 @@ impl Padu {
         let checking_updates = self.updater_checking;
         div()
             .flex_none()
-            .h(px(40.0))
-            .px(px(10.0))
+            .h(sp(40.0))
+            .px(sp(10.0))
             .flex()
             .items_center()
-            .gap(px(2.0))
+            .gap(sp(2.0))
             .child(
                 div()
                     .id("open-settings")
                     .tab_index(0)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
-                    .w(px(26.0))
-                    .h(px(26.0))
+                    .w(sp(26.0))
+                    .h(sp(26.0))
                     .flex_none()
-                    .rounded(px(6.0))
+                    .rounded(sp(6.0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1531,10 +1531,10 @@ impl Padu {
                     .id("open-usage")
                     .tab_index(0)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
-                    .w(px(26.0))
-                    .h(px(26.0))
+                    .w(sp(26.0))
+                    .h(sp(26.0))
                     .flex_none()
-                    .rounded(px(6.0))
+                    .rounded(sp(6.0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1560,10 +1560,10 @@ impl Padu {
                     .id("check-updates")
                     .tab_index(0)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
-                    .w(px(26.0))
-                    .h(px(26.0))
+                    .w(sp(26.0))
+                    .h(sp(26.0))
                     .flex_none()
-                    .rounded(px(6.0))
+                    .rounded(sp(6.0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1745,7 +1745,7 @@ impl Padu {
             .child(
                 div()
                     .flex_none()
-                    .px(px(10.0))
+                    .px(sp(10.0))
                     .child(self.render_sidebar_new_session(cx)),
             )
             .child(
@@ -1755,7 +1755,7 @@ impl Padu {
                     .min_h_0()
                     .relative()
                     .child(
-                        div().px(px(10.0)).size_full().child(
+                        div().px(sp(10.0)).size_full().child(
                             list(
                                 self.sidebar_list_state.clone(),
                                 move |index, _window, cx| {
@@ -1783,7 +1783,7 @@ impl Padu {
                                 .top_0()
                                 .left_0()
                                 .w_full()
-                                .h(px(1.0))
+                                .h(sp(1.0))
                                 .bg(theme.border),
                         )
                     }),
@@ -1971,7 +1971,7 @@ impl Padu {
         *cached = rows.to_vec();
         if old_count == 0 {
             self.sidebar_list_state
-                .reset_with_uniform_height(rows.len(), px(SIDEBAR_SESSION_ROW_HEIGHT));
+                .reset_with_uniform_height(rows.len(), sx(SIDEBAR_SESSION_ROW_HEIGHT));
         } else {
             self.sidebar_list_state
                 .splice(prefix..old_count, rows.len() - prefix);
@@ -1979,7 +1979,7 @@ impl Padu {
             // uniform hint so the scrollbar keeps a correct total height.
             self.sidebar_list_state
                 .clone()
-                .with_uniform_item_height(px(SIDEBAR_SESSION_ROW_HEIGHT));
+                .with_uniform_item_height(sx(SIDEBAR_SESSION_ROW_HEIGHT));
         }
     }
 
@@ -2006,15 +2006,15 @@ impl Padu {
             }
             SidebarRow::GroupSpacer => div()
                 .w_full()
-                .h(px(SIDEBAR_GROUP_SPACER_HEIGHT))
+                .h(sp(SIDEBAR_GROUP_SPACER_HEIGHT))
                 .into_any_element(),
             SidebarRow::PinnedSeparator => div()
                 .w_full()
-                .h(px(SIDEBAR_PINNED_SEPARATOR_HEIGHT))
-                .px(px(6.0))
+                .h(sp(SIDEBAR_PINNED_SEPARATOR_HEIGHT))
+                .px(sp(6.0))
                 .flex()
                 .items_center()
-                .child(div().w_full().h(px(1.0)).bg(Theme::current(cx).border))
+                .child(div().w_full().h(sp(1.0)).bg(Theme::current(cx).border))
                 .into_any_element(),
         }
     }
@@ -2075,7 +2075,7 @@ impl Padu {
             .group(group_name)
             .relative()
             .w_full()
-            .rounded(px(bezel::theme::Theme::control_radius()))
+            .rounded(sp(bezel::theme::Theme::control_radius()))
             .cursor_pointer()
             .focus_visible(|style| style.border_1().border_color(theme.accent))
             .hover(|style| style.bg(bezel_theme.element_hover))
@@ -2084,10 +2084,10 @@ impl Padu {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .h(px(22.0))
+                    .h(sp(22.0))
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(sp(5.0))
                     .when(show_folder_icon, |element| {
                         element.child(icon(folder_icon, 14.0, theme.text_secondary))
                     })
@@ -2099,7 +2099,7 @@ impl Padu {
                             .min_w_0()
                             .flex()
                             .items_center()
-                            .gap(px(2.0))
+                            .gap(sp(2.0))
                             .child(div().min_w_0().truncate().child(label))
                             .when_some(group_chevron, |element, chevron| element.child(chevron)),
                     )
@@ -2135,7 +2135,7 @@ impl Padu {
 
         div()
             .w_full()
-            .pb(px(SIDEBAR_GROUP_HEADER_BOTTOM_GAP))
+            .pb(sp(SIDEBAR_GROUP_HEADER_BOTTOM_GAP))
             .child(header)
     }
 
@@ -2173,8 +2173,8 @@ impl Padu {
         div()
             .relative()
             .w_full()
-            .h(px(SIDEBAR_SHOW_MORE_ROW_HEIGHT))
-            .pl(px(SIDEBAR_GROUP_CHILD_PADDING))
+            .h(sp(SIDEBAR_SHOW_MORE_ROW_HEIGHT))
+            .pl(sp(SIDEBAR_GROUP_CHILD_PADDING))
             .flex()
             .items_center()
             .child(button)
@@ -2555,11 +2555,11 @@ impl Padu {
                 .on_action(cx.listener(|this, _: &CancelSessionRename, window, cx| {
                     this.cancel_session_rename(window, cx);
                 }))
-                .h(px(18.0))
+                .h(sp(18.0))
                 .flex_1()
                 .min_w_0()
-                .px(px(4.0))
-                .rounded(px(control_radius))
+                .px(sp(4.0))
+                .rounded(sp(control_radius))
                 .bg(theme.inset)
                 .flex()
                 .items_center()
@@ -2683,16 +2683,16 @@ impl Padu {
         };
 
         let dot = div()
-            .w(px(14.0))
-            .h(px(14.0))
+            .w(sp(14.0))
+            .h(sp(14.0))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
             .child(
                 div()
-                    .w(px(6.0))
-                    .h(px(6.0))
+                    .w(sp(6.0))
+                    .h(sp(6.0))
                     .rounded_full()
                     .bg(if selected {
                         theme.accent
@@ -2712,14 +2712,14 @@ impl Padu {
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap(px(6.0))
+                .gap(sp(6.0))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .items_center()
-                        .gap(px(5.0))
+                        .gap(sp(5.0))
                         .child(dot)
                         .when(self.state.sidebar_show_provider, |element| {
                             element.child(icon(
@@ -2780,12 +2780,12 @@ impl Padu {
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
+                .gap(sp(4.0))
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(5.0))
+                        .gap(sp(5.0))
                         .overflow_hidden()
                         .line_height(sp(18.0))
                         .child(dot)
@@ -2823,15 +2823,15 @@ impl Padu {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(5.0))
+                        .gap(sp(5.0))
                         .text_size(sp(13.0))
                         .line_height(sp(15.0))
                         .when_some(detail_label, |element, label| {
                             element
                                 .child(
                                     div()
-                                        .w(px(14.0))
-                                        .h(px(14.0))
+                                        .w(sp(14.0))
+                                        .h(sp(14.0))
                                         .flex_none()
                                         .flex()
                                         .items_center()
@@ -2899,13 +2899,13 @@ impl Padu {
             .group(row_group_id)
             .w_full()
             .min_w_0()
-            .h(px(row_height))
+            .h(sx(row_height))
             .flex()
             .items_center()
-            .pl(px(left_padding))
-            .pr(px(8.0))
-            .py(px(row_py))
-            .rounded(px(control_radius))
+            .pl(sx(left_padding))
+            .pr(sp(8.0))
+            .py(sx(row_py))
+            .rounded(sp(control_radius))
             .cursor_pointer()
             .when(is_active, |element| {
                 element
@@ -2997,7 +2997,7 @@ impl Padu {
         div()
             .relative()
             .w_full()
-            .pb(px(SIDEBAR_SESSION_ROW_GAP))
+            .pb(sp(SIDEBAR_SESSION_ROW_GAP))
             .child(row)
             .into_any_element()
     }
@@ -3038,11 +3038,11 @@ impl Padu {
             .flatten();
         div()
             .id("window-header")
-            .h(px(48.0))
+            .h(sp(48.0))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(sp(8.0))
             .children(left_window_controls)
             // The header starts where the sidebar ends, so until the sidebar
             // is wide enough to host the traffic lights itself the header has
@@ -3050,14 +3050,15 @@ impl Padu {
             // a sidebar sliding in shrinks the inset as it takes the lights
             // over, which is what keeps the title from passing under them.
             .pl(if self.sidebar_visible {
-                px(6.0 + (TRAFFIC_LIGHT_CLEARANCE - self.sidebar_rendered_width).max(0.0))
+                px(6.0 * crate::theme::ui_scale()
+                    + (TRAFFIC_LIGHT_CLEARANCE - self.sidebar_rendered_width).max(0.0))
             } else {
                 px(0.0)
             })
             .pr(if self.right_panel_visible {
-                px(6.0)
+                sp(6.0)
             } else {
-                px(14.0)
+                sp(14.0)
             })
             .when(!self.sidebar_visible, |element| {
                 element
@@ -3082,7 +3083,7 @@ impl Padu {
                         .flex_shrink(1.0)
                         .flex()
                         .items_center()
-                        .gap(px(7.0))
+                        .gap(sp(7.0))
                         .children(provider.map(|provider| {
                             icon(
                                 provider_icon(provider),
@@ -3101,14 +3102,14 @@ impl Padu {
                         )
                         .children(agent_preset_label.map(|label| {
                             div()
-                                .h(px(22.0))
-                                .max_w(px(180.0))
-                                .px(px(6.0))
-                                .rounded(px(6.0))
+                                .h(sp(22.0))
+                                .max_w(sp(180.0))
+                                .px(sp(6.0))
+                                .rounded(sp(6.0))
                                 .flex_none()
                                 .flex()
                                 .items_center()
-                                .gap(px(4.0))
+                                .gap(sp(4.0))
                                 .bg(theme.overlay)
                                 .text_size(sp(12.5))
                                 .font_weight(FontWeight::MEDIUM)
@@ -3148,11 +3149,11 @@ impl Padu {
                 .items_center()
                 .justify_center()
                 .px_8()
-                .pb(px(46.0))
+                .pb(sp(46.0))
                 .child(icon("icons/logo.svg", 64.0, theme.text))
                 .child(
                     div()
-                        .mt(px(16.0))
+                        .mt(sp(16.0))
                         .text_size(sp(20.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.text)
@@ -3160,8 +3161,8 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(8.0))
-                        .max_w(px(380.0))
+                        .mt(sp(8.0))
+                        .max_w(sp(380.0))
                         .text_center()
                         .text_size(sp(12.5))
                         .line_height(sp(19.0))
@@ -3170,11 +3171,11 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(20.0))
+                        .mt(sp(20.0))
                         .flex()
                         .flex_col()
                         .items_center()
-                        .gap(px(8.0))
+                        .gap(sp(8.0))
                         .tab_index(0)
                         .tab_group()
                         .tab_stop(false)
@@ -3184,8 +3185,8 @@ impl Padu {
                                 .track_focus(&self.onboarding_add_project_focus)
                                 .tab_index(0)
                                 .focus_visible(|style| style.border_1().border_color(theme.accent))
-                                .h(px(32.0))
-                                .px(px(14.0))
+                                .h(sp(32.0))
+                                .px(sp(14.0))
                                 .rounded_full()
                                 .flex()
                                 .items_center()
@@ -3211,12 +3212,12 @@ impl Padu {
                                 .track_focus(&self.onboarding_projectless_focus)
                                 .tab_index(1)
                                 .focus_visible(|style| style.border_1().border_color(theme.accent))
-                                .h(px(30.0))
-                                .px(px(12.0))
+                                .h(sp(30.0))
+                                .px(sp(12.0))
                                 .rounded_full()
                                 .flex()
                                 .items_center()
-                                .gap(px(6.0))
+                                .gap(sp(6.0))
                                 .cursor_pointer()
                                 .text_color(theme.text_secondary)
                                 .text_size(sp(12.5))
@@ -3237,17 +3238,17 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(20.0))
+                        .mt(sp(20.0))
                         .w_full()
-                        .max_w(px(480.0))
+                        .max_w(sp(480.0))
                         .flex()
                         .flex_col()
-                        .gap(px(8.0))
+                        .gap(sp(8.0))
                         .child(
                             div()
                                 .w_full()
                                 .flex()
-                                .gap(px(8.0))
+                                .gap(sp(8.0))
                                 .child(
                                     self.render_empty_state_card(
                                         EmptyStateCardAction::NewProject,
@@ -3262,7 +3263,7 @@ impl Padu {
                             div()
                                 .w_full()
                                 .flex()
-                                .gap(px(8.0))
+                                .gap(sp(8.0))
                                 .child(
                                     self.render_empty_state_card(EmptyStateCardAction::Browser, cx),
                                 )
@@ -3358,11 +3359,11 @@ impl Padu {
                 .items_center()
                 .justify_center()
                 .px_8()
-                .pb(px(52.0))
+                .pb(sp(52.0))
                 .child(icon("icons/logo.svg", 56.0, theme.text))
                 .child(
                     div()
-                        .mt(px(14.0))
+                        .mt(sp(14.0))
                         .flex()
                         .items_baseline()
                         .text_size(sp(20.0))
@@ -3380,11 +3381,11 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(20.0))
+                        .mt(sp(20.0))
                         .w_full()
-                        .max_w(px(480.0))
+                        .max_w(sp(480.0))
                         .flex()
-                        .gap(px(8.0))
+                        .gap(sp(8.0))
                         .child(self.render_empty_state_card(EmptyStateCardAction::Notes, cx))
                         .child(self.render_empty_state_card(EmptyStateCardAction::Browser, cx))
                         .child(self.render_empty_state_card(EmptyStateCardAction::Terminal, cx)),

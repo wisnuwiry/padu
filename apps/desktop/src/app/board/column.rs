@@ -34,16 +34,16 @@ impl Padu {
                     "board-col-{:?}-collapsed",
                     status
                 )))
-                .w(px(40.0))
-                .min_w(px(40.0))
+                .w(sp(40.0))
+                .min_w(sp(40.0))
                 .flex_none()
                 .h_full()
                 .flex()
                 .flex_col()
                 .items_center()
-                .py(px(10.0))
-                .gap(px(10.0))
-                .rounded(px(10.0))
+                .py(sp(10.0))
+                .gap(sp(10.0))
+                .rounded(sp(10.0))
                 .bg(theme.surface)
                 .border_1()
                 .border_color(theme.border)
@@ -71,20 +71,20 @@ impl Padu {
                 }))
                 .child(
                     div()
-                        .w(px(24.0))
-                        .h(px(24.0))
-                        .rounded(px(4.0))
+                        .w(sp(24.0))
+                        .h(sp(24.0))
+                        .rounded(sp(4.0))
                         .flex()
                         .items_center()
                         .justify_center()
                         .hover(|s| s.bg(theme.overlay_strong))
                         .child(icon("icons/chevron-right.svg", 13.0, theme.text_secondary)),
                 )
-                .child(div().w(px(8.0)).h(px(8.0)).rounded_full().bg(status_color))
+                .child(div().w(sp(8.0)).h(sp(8.0)).rounded_full().bg(status_color))
                 .child(
                     div()
-                        .h(px(20.0))
-                        .px(px(6.0))
+                        .h(sp(20.0))
+                        .px(sp(6.0))
                         .rounded_full()
                         .bg(theme.inset)
                         .flex()
@@ -99,13 +99,13 @@ impl Padu {
 
         let mut column = div()
             .id(SharedString::from(format!("board-col-{:?}", status)))
-            .w(px(280.0))
-            .min_w(px(280.0))
+            .w(sp(280.0))
+            .min_w(sp(280.0))
             .flex_none()
             .h_full()
             .flex()
             .flex_col()
-            .rounded(px(10.0))
+            .rounded(sp(10.0))
             .bg(theme.surface)
             .border_1()
             .border_color(theme.border);
@@ -113,20 +113,20 @@ impl Padu {
         // Column Header
         let status_for_collapse = status;
         let col_header = div()
-            .h(px(40.0))
+            .h(sp(40.0))
             .flex_none()
             .flex()
             .items_center()
             .justify_between()
-            .px(px(12.0))
+            .px(sp(12.0))
             .border_b_1()
             .border_color(theme.border)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
-                    .child(div().w(px(8.0)).h(px(8.0)).rounded_full().bg(status_color))
+                    .gap(sp(8.0))
+                    .child(div().w(sp(8.0)).h(sp(8.0)).rounded_full().bg(status_color))
                     .child(
                         div()
                             .text_size(sp(13.0))
@@ -139,11 +139,11 @@ impl Padu {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .child(
                         div()
-                            .h(px(20.0))
-                            .px(px(6.0))
+                            .h(sp(20.0))
+                            .px(sp(6.0))
                             .rounded_full()
                             .bg(theme.inset)
                             .flex()
@@ -157,9 +157,9 @@ impl Padu {
                     .child(
                         div()
                             .id(SharedString::from(format!("collapse-col-{:?}", status)))
-                            .w(px(20.0))
-                            .h(px(20.0))
-                            .rounded(px(4.0))
+                            .w(sp(20.0))
+                            .h(sp(20.0))
+                            .rounded(sp(4.0))
                             .cursor_pointer()
                             .flex()
                             .items_center()
@@ -191,20 +191,20 @@ impl Padu {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .p(px(8.0))
+            .p(sp(8.0))
             .flex()
             .flex_col()
-            .gap(px(8.0));
+            .gap(sp(8.0));
 
         if tasks.is_empty() {
             card_list = card_list.child(
                 div()
-                    .py(px(24.0))
+                    .py(sp(24.0))
                     .flex()
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap(px(4.0))
+                    .gap(sp(4.0))
                     .child(
                         div()
                             .text_size(sp(12.0))
@@ -244,8 +244,8 @@ impl Padu {
 
         let mut card = div()
             .id(SharedString::from(format!("task-card-{}", task.id)))
-            .p(px(10.0))
-            .rounded(px(8.0))
+            .p(sp(10.0))
+            .rounded(sp(8.0))
             .bg(if is_selected {
                 theme.raised
             } else {
@@ -264,7 +264,7 @@ impl Padu {
             .focus_visible(|style| style.border_color(theme.accent))
             .flex()
             .flex_col()
-            .gap(px(6.0))
+            .gap(sp(6.0))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.select_board_task(Some(task_id), cx);
             }))
@@ -299,22 +299,22 @@ impl Padu {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(6.0))
-            .mt(px(2.0));
+            .gap(sp(6.0))
+            .mt(sp(2.0));
 
         // Assigned Agent Badge
         if let Some(agent) = task.assigned_agent {
             badges_row = badges_row.child(
                 div()
-                    .h(px(18.0))
-                    .px(px(5.0))
-                    .rounded(px(4.0))
+                    .h(sp(18.0))
+                    .px(sp(5.0))
+                    .rounded(sp(4.0))
                     .bg(theme.surface)
                     .border_1()
                     .border_color(theme.border)
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(sp(4.0))
                     .child(icon(provider_icon(agent), 11.0, theme.text_secondary))
                     .child(
                         div()
@@ -329,15 +329,15 @@ impl Padu {
         if let Some(model) = &task.model {
             badges_row = badges_row.child(
                 div()
-                    .h(px(18.0))
-                    .px(px(5.0))
-                    .rounded(px(4.0))
+                    .h(sp(18.0))
+                    .px(sp(5.0))
+                    .rounded(sp(4.0))
                     .bg(theme.surface)
                     .border_1()
                     .border_color(theme.border)
                     .flex()
                     .items_center()
-                    .gap(px(3.0))
+                    .gap(sp(3.0))
                     .child(icon("icons/sparkle.svg", 10.0, theme.text_tertiary))
                     .child(
                         div()
@@ -352,15 +352,15 @@ impl Padu {
         if task.needs_attention {
             badges_row = badges_row.child(
                 div()
-                    .h(px(18.0))
-                    .px(px(5.0))
-                    .rounded(px(4.0))
+                    .h(sp(18.0))
+                    .px(sp(5.0))
+                    .rounded(sp(4.0))
                     .bg(theme.warning.opacity(0.15))
                     .border_1()
                     .border_color(theme.warning.opacity(0.3))
                     .flex()
                     .items_center()
-                    .gap(px(3.0))
+                    .gap(sp(3.0))
                     .child(icon("icons/alert.svg", 10.0, theme.warning))
                     .child(
                         div()
@@ -376,15 +376,15 @@ impl Padu {
         if task.sync_failed.is_some() {
             badges_row = badges_row.child(
                 div()
-                    .h(px(18.0))
-                    .px(px(5.0))
-                    .rounded(px(4.0))
+                    .h(sp(18.0))
+                    .px(sp(5.0))
+                    .rounded(sp(4.0))
                     .bg(theme.danger.opacity(0.15))
                     .border_1()
                     .border_color(theme.danger.opacity(0.3))
                     .flex()
                     .items_center()
-                    .gap(px(3.0))
+                    .gap(sp(3.0))
                     .child(icon("icons/sync-failed.svg", 10.0, theme.danger))
                     .child(
                         div()
@@ -400,15 +400,15 @@ impl Padu {
         if task.session_id.is_some() {
             badges_row = badges_row.child(
                 div()
-                    .h(px(18.0))
-                    .px(px(4.0))
-                    .rounded(px(4.0))
+                    .h(sp(18.0))
+                    .px(sp(4.0))
+                    .rounded(sp(4.0))
                     .bg(theme.surface)
                     .border_1()
                     .border_color(theme.border)
                     .flex()
                     .items_center()
-                    .gap(px(2.0))
+                    .gap(sp(2.0))
                     .child(icon("icons/external-link.svg", 10.0, theme.text_tertiary))
                     .child(
                         div()
@@ -424,15 +424,15 @@ impl Padu {
         if let Some(tokens) = live.tokens {
             badges_row = badges_row.child(
                 div()
-                    .h(px(18.0))
-                    .px(px(5.0))
-                    .rounded(px(4.0))
+                    .h(sp(18.0))
+                    .px(sp(5.0))
+                    .rounded(sp(4.0))
                     .bg(theme.surface)
                     .border_1()
                     .border_color(theme.border)
                     .flex()
                     .items_center()
-                    .gap(px(3.0))
+                    .gap(sp(3.0))
                     .child(icon("icons/zap.svg", 10.0, theme.text_tertiary))
                     .child(
                         div()
@@ -446,9 +446,9 @@ impl Padu {
         if let Some(duration) = live.duration_secs {
             badges_row = badges_row.child(
                 div()
-                    .h(px(18.0))
-                    .px(px(5.0))
-                    .rounded(px(4.0))
+                    .h(sp(18.0))
+                    .px(sp(5.0))
+                    .rounded(sp(4.0))
                     .bg(theme.surface)
                     .border_1()
                     .border_color(theme.border)
@@ -485,19 +485,19 @@ impl Padu {
 
         if let Some((label, icon_path, next_status)) = quick_action {
             card = card.child(
-                div().flex().justify_end().mt(px(4.0)).child(
+                div().flex().justify_end().mt(sp(4.0)).child(
                     div()
                         .id(SharedString::from(format!("task-action-{}", task.id)))
-                        .h(px(22.0))
-                        .px(px(7.0))
-                        .rounded(px(4.0))
+                        .h(sp(22.0))
+                        .px(sp(7.0))
+                        .rounded(sp(4.0))
                         .bg(theme.surface)
                         .border_1()
                         .border_color(theme.border)
                         .cursor_pointer()
                         .flex()
                         .items_center()
-                        .gap(px(4.0))
+                        .gap(sp(4.0))
                         .text_size(sp(11.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.text_secondary)
@@ -537,13 +537,13 @@ impl Padu {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut row = div().flex().flex_wrap().gap(px(6.0));
+        let mut row = div().flex().flex_wrap().gap(sp(6.0));
         row = row.child(
             div()
                 .id(SharedString::from(format!("{id_prefix}-agent-none")))
-                .h(px(24.0))
-                .px(px(8.0))
-                .rounded(px(4.0))
+                .h(sp(24.0))
+                .px(sp(8.0))
+                .rounded(sp(4.0))
                 .cursor_pointer()
                 .flex()
                 .items_center()
@@ -601,12 +601,12 @@ impl Padu {
                     "{id_prefix}-agent-{}",
                     provider.id()
                 )))
-                .h(px(24.0))
-                .px(px(8.0))
-                .rounded(px(4.0))
+                .h(sp(24.0))
+                .px(sp(8.0))
+                .rounded(sp(4.0))
                 .flex()
                 .items_center()
-                .gap(px(4.0))
+                .gap(sp(4.0))
                 .text_size(sp(11.0))
                 .font_weight(FontWeight::MEDIUM)
                 .when(is_selected, |chip| {

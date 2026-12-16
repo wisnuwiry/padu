@@ -21,7 +21,7 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::theme::{Theme, sp};
+use crate::theme::{Theme, sp, sx};
 
 actions!(
     composer,
@@ -558,7 +558,7 @@ fn pasted_text_for_mode(mode: FieldMode, text: &str) -> String {
 
 /// Tallest an [`auto_height`](TextInput::auto_height) field grows before
 /// its text scrolls under an overlay scrollbar instead of growing the card.
-const AUTO_HEIGHT_MAX: Pixels = px(300.);
+const AUTO_HEIGHT_MAX: f32 = 300.0;
 
 /// The shared text engine under every box that takes typing — search inputs,
 /// the address bar, file editors, and the composer wrapper: native macOS
@@ -627,7 +627,7 @@ pub struct TextInput {
     /// Horizontal inset an auto-height embedder moves inside the field, so
     /// the scroll viewport — and the overlay scrollbar pinned to its edge —
     /// runs to the card's edge while the text keeps the inset.
-    padding_x: Pixels,
+    padding_x: f32,
     /// The `(caret, content length, wrap width)` the capped viewport last
     /// followed. Prepaint scrolls the caret back into view only when this
     /// changes, so a manual wheel scroll away from the caret holds until the
@@ -715,7 +715,7 @@ impl TextInput {
             scroll_offset: px(0.),
             scroll_handle: ScrollHandle::new(),
             scrollbar_state: ScrollbarState::new(),
-            padding_x: px(0.),
+            padding_x: 0.0,
             caret_reconciled: None,
             h_caret_reconciled: None,
             last_layout: None,
@@ -886,7 +886,7 @@ impl TextInput {
     /// Horizontal inset kept inside the field's scroll viewport rather than
     /// on the embedding card, so the overlay scrollbar sits at the card's
     /// edge instead of floating next to the text.
-    pub fn set_padding_x(&mut self, padding: Pixels) {
+    pub fn set_padding_x(&mut self, padding: f32) {
         self.padding_x = padding;
     }
 
@@ -2763,11 +2763,17 @@ impl Element for InputElement {
         let layout = layout_state.text.layout().clone();
         let theme = Theme::current(cx);
         for file in &layout_state.projection.files {
-            let rects = crate::md::render::range_rects(&layout, &file.chip_range, 7.0, -3.0);
+            let scale = crate::theme::ui_scale();
+            let rects = crate::md::render::range_rects(
+                &layout,
+                &file.chip_range,
+                7.0 * scale,
+                -3.0 * scale,
+            );
             for rect in &rects {
                 window.paint_quad(quad(
                     *rect,
-                    px(7.0),
+                    sx(7.0),
                     theme.inset,
                     px(1.0),
                     theme.border,
@@ -2780,10 +2786,10 @@ impl Element for InputElement {
                 } else {
                     crate::app::right_panel::file_icon_for_path(&file.basename)
                 };
-                let icon_size = 14.0;
+                let icon_size = 14.0 * scale;
                 let icon_bounds = Bounds::new(
                     point(
-                        first_rect.left() + px(4.0),
+                        first_rect.left() + sx(4.0),
                         first_rect.top() + (first_rect.size.height - px(icon_size)) / 2.0,
                     ),
                     size(px(icon_size), px(icon_size)),
@@ -2802,11 +2808,12 @@ impl Element for InputElement {
             if *class != TokenClass::Mention {
                 continue;
             }
-            let rects = crate::md::render::range_rects(&layout, range, 6.0, 1.5);
+            let scale = crate::theme::ui_scale();
+            let rects = crate::md::render::range_rects(&layout, range, 6.0 * scale, 1.5 * scale);
             for rect in &rects {
                 window.paint_quad(quad(
                     *rect,
-                    px(7.0),
+                    sx(7.0),
                     theme.inset,
                     px(1.0),
                     theme.border,
@@ -2822,10 +2829,10 @@ impl Element for InputElement {
                 } else {
                     crate::app::right_panel::file_icon_for_path(file_name)
                 };
-                let icon_size = 14.0;
+                let icon_size = 14.0 * scale;
                 let icon_bounds = Bounds::new(
                     point(
-                        first_rect.left() + px(2.0),
+                        first_rect.left() + sx(2.0),
                         first_rect.top() + (first_rect.size.height - px(icon_size)) / 2.0,
                     ),
                     size(px(icon_size), px(icon_size)),
@@ -2923,11 +2930,11 @@ impl Render for TextInput {
             // rely on the same line height.
             .when(self.auto_height, |field| {
                 field
-                    .min_h(px(24.0))
-                    .max_h(AUTO_HEIGHT_MAX)
+                    .min_h(sp(24.0))
+                    .max_h(sp(AUTO_HEIGHT_MAX))
                     .overflow_y_scroll()
                     .track_scroll(&scroll_handle)
-                    .px(padding_x)
+                    .px(sp(padding_x))
                     .line_height(sp(22.0))
                     .text_size(sp(13.5))
             })
@@ -3101,7 +3108,7 @@ impl ComposerInput {
 
     /// Forwarded [`TextInput::set_padding_x`], for the embedded field the
     /// constructor already created.
-    pub fn padding_x(self, padding: Pixels, cx: &mut Context<Self>) -> Self {
+    pub fn padding_x(self, padding: f32, cx: &mut Context<Self>) -> Self {
         self.input
             .update(cx, |input, _| input.set_padding_x(padding));
         self

@@ -42,8 +42,8 @@ impl Padu {
             .id(id)
             .absolute()
             .top_0()
-            .left(px(strip_left))
-            .w(px(strip_width))
+            .left(sx(strip_left))
+            .w(sx(strip_width))
             .h_full()
             .group("panel-resize-handle")
             .cursor_col_resize()
@@ -52,8 +52,8 @@ impl Padu {
                     div()
                         .absolute()
                         .top_0()
-                        .left(px(5.0))
-                        .w(px(2.0))
+                        .left(sp(5.0))
+                        .w(sp(2.0))
                         .h_full()
                         .bg(if active {
                             theme.resize_handle
@@ -290,13 +290,13 @@ impl Padu {
                     .flex()
                     .flex_col()
                     .ml(if self.sidebar_visible {
-                        px(2.0)
+                        sp(2.0)
                     } else {
-                        px(8.0)
+                        sp(8.0)
                     })
-                    .mr(px(8.0))
-                    .mb(px(8.0))
-                    .rounded(px(bezel::theme::Theme::panel_radius()))
+                    .mr(sp(8.0))
+                    .mb(sp(8.0))
+                    .rounded(sp(bezel::theme::Theme::panel_radius()))
                     .bg(theme.surface)
                     .overflow_hidden()
                     .relative()
@@ -306,7 +306,7 @@ impl Padu {
                     } else {
                         self.transcript_pane
                             .clone()
-                            .cached(StyleRefinement::default().flex_1().min_h(px(0.0)).w_full())
+                            .cached(StyleRefinement::default().flex_1().min_h(sp(0.0)).w_full())
                             .into_any_element()
                     })
                     .children(permission)
@@ -517,12 +517,12 @@ impl Render for Padu {
                     .child(if notes_page {
                         self.notes_pane
                             .clone()
-                            .cached(StyleRefinement::default().flex_1().min_h(px(0.0)).w_full())
+                            .cached(StyleRefinement::default().flex_1().min_h(sp(0.0)).w_full())
                             .into_any_element()
                     } else {
                         self.board_pane
                             .clone()
-                            .cached(StyleRefinement::default().flex_1().min_h(px(0.0)).w_full())
+                            .cached(StyleRefinement::default().flex_1().min_h(sp(0.0)).w_full())
                             .into_any_element()
                     })
                     .children(toast)
@@ -552,17 +552,17 @@ impl Render for Padu {
                             .flex()
                             .flex_col()
                             .ml(if self.sidebar_visible {
-                                px(2.0)
+                                sp(2.0)
                             } else {
-                                px(8.0)
+                                sp(8.0)
                             })
                             .mr(if self.right_panel_visible {
-                                px(2.0)
+                                sp(2.0)
                             } else {
-                                px(8.0)
+                                sp(8.0)
                             })
-                            .mb(px(8.0))
-                            .rounded(px(bezel::theme::Theme::panel_radius()))
+                            .mb(sp(8.0))
+                            .rounded(sp(bezel::theme::Theme::panel_radius()))
                             .border_1()
                             .border_color(theme.border)
                             .bg(theme.surface)
@@ -575,7 +575,7 @@ impl Render for Padu {
                                 self.transcript_pane
                                     .clone()
                                     .cached(
-                                        StyleRefinement::default().flex_1().min_h(px(0.0)).w_full(),
+                                        StyleRefinement::default().flex_1().min_h(sp(0.0)).w_full(),
                                     )
                                     .into_any_element()
                             })
@@ -710,9 +710,9 @@ impl Padu {
         let dismiss = div()
             .id(SharedString::from(format!("dismiss-toast-{generation}")))
             .tab_index(0)
-            .size(px(26.0))
+            .size(sp(26.0))
             .flex_none()
-            .rounded(px(6.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
             .justify_center()
@@ -739,27 +739,27 @@ impl Padu {
             .id(SharedString::from(format!("toast-layer-{generation}")))
             .absolute()
             .left_0()
-            .top(px(56.0))
+            .top(sp(56.0))
             .w_full()
-            .px(px(20.0))
+            .px(sp(20.0))
             .flex()
             .justify_center()
             .child(
                 div()
                     .id(SharedString::from(format!("toast-{generation}")))
                     .occlude()
-                    .max_w(px(560.0))
+                    .max_w(sp(560.0))
                     .min_w_0()
-                    .px(px(10.0))
-                    .py(px(7.0))
-                    .rounded(px(10.0))
+                    .px(sp(10.0))
+                    .py(sp(7.0))
+                    .rounded(sp(10.0))
                     .border_1()
                     .border_color(theme.border_strong)
                     .bg(theme.raised)
                     .shadow_lg()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .text_size(sp(12.5))
                     .line_height(sp(16.0))
                     .text_color(theme.text)
@@ -781,7 +781,7 @@ impl Padu {
                 Animation::new(TOAST_ANIMATION_DURATION).with_easing(ease_out_quint()),
                 |element, delta| {
                     element
-                        .top(px(48.0 + 8.0 * delta))
+                        .top(sp(48.0 + 8.0 * delta))
                         .opacity(0.4 + 0.6 * delta)
                 },
             )

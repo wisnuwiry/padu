@@ -975,6 +975,10 @@ settings.code_font_size:
   en: Code font size
 settings.code_font_size_description:
   en: Text size in the file editor, diffs, code blocks, and tool output
+settings.chat_content_width:
+  en: Chat content width
+settings.chat_content_width_description:
+  en: Maximum width of messages and the composer; wider windows centre the conversation
 settings.code_word_wrap:
   en: Word wrap
 settings.code_word_wrap_description:

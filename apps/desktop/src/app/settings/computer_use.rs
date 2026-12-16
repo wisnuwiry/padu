@@ -11,11 +11,11 @@ impl Padu {
         let permissions = self.computer_permissions.clone();
         let pending = self.computer_permission_request_pending;
         let helper_name = crate::computer_use::helper_display_name();
-        let mut allowed_apps = div().flex().flex_col().gap(px(1.0));
+        let mut allowed_apps = div().flex().flex_col().gap(sp(1.0));
         if self.state.computer_use_allowed_apps.is_empty() {
             allowed_apps = allowed_apps.child(
                 div()
-                    .py(px(12.0))
+                    .py(sp(12.0))
                     .text_size(sp(12.5))
                     .text_color(theme.text_tertiary)
                     .child(tr!("computer_use.no_always_allowed_apps")),
@@ -27,24 +27,24 @@ impl Padu {
                 let app_icon = self.computer_use_app_icon(&grant.bundle_id, cx);
                 allowed_apps = allowed_apps.child(
                     div()
-                        .py(px(9.0))
+                        .py(sp(9.0))
                         .flex()
                         .items_center()
-                        .gap(px(10.0))
+                        .gap(sp(10.0))
                         .when(!is_last, |element| {
                             element.border_b_1().border_color(theme.border)
                         })
                         .child(
                             div()
-                                .w(px(32.0))
-                                .h(px(32.0))
+                                .w(sp(32.0))
+                                .h(sp(32.0))
                                 .flex_none()
-                                .rounded(px(Theme::control_radius()))
+                                .rounded(sp(Theme::control_radius()))
                                 .when_some(app_icon, |element, app_icon| {
                                     element.child(
                                         img(app_icon)
                                             .size_full()
-                                            .rounded(px(Theme::control_radius())),
+                                            .rounded(sp(Theme::control_radius())),
                                     )
                                 }),
                         )
@@ -61,7 +61,7 @@ impl Padu {
                                 )
                                 .child(
                                     div()
-                                        .mt(px(2.0))
+                                        .mt(sp(2.0))
                                         .text_size(sp(12.5))
                                         .text_color(theme.text_tertiary)
                                         .truncate()
@@ -86,20 +86,20 @@ impl Padu {
         }
 
         div()
-            .pt(px(20.0))
+            .pt(sp(20.0))
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(16.0))
+            .gap(sp(16.0))
             .child(
                 bezel_theme.group_box().w_full().child(
                     div()
                         .w_full()
-                        .px(px(20.0))
-                        .py(px(14.0))
+                        .px(sp(20.0))
+                        .py(sp(14.0))
                         .flex()
                         .items_center()
-                        .gap(px(20.0))
+                        .gap(sp(20.0))
                         .child(
                             div()
                                 .flex_1()
@@ -113,7 +113,7 @@ impl Padu {
                                 )
                                 .child(
                                     div()
-                                        .mt(px(5.0))
+                                        .mt(sp(5.0))
                                         .text_size(sp(12.5))
                                         .line_height(sp(18.0))
                                         .text_color(theme.text_secondary)
@@ -136,8 +136,8 @@ impl Padu {
                 bezel_theme
                     .group_box()
                     .w_full()
-                    .px(px(20.0))
-                    .py(px(14.0))
+                    .px(sp(20.0))
+                    .py(sp(14.0))
                     .child(
                         div()
                             .text_size(sp(13.5))
@@ -147,7 +147,7 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .mt(px(4.0))
+                            .mt(sp(4.0))
                             .text_size(sp(12.5))
                             .text_color(theme.text_secondary)
                             .child(SharedString::from(tr!(
@@ -172,7 +172,7 @@ impl Padu {
                         cx,
                     ))
                     .child(
-                        div().mt(px(11.0)).flex().items_center().gap(px(8.0)).child(
+                        div().mt(sp(11.0)).flex().items_center().gap(sp(8.0)).child(
                             Button::new(
                                 "recheck-computer-permissions",
                                 if pending {
@@ -193,8 +193,8 @@ impl Padu {
                 bezel_theme
                     .group_box()
                     .w_full()
-                    .px(px(20.0))
-                    .py(px(14.0))
+                    .px(sp(20.0))
+                    .py(sp(14.0))
                     .child(
                         div()
                             .text_size(sp(13.5))
@@ -204,7 +204,7 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .mt(px(4.0))
+                            .mt(sp(4.0))
                             .text_size(sp(12.5))
                             .text_color(theme.text_secondary)
                             .child(tr!("computer_use.always_allowed_apps_description")),
@@ -311,12 +311,12 @@ fn permission_status_row(
     let status: AnyElement = if granted {
         div()
             .id(id)
-            .h(px(25.0))
-            .px(px(4.0))
-            .rounded(px(6.0))
+            .h(sp(25.0))
+            .px(sp(4.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
-            .gap(px(5.0))
+            .gap(sp(5.0))
             .cursor_default()
             .text_size(sp(12.5))
             .text_color(theme.success)
@@ -333,13 +333,13 @@ fn permission_status_row(
     };
 
     div()
-        .mt(px(10.0))
-        .pt(px(10.0))
+        .mt(sp(10.0))
+        .pt(sp(10.0))
         .border_t_1()
         .border_color(theme.border)
         .flex()
         .items_center()
-        .gap(px(10.0))
+        .gap(sp(10.0))
         .child(
             div()
                 .flex_1()
@@ -353,7 +353,7 @@ fn permission_status_row(
                 )
                 .child(
                     div()
-                        .mt(px(2.0))
+                        .mt(sp(2.0))
                         .text_size(sp(12.5))
                         .text_color(theme.text_tertiary)
                         .child(description),

@@ -47,10 +47,10 @@ impl Padu {
         archived.sort_by_key(|session| std::cmp::Reverse(session.archived_at.unwrap_or_default()));
         let empty = archived.is_empty();
         let has_query = !query.is_empty();
-        let mut group = bezel_theme.group_box().mt(px(16.0)).w_full();
+        let mut group = bezel_theme.group_box().mt(sp(16.0)).w_full();
         for (index, session) in archived.into_iter().enumerate() {
             if index > 0 {
-                group = group.child(div().mx(px(16.0)).h(px(1.0)).bg(theme.border));
+                group = group.child(div().mx(sp(16.0)).h(sp(1.0)).bg(theme.border));
             }
             let session_id = session.id;
             let project = self
@@ -67,13 +67,13 @@ impl Padu {
             let row = div()
                 .id(SharedString::from(format!("archived-session-{session_id}")))
                 .w_full()
-                .min_h(px(66.0))
-                .px(px(16.0))
-                .py(px(10.0))
-                .rounded(px(control_radius))
+                .min_h(sp(66.0))
+                .px(sp(16.0))
+                .py(sp(10.0))
+                .rounded(sp(control_radius))
                 .flex()
                 .items_center()
-                .gap(px(12.0))
+                .gap(sp(12.0))
                 .hover(|element| element.bg(theme.sidebar_item_background))
                 .child(icon("icons/archive.svg", 14.0, theme.text_tertiary))
                 .child(
@@ -139,7 +139,7 @@ impl Padu {
             group = group.child(row);
         }
         div()
-            .pt(px(20.0))
+            .pt(sp(20.0))
             .w_full()
             .text_size(sp(13.0))
             .text_color(theme.text_secondary)
@@ -147,14 +147,14 @@ impl Padu {
                 div()
                     .child(SharedString::from(tr!("settings.archived_description")))
                     .child(
-                        div().mt(px(12.0)).child(
+                        div().mt(sp(12.0)).child(
                             TextField::new("archived-search-field", self.archived_search.clone())
                                 .icon("icons/search.svg", 13.0),
                         ),
                     ),
             )
             .when(empty, |element| {
-                element.child(div().mt(px(16.0)).text_color(theme.text_tertiary).child(
+                element.child(div().mt(sp(16.0)).text_color(theme.text_tertiary).child(
                     if has_query {
                         tr!("settings.archived_no_matches")
                     } else {

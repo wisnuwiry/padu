@@ -421,6 +421,8 @@ settings.code: Kode
 settings.code_description: Opsi tampilan kode di editor, diff, blok kode, dan output alat
 settings.code_font_size: Ukuran font kode
 settings.code_font_size_description: Ukuran teks di editor berkas, diff, blok kode, dan output alat
+settings.chat_content_width: Lebar konten obrolan
+settings.chat_content_width_description: Lebar maksimum pesan dan composer; jendela yang lebih lebar menengahkan percakapan
 settings.code_word_wrap: Bungkus baris
 settings.code_word_wrap_description: Bungkus baris panjang alih-alih menggulir secara horizontal
 settings.theme_system: Sistem
