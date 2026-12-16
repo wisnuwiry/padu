@@ -272,6 +272,7 @@ pub fn provider_color(theme: &Theme, provider: ProviderKind) -> Hsla {
         | ProviderKind::CommandCode
         | ProviderKind::OhMyPi
         | ProviderKind::Pi
+        | ProviderKind::PiRust
         | ProviderKind::Qoder => {
             if theme.is_dark {
                 rgb(0xF3F3F3).into()
@@ -297,7 +298,7 @@ pub fn provider_icon(provider: ProviderKind) -> &'static str {
         ProviderKind::Kimi => "icons/provider-kimi.svg",
         ProviderKind::CommandCode => "icons/provider-command-code.svg",
         ProviderKind::OhMyPi => "icons/provider-ohmypi.svg",
-        ProviderKind::Pi => "icons/provider-pi.svg",
+        ProviderKind::Pi | ProviderKind::PiRust => "icons/provider-pi.svg",
         ProviderKind::Qoder => "icons/provider-qoder.svg",
     }
 }

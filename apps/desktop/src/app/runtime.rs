@@ -564,7 +564,8 @@ fn perform_provider_rewind(
         | ProviderKind::CommandCode
         | ProviderKind::DeepSeek
         | ProviderKind::OhMyPi
-        | ProviderKind::Pi => {
+        | ProviderKind::Pi
+        | ProviderKind::PiRust => {
             let mut prepared_driver = None;
             let driver = if let Some(driver) = request.driver.as_ref() {
                 driver.clone()
@@ -868,17 +869,21 @@ fn perform_response_fork(mut request: ResponseForkRequest) -> Result<PreparedRes
                     None,
                 ))
             }
-            ProviderKind::Pi => {
-                if !matches!(
+            ProviderKind::Pi | ProviderKind::PiRust => {
+                let has_session_file = matches!(
                     request.source.provider_cursor.as_ref(),
                     Some(ProviderResumeCursor::Pi {
                         session_file: Some(_),
                         ..
+                    }) | Some(ProviderResumeCursor::PiRust {
+                        session_file: Some(_),
+                        ..
                     })
-                ) {
+                );
+                if !has_session_file {
                     anyhow::bail!(tr!(
                         "errors.provider_session_file_unavailable",
-                        provider = "Pi"
+                        provider = provider.display_name()
                     ));
                 }
                 let (cursor, prepared_driver) = fork_response_with_driver(&mut request)?;
@@ -1991,7 +1996,11 @@ impl Padu {
         }
         let driver_start = if matches!(
             provider,
-            ProviderKind::Codex | ProviderKind::DeepSeek | ProviderKind::OhMyPi | ProviderKind::Pi
+            ProviderKind::Codex
+                | ProviderKind::DeepSeek
+                | ProviderKind::OhMyPi
+                | ProviderKind::Pi
+                | ProviderKind::PiRust
         ) && driver.is_none()
         {
             match self.driver_start_request_for_session(&source, source_workspace_path.clone()) {
@@ -2055,7 +2064,10 @@ impl Padu {
         } = match result {
             Ok(prepared) => prepared,
             Err(error) => {
-                if matches!(provider, ProviderKind::Pi | ProviderKind::OhMyPi) {
+                if matches!(
+                    provider,
+                    ProviderKind::Pi | ProviderKind::PiRust | ProviderKind::OhMyPi
+                ) {
                     // A failed restore after one of these creates a fork can
                     // leave the resident RPC process on that fork. Recreate it
                     // lazily from the source cursor on its next prompt.
@@ -2371,6 +2383,7 @@ impl Padu {
                     | ProviderKind::DeepSeek
                     | ProviderKind::OhMyPi
                     | ProviderKind::Pi
+                    | ProviderKind::PiRust
             )
             && driver.is_none()
         {

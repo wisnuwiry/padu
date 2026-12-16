@@ -40,6 +40,7 @@ Padu manages external agent CLIs; it does not bundle AI models itself. Before la
 - **[OpenAI Codex](/docs/codex):** `codex` (OpenAI CLI)
 - **[OpenCode](https://opencode.ai/):** `opencode`
 - **[Pi Agent](https://pi.dev):** `pi`
+- **Pi Rust:** `rpi`
 - **Other ACP Agents:** Antigravity (`agy`), Cursor CLI, Amp, Grok Build, Kimi Code, etc.
 
 See [Supported providers](/docs/supported-providers) for the full list of supported agents.

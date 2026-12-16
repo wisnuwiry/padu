@@ -27,11 +27,12 @@ pub enum ProviderKind {
     CommandCode,
     OhMyPi,
     Pi,
+    PiRust,
     Qoder,
 }
 
 impl ProviderKind {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Agy,
         Self::Amp,
         Self::Claude,
@@ -45,6 +46,7 @@ impl ProviderKind {
         Self::CommandCode,
         Self::OhMyPi,
         Self::Pi,
+        Self::PiRust,
         Self::Qoder,
     ];
 
@@ -63,6 +65,7 @@ impl ProviderKind {
             Self::CommandCode => "commandcode",
             Self::OhMyPi => "ohmypi",
             Self::Pi => "pi",
+            Self::PiRust => "pirust",
             Self::Qoder => "qoder",
         }
     }
@@ -82,6 +85,7 @@ impl ProviderKind {
             Self::CommandCode => "Command Code",
             Self::OhMyPi => "Oh My Pi",
             Self::Pi => "Pi",
+            Self::PiRust => "Pi Rust",
             Self::Qoder => "Qoder CLI",
         }
     }
@@ -101,6 +105,7 @@ impl ProviderKind {
             Self::CommandCode => "Command",
             Self::OhMyPi => "Oh My Pi",
             Self::Pi => "Pi",
+            Self::PiRust => "Pi Rust",
             Self::Qoder => "Qoder",
         }
     }
@@ -122,6 +127,7 @@ impl ProviderKind {
             Self::CommandCode => "command-code",
             Self::OhMyPi => "omp",
             Self::Pi => "pi",
+            Self::PiRust => "rpi",
             Self::Qoder => "qoder",
         }
     }
@@ -145,6 +151,7 @@ impl ProviderKind {
                 | Self::Grok
                 | Self::OhMyPi
                 | Self::Pi
+                | Self::PiRust
         )
     }
 
@@ -162,6 +169,7 @@ impl ProviderKind {
                 | Self::Grok
                 | Self::OhMyPi
                 | Self::Pi
+                | Self::PiRust
         )
     }
 
@@ -180,6 +188,7 @@ impl ProviderKind {
                 | Self::CommandCode
                 | Self::OhMyPi
                 | Self::Pi
+                | Self::PiRust
                 | Self::Qoder
         )
     }
@@ -243,6 +252,11 @@ pub enum ProviderResumeCursor {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_file: Option<PathBuf>,
     },
+    PiRust {
+        session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_file: Option<PathBuf>,
+    },
     Qoder {
         session_id: String,
     },
@@ -282,6 +296,10 @@ impl ProviderResumeCursor {
                 session_id: id,
                 session_file: None,
             },
+            ProviderKind::PiRust => Self::PiRust {
+                session_id: id,
+                session_file: None,
+            },
             ProviderKind::Qoder => Self::Qoder { session_id: id },
         }
     }
@@ -301,6 +319,7 @@ impl ProviderResumeCursor {
             Self::CommandCode { .. } => ProviderKind::CommandCode,
             Self::OhMyPi { .. } => ProviderKind::OhMyPi,
             Self::Pi { .. } => ProviderKind::Pi,
+            Self::PiRust { .. } => ProviderKind::PiRust,
             Self::Qoder { .. } => ProviderKind::Qoder,
         }
     }
@@ -319,6 +338,7 @@ impl ProviderResumeCursor {
             | Self::CommandCode { session_id }
             | Self::OhMyPi { session_id, .. }
             | Self::Pi { session_id, .. }
+            | Self::PiRust { session_id, .. }
             | Self::Qoder { session_id } => session_id,
             Self::Codex { thread_id } => thread_id,
         }
@@ -4790,6 +4810,10 @@ mod tests {
         assert_eq!(ProviderKind::OpenCode.command(), "opencode");
         assert_eq!(ProviderKind::Grok.command(), "grok");
         assert_eq!(ProviderKind::Pi.command(), "pi");
+        assert_eq!(ProviderKind::PiRust.id(), "pirust");
+        assert_eq!(ProviderKind::PiRust.command(), "rpi");
+        assert_eq!(ProviderKind::PiRust.display_name(), "Pi Rust");
+        assert_eq!(ProviderKind::PiRust.short_name(), "Pi Rust");
         assert_eq!(ProviderKind::Qoder.id(), "qoder");
         assert_eq!(ProviderKind::Qoder.command(), "qoder");
         assert_eq!(ProviderKind::Qoder.display_name(), "Qoder CLI");
@@ -4809,6 +4833,7 @@ mod tests {
             ProviderKind::OpenCode,
             ProviderKind::Grok,
             ProviderKind::Pi,
+            ProviderKind::PiRust,
         ] {
             assert!(provider.supports_conversation_fork());
             assert!(provider.supports_conversation_rollback());
@@ -4831,6 +4856,7 @@ mod tests {
         assert!(ProviderKind::OpenCode.supports_model_discovery());
         assert!(ProviderKind::Grok.supports_model_discovery());
         assert!(ProviderKind::Pi.supports_model_discovery());
+        assert!(ProviderKind::PiRust.supports_model_discovery());
     }
 
     #[test]

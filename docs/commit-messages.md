@@ -78,6 +78,7 @@ argument**; `NO_COLOR=1` and `CI=1` are set for all of them.
 | OpenCode | `opencode run` | `--pure --agent plan` | `--model` | `--variant` |
 | Grok Build | `grok` | `--single <prompt> --output-format plain --permission-mode plan --tools "" --no-memory --no-subagents --disable-web-search --verbatim` | `--model` | `--reasoning-effort` |
 | Pi | `pi` | `--print --no-session --no-tools --no-context-files --no-extensions --no-skills --no-prompt-templates --no-approve` | `--model` | `--thinking` |
+| Pi Rust | `pi` | same Pi arguments; the Rust CLI accepts `--no-approve` too | `--model` | `--thinking` |
 | Oh My Pi | `omp` | `--print --no-session --no-tools --no-rules --no-extensions --no-skills` | `--model` | `--thinking` |
 | Kimi Code | `kimi` | `--prompt <prompt> --output-format text` | `--model` | — |
 | Antigravity | `agy` | `--prompt <prompt> --output-format text` | `--model` | — |

@@ -1015,7 +1015,7 @@ impl Backend for PaduBackend {
                     ProviderKind::CommandCode => {
                         crate::command_code_session::list_provider_sessions(limit)?
                     }
-                    ProviderKind::OhMyPi | ProviderKind::Pi => {
+                    ProviderKind::OhMyPi | ProviderKind::Pi | ProviderKind::PiRust => {
                         crate::pi_session::list_provider_sessions(provider, limit)?
                     }
                 };
@@ -1107,6 +1107,10 @@ impl Backend for PaduBackend {
                         session_file,
                     }
                     | ProviderResumeCursor::Pi {
+                        session_id,
+                        session_file,
+                    }
+                    | ProviderResumeCursor::PiRust {
                         session_id,
                         session_file,
                     } => {
@@ -1828,7 +1832,8 @@ impl PaduBackend {
             | ProviderKind::CommandCode
             | ProviderKind::DeepSeek
             | ProviderKind::OhMyPi
-            | ProviderKind::Pi => Ok((
+            | ProviderKind::Pi
+            | ProviderKind::PiRust => Ok((
                 self.fork_response_with_driver(source, cwd, turns_to_remove)?,
                 HashMap::new(),
             )),
@@ -1952,6 +1957,17 @@ impl PaduBackend {
                 ) =>
             {
                 bail!("Pi's native session file is unavailable");
+            }
+            ProviderKind::PiRust
+                if !matches!(
+                    source.provider_cursor.as_ref(),
+                    Some(ProviderResumeCursor::PiRust {
+                        session_file: Some(_),
+                        ..
+                    })
+                ) =>
+            {
+                bail!("Pi Rust's native session file is unavailable");
             }
             ProviderKind::OhMyPi
                 if !matches!(
@@ -2106,7 +2122,8 @@ impl PaduBackend {
             | ProviderKind::CommandCode
             | ProviderKind::DeepSeek
             | ProviderKind::OhMyPi
-            | ProviderKind::Pi => Ok((
+            | ProviderKind::Pi
+            | ProviderKind::PiRust => Ok((
                 self.rollback_response_with_driver(source, cwd, binary, rollback_turns)?,
                 HashMap::new(),
                 false,

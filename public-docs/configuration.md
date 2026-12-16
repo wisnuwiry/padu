@@ -33,7 +33,7 @@ Settings can be edited directly in the file or managed from the Padu Desktop **S
 ## Settings Reference
 
 ### `provider_binary_overrides`
-Maps provider IDs (`claude`, `codex`, `opencode`, `pi`, `cursor`, `amp`, etc.) to custom executable paths on disk. Useful when tools are installed in non-standard locations or managed by tool version managers (such as `nvm` or `mise`).
+Maps provider IDs (`claude`, `codex`, `opencode`, `pi`, `piRust`, `cursor`, `amp`, etc.) to custom executable paths on disk. The keys use camelCase on the wire, so Pi Rust is `piRust` even though its registry id is `pirust`. Useful when tools are installed in non-standard locations or managed by tool version managers (such as `nvm` or `mise`).
 
 ### `disabled_providers`
 Array of provider IDs to hide from the provider selection menu in the user interface.

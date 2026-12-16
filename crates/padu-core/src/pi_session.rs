@@ -261,6 +261,10 @@ fn summary_from_session(
             session_id: session.session_id.clone(),
             session_file: Some(path.to_path_buf()),
         },
+        ProviderKind::PiRust => ProviderResumeCursor::PiRust {
+            session_id: session.session_id.clone(),
+            session_file: Some(path.to_path_buf()),
+        },
         ProviderKind::OhMyPi => ProviderResumeCursor::OhMyPi {
             session_id: session.session_id.clone(),
             session_file: Some(path.to_path_buf()),
@@ -292,7 +296,7 @@ fn session_roots(provider: ProviderKind) -> anyhow::Result<Vec<PathBuf>> {
         .map(PathBuf::from)
         .map(&expand_home);
     match provider {
-        ProviderKind::Pi => {
+        ProviderKind::Pi | ProviderKind::PiRust => {
             if let Some(path) =
                 std::env::var_os("PI_CODING_AGENT_SESSION_DIR").filter(|value| !value.is_empty())
             {

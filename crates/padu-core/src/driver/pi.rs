@@ -1,12 +1,15 @@
-//! Pi RPC transport, shared by Pi and Oh My Pi.
+//! Pi RPC transport, shared by Pi, Pi Rust, and Oh My Pi.
 //!
-//! Oh My Pi is a fork of Pi that kept the newline-delimited RPC transport but
+//! Pi Rust is the Rust port of Pi: it speaks the same RPC commands but calls
+//! the settled event `agent_end` and persists its session file after the first
+//! turn. Oh My Pi is a fork of Pi that kept the newline-delimited RPC transport but
 //! renamed part of the surface: forking is `branch`, a run settles on
 //! `agent_end` instead of `agent_settled`, and oversized frames are chunked
 //! once protocol v2 is negotiated. [`PiFlavor`] carries those differences so
 //! both providers share one transport instead of two near-copies.
 
 use std::collections::HashMap;
+use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -27,6 +30,10 @@ use crate::model::{ActivityKind, DriverEvent, InteractionMode, ProviderResumeCur
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The Rust runtime spends longer than TypeScript Pi before it answers RPCs,
+/// especially on a cold start with a configured model registry.
+const PI_RUST_RPC_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Oh My Pi has to start a whole second agent to clone a session, so it needs
 /// more headroom than a request against the already-running process.
 const CLONE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -38,6 +45,7 @@ const MAX_REASSEMBLED_FRAME_BYTES: usize = 64 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PiFlavor {
     Pi,
+    PiRust,
     OhMyPi,
 }
 
@@ -45,6 +53,7 @@ impl PiFlavor {
     fn display_name(self) -> &'static str {
         match self {
             Self::Pi => "Pi",
+            Self::PiRust => "Pi Rust",
             Self::OhMyPi => "Oh My Pi",
         }
     }
@@ -54,6 +63,7 @@ impl PiFlavor {
     fn full_access_arg(self) -> &'static str {
         match self {
             Self::Pi => "--approve",
+            Self::PiRust => "--yolo",
             Self::OhMyPi => "--yolo",
         }
     }
@@ -62,6 +72,7 @@ impl PiFlavor {
     fn settled_event(self) -> &'static str {
         match self {
             Self::Pi => "agent_settled",
+            Self::PiRust => "agent_end",
             Self::OhMyPi => "agent_end",
         }
     }
@@ -69,6 +80,7 @@ impl PiFlavor {
     fn session_info_event(self) -> &'static str {
         match self {
             Self::Pi => "session_info_changed",
+            Self::PiRust => "session_info_changed",
             Self::OhMyPi => "session_info_update",
         }
     }
@@ -76,6 +88,7 @@ impl PiFlavor {
     fn session_info_title_field(self) -> &'static str {
         match self {
             Self::Pi => "name",
+            Self::PiRust => "name",
             Self::OhMyPi => "title",
         }
     }
@@ -83,6 +96,7 @@ impl PiFlavor {
     fn branch_messages_command(self) -> &'static str {
         match self {
             Self::Pi => "get_fork_messages",
+            Self::PiRust => "get_fork_messages",
             Self::OhMyPi => "get_branch_messages",
         }
     }
@@ -90,6 +104,7 @@ impl PiFlavor {
     fn branch_command(self) -> &'static str {
         match self {
             Self::Pi => "fork",
+            Self::PiRust => "fork",
             Self::OhMyPi => "branch",
         }
     }
@@ -108,12 +123,24 @@ impl PiFlavor {
     /// Padu's computer-use bridge is a Pi extension written against Pi's
     /// extension API. Oh My Pi ships its own `/computer` instead.
     fn supports_padu_computer_use(self) -> bool {
-        matches!(self, Self::Pi)
+        matches!(self, Self::Pi | Self::PiRust)
+    }
+
+    fn rpc_timeout(self) -> Duration {
+        if self == Self::PiRust {
+            PI_RUST_RPC_TIMEOUT
+        } else {
+            RPC_TIMEOUT
+        }
     }
 
     fn cursor(self, session_id: String, session_file: Option<PathBuf>) -> ProviderResumeCursor {
         match self {
             Self::Pi => ProviderResumeCursor::Pi {
+                session_id,
+                session_file,
+            },
+            Self::PiRust => ProviderResumeCursor::PiRust {
                 session_id,
                 session_file,
             },
@@ -127,6 +154,7 @@ impl PiFlavor {
     fn session_file_from_cursor(self, cursor: &ProviderResumeCursor) -> Option<&PathBuf> {
         match (self, cursor) {
             (Self::Pi, ProviderResumeCursor::Pi { session_file, .. })
+            | (Self::PiRust, ProviderResumeCursor::PiRust { session_file, .. })
             | (Self::OhMyPi, ProviderResumeCursor::OhMyPi { session_file, .. }) => {
                 session_file.as_ref()
             }
@@ -138,9 +166,44 @@ impl PiFlavor {
         matches!(
             (self, cursor),
             (Self::Pi, ProviderResumeCursor::Pi { .. })
+                | (Self::PiRust, ProviderResumeCursor::PiRust { .. })
                 | (Self::OhMyPi, ProviderResumeCursor::OhMyPi { .. })
         )
     }
+}
+
+/// Pi Rust uses the user's `~/.rpi/agent` configuration directory directly;
+/// sessions stay in the TypeScript Pi sessions directory through
+/// `PI_SESSIONS_DIR` so history remains shared.
+pub(crate) fn configure_pi_rust_environment(
+    command: &mut std::process::Command,
+) -> std::io::Result<()> {
+    if std::env::var_os("PI_CODING_AGENT_DIR").is_some() {
+        return Ok(());
+    }
+    let home =
+        dirs::home_dir().ok_or_else(|| std::io::Error::other("home directory is unavailable"))?;
+    let agent = home.join(".rpi").join("agent");
+    fs::create_dir_all(&agent)?;
+    let sessions = std::env::var_os("PI_CODING_AGENT_SESSION_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".pi").join("agent").join("sessions"));
+    command
+        .env("PI_CODING_AGENT_DIR", agent)
+        .env("PI_SESSIONS_DIR", sessions);
+    Ok(())
+}
+
+/// Rust Pi writes verbose resource diagnostics to stderr; a warning path can
+/// contain the word "error" without the session having failed.
+fn stderr_error(flavor: PiFlavor, line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    if trimmed.to_ascii_lowercase().starts_with("warning:")
+        || !line.to_ascii_lowercase().contains("error")
+    {
+        return None;
+    }
+    Some(format!("{}: {}", flavor.display_name(), trimmed))
 }
 
 enum CommandMessage {
@@ -157,10 +220,16 @@ enum CommandMessage {
         turns_to_remove: usize,
         response: Sender<Result<ProviderResumeCursor, String>>,
     },
+    RefreshCursor,
     Shutdown,
 }
 
-type PendingResponses = Arc<Mutex<HashMap<String, Sender<Result<Value, String>>>>>;
+struct PendingState {
+    senders: Mutex<HashMap<String, Sender<Result<Value, String>>>>,
+    timeout: Duration,
+}
+
+type PendingResponses = Arc<PendingState>;
 
 pub struct PiDriver {
     flavor: PiFlavor,
@@ -243,6 +312,9 @@ impl PiDriver {
             .map(|_| crate::computer_use::pi_extension_path())
             .transpose()?;
         let mut command = crate::command_env::command(&binary);
+        if flavor == PiFlavor::PiRust {
+            configure_pi_rust_environment(&mut command)?;
+        }
         command.args(["--mode", "rpc", flavor.full_access_arg()]);
         if flavor.skips_version_check_by_env() {
             command.env("PI_SKIP_VERSION_CHECK", "1");
@@ -275,7 +347,10 @@ impl PiDriver {
             .ok_or_else(|| anyhow!("{} stderr unavailable", flavor.display_name()))?;
 
         let (commands, command_rx) = unbounded();
-        let pending = Arc::new(Mutex::new(HashMap::new()));
+        let pending = Arc::new(PendingState {
+            senders: Mutex::new(HashMap::new()),
+            timeout: flavor.rpc_timeout(),
+        });
         let reader_pending = pending.clone();
         let reader_commands = commands.clone();
         let reader_events = events.clone();
@@ -649,6 +724,25 @@ impl PiDriver {
                             );
                             let _ = response.send(result);
                         }
+                        CommandMessage::RefreshCursor => {
+                            // Pi Rust persists its session file only after the
+                            // first turn, so the cursor from startup has no path.
+                            if flavor == PiFlavor::PiRust
+                                && let Ok(state) = send_request(
+                                    &mut stdin,
+                                    &writer_pending,
+                                    &mut next_request_id,
+                                    json!({"type": "get_state"}),
+                                )
+                                && let Some(next_cursor) = cursor_from_state(flavor, &state)
+                                && next_cursor != cursor
+                            {
+                                cursor = next_cursor.clone();
+                                let _ = writer_events.send(DriverEvent::Connected {
+                                    provider_cursor: Some(cursor.clone()),
+                                });
+                            }
+                        }
                         CommandMessage::Shutdown => break,
                     }
                 }
@@ -662,8 +756,7 @@ impl PiDriver {
                 .name("padu-pi-stderr".into())
                 .spawn(move || {
                     for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                        if line.to_ascii_lowercase().contains("error") {
-                            let error = format!("{}: {}", flavor.display_name(), line.trim());
+                        if let Some(error) = stderr_error(flavor, &line) {
                             *stderr_last_error.lock() = Some(error.clone());
                             let _ = stderr_events.send(DriverEvent::Error(error));
                         }
@@ -815,15 +908,15 @@ fn send_request(
     let id = format!("padu-{}", next_request_id);
     request["id"] = Value::String(id.clone());
     let (response_tx, response_rx) = bounded(1);
-    pending.lock().insert(id.clone(), response_tx);
+    pending.senders.lock().insert(id.clone(), response_tx);
     if let Err(error) = write_json_line(stdin, &request) {
-        pending.lock().remove(&id);
+        pending.senders.lock().remove(&id);
         return Err(format!("transport write failed: {error}"));
     }
-    match response_rx.recv_timeout(RPC_TIMEOUT) {
+    match response_rx.recv_timeout(pending.timeout) {
         Ok(response) => response,
         Err(_) => {
-            pending.lock().remove(&id);
+            pending.senders.lock().remove(&id);
             Err(format!(
                 "{} timed out",
                 request["type"].as_str().unwrap_or("request")
@@ -839,7 +932,7 @@ fn write_json_line(writer: &mut impl Write, value: &Value) -> std::io::Result<()
 }
 
 fn fail_pending(pending: &PendingResponses, message: &str) {
-    for (_, response) in pending.lock().drain() {
+    for (_, response) in pending.senders.lock().drain() {
         let _ = response.send(Err(message.to_owned()));
     }
 }
@@ -1098,8 +1191,13 @@ fn pi_fork_request(
     }
     let retained_turns = messages.len() - turns_to_remove;
     if turns_to_remove == 0 {
-        // Only reachable for Pi; Oh My Pi copies out of process instead.
-        Ok(json!({"type": "clone"}))
+        // Pi copies in place and Oh My Pi copies out of process; Pi Rust has
+        // neither command, but `new_session` produces the same empty cursor.
+        Ok(if flavor == PiFlavor::PiRust {
+            json!({"type": "new_session"})
+        } else {
+            json!({"type": "clone"})
+        })
     } else {
         let entry_id = messages
             .get(retained_turns)
@@ -1206,7 +1304,7 @@ fn handle_pi_message(
         let Some(id) = value.get("id").and_then(Value::as_str) else {
             return;
         };
-        let Some(response) = pending.lock().remove(id) else {
+        let Some(response) = pending.senders.lock().remove(id) else {
             return;
         };
         if value.get("success").and_then(Value::as_bool) == Some(true) {
@@ -1219,6 +1317,14 @@ fn handle_pi_message(
                 .unwrap_or_else(|| format!("{} RPC command failed", flavor.display_name()));
             let _ = response.send(Err(error));
         }
+        return;
+    }
+
+    // Rust Pi reports startup failures as a top-level frame before it exits.
+    // Without this the writer only sees a timed-out RPC and shows no reason.
+    if event_type == "error" {
+        state.failed = true;
+        let _ = events.send(DriverEvent::Error(pi_error_message(flavor, &value)));
         return;
     }
 
@@ -1251,6 +1357,9 @@ fn handle_pi_message(
                     )
                 }),
             });
+        }
+        if flavor == PiFlavor::PiRust {
+            let _ = commands.send(CommandMessage::RefreshCursor);
         }
         *state = PiStreamState::default();
         return;
@@ -1363,6 +1472,10 @@ fn handle_pi_message(
                 state.tools.remove(&id);
             }
         }
+        "provider_error" if flavor == PiFlavor::PiRust => {
+            state.failed = true;
+            let _ = events.send(DriverEvent::Error(pi_error_message(flavor, &value)));
+        }
         "auto_retry_end" => {
             if value.get("success").and_then(Value::as_bool) == Some(true) {
                 state.failed = false;
@@ -1438,6 +1551,7 @@ fn pi_error_message(flavor: PiFlavor, value: &Value) -> String {
         .and_then(Value::as_str)
         .or_else(|| value.get("errorMessage").and_then(Value::as_str))
         .or_else(|| value.get("reason").and_then(Value::as_str))
+        .or_else(|| value.get("message").and_then(Value::as_str))
         .map(str::to_owned)
         .unwrap_or_else(|| {
             tr!(
@@ -1477,7 +1591,10 @@ mod tests {
     ) {
         let (commands, receiver) = unbounded();
         (
-            Arc::new(Mutex::new(HashMap::new())),
+            Arc::new(PendingState {
+                senders: Mutex::new(HashMap::new()),
+                timeout: RPC_TIMEOUT,
+            }),
             commands,
             receiver,
             PiStreamState::default(),
@@ -1549,6 +1666,46 @@ mod tests {
         assert!(finished, "Pi never settled the probe turn");
         assert!(context_tokens.is_some_and(|tokens| tokens > 0));
         assert!(context_window.is_some_and(|window| window > 0));
+    }
+
+    /// Starts the real Rust RPC process but sends no prompt, so it checks the
+    /// isolated agent dir, startup flags, and timeout without a paid turn.
+    #[test]
+    #[ignore = "requires an installed, configured rpi"]
+    fn pi_rust_session_starts_against_the_real_rpc() {
+        let binary = crate::command_env::find_executable("rpi").expect("rpi is not installed");
+        let (events, event_rx) = crate::driver::test_event_channel();
+        let _driver = PiDriver::start(
+            PiFlavor::PiRust,
+            DriverStartOptions {
+                binary,
+                cwd: std::env::temp_dir(),
+                mode: RuntimeMode::FullAccess,
+                interaction_mode: InteractionMode::Build,
+                model: None,
+                reasoning_effort: None,
+                service_tier: None,
+                context_window: None,
+                agent_preset: None,
+                computer_use_enabled: false,
+                provider_cursor: None,
+            },
+            events,
+        )
+        .expect("the Pi Rust RPC session should start");
+
+        let mut connected = false;
+        while let Ok(event) = event_rx.recv_timeout(Duration::from_secs(45)) {
+            match event {
+                DriverEvent::Connected { .. } => {
+                    connected = true;
+                    break;
+                }
+                DriverEvent::Error(error) => panic!("Pi Rust failed to initialize: {error}"),
+                other => eprintln!("startup event: {other:?}"),
+            }
+        }
+        assert!(connected, "Pi Rust never reported its native session");
     }
 
     #[test]
@@ -1879,6 +2036,99 @@ mod tests {
 
         assert!(matches!(event_rx.recv().unwrap(), DriverEvent::TurnStarted));
         assert!(matches!(event_rx.try_recv(), Err(TryRecvError::Empty)));
+    }
+
+    #[test]
+    fn pi_rust_settles_on_agent_end_and_refreshes_its_cursor() {
+        let (pending, commands, command_rx, mut state) = harness();
+        let (events, event_rx) = unbounded();
+        for value in [
+            json!({"type": "agent_start"}),
+            json!({
+                "type": "message_update",
+                "assistantMessageEvent": {"type": "text_delta", "delta": "done"},
+            }),
+            json!({"type": "agent_end"}),
+        ] {
+            handle_pi_message(
+                PiFlavor::PiRust,
+                value,
+                &pending,
+                &commands,
+                &events,
+                &mut state,
+            );
+        }
+
+        assert!(matches!(event_rx.recv().unwrap(), DriverEvent::TurnStarted));
+        assert!(matches!(
+            event_rx.recv().unwrap(),
+            DriverEvent::TextDelta(value) if value == "done"
+        ));
+        assert!(matches!(
+            event_rx.recv().unwrap(),
+            DriverEvent::TurnFinished { success: true, .. }
+        ));
+        assert!(matches!(
+            command_rx.try_recv(),
+            Ok(CommandMessage::RefreshCursor)
+        ));
+    }
+
+    #[test]
+    fn pi_rust_allows_a_slower_first_rpc_reply() {
+        assert_eq!(PiFlavor::PiRust.rpc_timeout(), PI_RUST_RPC_TIMEOUT);
+        assert_eq!(PiFlavor::Pi.rpc_timeout(), RPC_TIMEOUT);
+        assert_eq!(PiFlavor::OhMyPi.rpc_timeout(), RPC_TIMEOUT);
+    }
+
+    #[test]
+    fn pi_rust_reports_a_fatal_startup_frame() {
+        let (pending, commands, _command_rx, mut state) = harness();
+        let (events, event_rx) = unbounded();
+        handle_pi_message(
+            PiFlavor::PiRust,
+            json!({
+                "type": "error",
+                "code": "extension",
+                "phase": "startup",
+                "message": "extension failed"
+            }),
+            &pending,
+            &commands,
+            &events,
+            &mut state,
+        );
+
+        assert!(matches!(
+            event_rx.try_recv(),
+            Ok(DriverEvent::Error(message)) if message == "extension failed"
+        ));
+        assert!(state.failed);
+    }
+
+    #[test]
+    fn pi_rust_stderr_diagnostics_are_not_session_errors() {
+        assert!(
+            stderr_error(
+                PiFlavor::PiRust,
+                "Warning: skill resource diagnostic for '/skills/frpc-errors/SKILL.md'"
+            )
+            .is_none()
+        );
+        assert_eq!(
+            stderr_error(PiFlavor::PiRust, "Error: provider refused the request"),
+            Some("Pi Rust: Error: provider refused the request".to_owned())
+        );
+        assert!(stderr_error(PiFlavor::PiRust, "all good").is_none());
+    }
+
+    #[test]
+    fn pi_rust_copies_whole_sessions_with_new_session() {
+        assert_eq!(
+            pi_fork_request(PiFlavor::PiRust, &[], 0).unwrap(),
+            json!({"type": "new_session"})
+        );
     }
 
     #[test]

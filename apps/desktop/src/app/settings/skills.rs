@@ -548,6 +548,7 @@ impl Padu {
             SkillSource::Provider(ProviderKind::Fx),
             SkillSource::Provider(ProviderKind::OpenCode),
             SkillSource::Provider(ProviderKind::Pi),
+            SkillSource::Provider(ProviderKind::PiRust),
             SkillSource::Provider(ProviderKind::OhMyPi),
             SkillSource::Provider(ProviderKind::Amp),
         ];

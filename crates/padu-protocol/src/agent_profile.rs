@@ -1,6 +1,6 @@
 //! Agent Profile wire model (PRD §6).
 //!
-//! Registry over all 14 providers Padu supports, seeded from
+//! Registry over all 15 providers Padu supports, seeded from
 //! `ProviderKind::ALL` (P1-01). Kanban assignment and automation resolution
 //! both read from here; `enabled` is the source of truth that replaces
 //! `DaemonSettings.disabled_providers` (§6.3).

@@ -216,6 +216,7 @@ export function providerLabel(provider: ProviderKind): string {
     kimi: 'Kimi',
     ohMyPi: 'Oh My Pi',
     pi: 'Pi',
+    piRust: 'Pi Rust',
     qoder: 'Qoder',
   };
   return labels[provider];

@@ -391,7 +391,7 @@ fn agent_arguments(
                 push(&mut args, effort);
             }
         }
-        ProviderKind::Pi => {
+        ProviderKind::Pi | ProviderKind::PiRust => {
             push(&mut args, "--print");
             push(&mut args, "--no-session");
             push(&mut args, "--no-tools");
@@ -814,7 +814,7 @@ mod tests {
                     assert!(has(&args, "--no-subagents"));
                     assert!(has_pair(&args, "--reasoning-effort", "low"));
                 }
-                ProviderKind::Pi => {
+                ProviderKind::Pi | ProviderKind::PiRust => {
                     assert!(has(&args, "--print"));
                     assert!(has(&args, "--no-session"));
                     assert!(has(&args, "--no-tools"));

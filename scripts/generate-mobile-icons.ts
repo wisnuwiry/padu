@@ -26,6 +26,7 @@ const PROVIDER_FILES: Array<readonly [file: string, kind: string]> = [
   ["provider-kimi.svg", "kimi"],
   ["provider-ohmypi.svg", "ohMyPi"],
   ["provider-pi.svg", "pi"],
+  ["provider-pi.svg", "piRust"],
   ["provider-qoder.svg", "qoder"],
 ];
 

@@ -41,6 +41,7 @@ const DEFAULT_PROVIDER_MODELS: Record<string, string[]> = {
   grok: ['grok-2', 'grok-beta'],
   kimi: ['moonshot-v1-auto', 'moonshot-v1-128k'],
   pi: ['default'],
+  piRust: ['default'],
 }
 
 const COLUMNS: { id: TaskStatus; labelKey: string; color: string }[] = [

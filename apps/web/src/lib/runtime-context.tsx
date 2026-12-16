@@ -1465,6 +1465,7 @@ function providerName(provider: AgentSession['provider']) {
       commandCode: 'Command Code',
       ohMyPi: 'Oh My Pi',
       pi: 'Pi',
+      piRust: 'Pi Rust',
       qoder: 'Qoder',
     } as const
   )[provider] ?? provider

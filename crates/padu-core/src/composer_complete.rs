@@ -272,7 +272,7 @@ fn assemble_slash_commands(
                 scan_skill_files(provider, &home.join(".claw/skills"), &mut commands);
             }
         }
-        ProviderKind::Pi => {
+        ProviderKind::Pi | ProviderKind::PiRust => {
             scan_command_files(
                 &project_root.join(".pi/prompts"),
                 CommandScope::Project,
@@ -674,7 +674,11 @@ pub fn resolved_skill_submission(
 ) -> Option<String> {
     if !matches!(
         provider,
-        ProviderKind::Codex | ProviderKind::Fx | ProviderKind::Pi | ProviderKind::OhMyPi
+        ProviderKind::Codex
+        | ProviderKind::Fx
+        | ProviderKind::Pi
+        | ProviderKind::PiRust
+        | ProviderKind::OhMyPi
     ) {
         return None;
     }
@@ -691,7 +695,9 @@ pub fn resolved_skill_submission(
     }
     Some(match provider {
         ProviderKind::Codex | ProviderKind::Fx => format!("${invocation}"),
-        ProviderKind::Pi | ProviderKind::OhMyPi => format!("/skill:{invocation}"),
+        ProviderKind::Pi | ProviderKind::PiRust | ProviderKind::OhMyPi => {
+            format!("/skill:{invocation}")
+        }
         _ => unreachable!("non-native skill providers returned above"),
     })
 }
@@ -1366,6 +1372,7 @@ mod tests {
             (ProviderKind::Fx, "skills"),
             (ProviderKind::OpenCode, ".opencode/skills"),
             (ProviderKind::Pi, ".pi/skills"),
+            (ProviderKind::PiRust, ".pi/skills"),
             (ProviderKind::OhMyPi, ".omp/skills"),
         ] {
             let skill_dir = root.join(dir).join("native-skill");

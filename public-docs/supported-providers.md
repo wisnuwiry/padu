@@ -20,6 +20,7 @@ These providers include first-class native driver implementations with structure
 - **[OpenAI Codex](/docs/codex)** — OpenAI's workspace agent with sandbox execution and model switching.
 - **[OpenCode](https://opencode.ai/)** — Open-source terminal assistant with multi-provider model routing.
 - **[Pi Agent](https://pi.dev)** — Minimal, fast terminal coding agent with multi-provider support.
+- **Pi Rust** — The Rust port of Pi Agent, driven through the same RPC transport.
 - **Oh My Pi** — Pi coding agent with interactive approvals, multi-turn reasoning, and local checkpoints.
 - **[Amp](https://github.com/tao12345666333/amp-acp)** — Frontier coding agent with worktree capabilities.
 - **[DeepSeek TUI](https://deepseek.com)** — High-reasoning open model assistant and CodeWhale CLI.

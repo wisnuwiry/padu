@@ -39,6 +39,7 @@ const PROVIDERS: ProviderKind[] = [
   'fx',
   'ohMyPi',
   'pi',
+  'piRust',
 ];
 
 export function useTaskState() {
