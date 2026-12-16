@@ -184,7 +184,11 @@ pub const MONO_FAMILY: &str = "JetBrains Mono";
 /// inline code, mentions and file-link chips stay proportional at every font
 /// size. They never participate in shaping, so they cannot alter measurement.
 const CODE_WASH_RADIUS_EM: f32 = 0.30;
-const CODE_WASH_PAD_X_EM: f32 = 0.30;
+/// The wash hugs the glyphs: ~2.5px at the default body size, the value it
+/// had before it was mistakenly widened. A wider inner pad pushes the pill
+/// into the neighbouring prose on both sides, so the separation belongs
+/// *outside* the wash (the web client's `mx-0.5` margin).
+const CODE_WASH_PAD_X_EM: f32 = 0.18;
 const CODE_WASH_INSET_Y_EM: f32 = 0.10;
 const MENTION_CHIP_RADIUS_EM: f32 = 0.30;
 const MENTION_CHIP_PAD_X_EM: f32 = 0.45;

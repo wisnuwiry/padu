@@ -444,7 +444,7 @@ html.dark[data-color-scheme="neutral"],
   .markdown code:not(pre code) {
     color: var(--code-text);
     background: var(--code-wash);
-    @apply rounded px-1 py-0.5 font-mono text-[0.9em];
+    @apply mx-0.5 rounded px-1 py-0.5 font-mono text-[0.9em];
   }
   .composer-rich-input:empty::before {
     color: var(--text-ghost);
@@ -491,7 +491,7 @@ html.dark[data-color-scheme="neutral"],
   .skill-markdown code:not(pre code) {
     color: var(--code-text);
     background: var(--code-wash);
-    @apply rounded px-1 py-0.5 font-mono text-[0.9em];
+    @apply mx-0.5 rounded px-1 py-0.5 font-mono text-[0.9em];
   }
   .skill-markdown pre {
     @apply max-w-full overflow-x-auto rounded-lg border bg-[var(--inset)] p-3 font-mono text-[10.5px] leading-[17px];
