@@ -48,6 +48,7 @@ import {
   type PendingPermission,
   type PendingUserInput,
 } from './event-reducer'
+import { createTokenSpeedMeter, type TokenSpeedMeter } from '@padu/client/token-speed'
 
 interface RuntimeSummary {
   runtimeId: string
@@ -108,6 +109,7 @@ type BackgroundWorkEvent =
 
 interface RuntimeContextValue {
   runtimes: Record<string, RuntimeSummary>
+  tokenSpeedMeter: TokenSpeedMeter
   permissions: Record<string, PendingPermission | undefined>
   userInputs: Record<string, PendingUserInput | undefined>
   backgroundWork: Record<string, BackgroundWorkItem[]>
@@ -162,6 +164,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   localeRef.current = locale
   const queryClient = useQueryClient()
   const entries = useRef(new Map<string, RuntimeEntry>())
+  const tokenSpeedMeter = useRef(createTokenSpeedMeter())
   const attachRequests = useRef(new Map<string, Promise<boolean>>())
   const persistenceTails = useRef(new Map<string, Promise<AgentSession>>())
   const checkpointCaptures = useRef(new Map<string, Promise<AgentSession>>())
@@ -458,6 +461,21 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         const key = daemonKeys.session(config.address, session.id)
         let current = queryClient.getQueryData<AgentSession>(key)
         if (!current || runtimeEventAlreadyApplied(current, event)) return
+        // Live output-token rate: a mutable meter, not React state, so a fast
+        // stream still produces one render per commit and the indicator reads
+        // the rate on its own one-second tick.
+        if (event.event.kind === 'textDelta' || event.event.kind === 'reasoningDelta') {
+          if (typeof event.event.payload === 'string') {
+            tokenSpeedMeter.current.record(
+              session.id,
+              current.turns.at(-1)?.id ?? null,
+              Date.now(),
+              event.event.payload,
+            )
+          }
+        } else if (event.event.kind === 'turnFinished') {
+          tokenSpeedMeter.current.clear(session.id)
+        }
         if (event.event.kind === 'connected' || event.event.kind === 'turnStarted' || event.event.kind === 'turnFinished') {
           entry.lastDriverError = null
         } else if (event.event.kind === 'error' && typeof event.event.payload === 'string') {
@@ -1322,6 +1340,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
 
   const value: RuntimeContextValue = {
     runtimes,
+    tokenSpeedMeter: tokenSpeedMeter.current,
     permissions,
     userInputs,
     backgroundWork,
