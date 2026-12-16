@@ -1647,13 +1647,18 @@ pub fn install_selection_input(window: &mut Window, state: &TranscriptSelection)
 
     window.on_mouse_event({
         let state = state.clone();
-        move |_: &MouseUpEvent, phase, _, _| {
+        move |_: &MouseUpEvent, phase, window, _| {
             if phase != DispatchPhase::Bubble {
                 return;
             }
             let key = state.selection.borrow().anchor().cloned();
-            if let Some(key) = key {
-                state.selection.borrow_mut().end_drag(&key);
+            let settled = key
+                .map(|key| state.selection.borrow_mut().end_drag(&key).is_some())
+                .unwrap_or(false);
+            // A finished drag may reveal the floating selection actions; the
+            // drag itself only refreshed while spans were still changing.
+            if settled {
+                window.refresh();
             }
         }
     });

@@ -348,6 +348,12 @@ struct PanelResizeDrag {
     start_width: f32,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct ComposerResizeDrag {
+    start_mouse_y: f32,
+    start_height: f32,
+}
+
 #[derive(Debug)]
 struct ToastState {
     message: String,
@@ -1702,6 +1708,10 @@ pub struct Padu {
     right_panel_rendered_width: f32,
     fps_counter_visible: bool,
     panel_resize_drag: Option<PanelResizeDrag>,
+    /// User-adjustable cap for the auto-growing composer, in authored pixels.
+    composer_max_height: f32,
+    composer_resize_drag: Option<ComposerResizeDrag>,
+    composer_resize_focus: FocusHandle,
     right_panel_session_states: HashMap<Uuid, RightPanelSessionState>,
     right_panel_surfaces: Vec<RightPanelSurface>,
     right_panel_active_surface: Option<usize>,
@@ -2101,6 +2111,7 @@ pub(crate) mod project_actions;
 mod render;
 pub(crate) mod right_panel;
 mod runtime;
+mod selection_toolbar;
 mod sessions;
 mod settings;
 mod sidebar;
@@ -4017,6 +4028,9 @@ impl Padu {
                 },
                 fps_counter_visible: false,
                 panel_resize_drag: None,
+                composer_max_height: selection_toolbar::COMPOSER_DEFAULT_MAX_HEIGHT,
+                composer_resize_drag: None,
+                composer_resize_focus: cx.focus_handle(),
                 right_panel_session_states: HashMap::new(),
                 right_panel_surfaces: Vec::new(),
                 right_panel_active_surface: None,

@@ -3047,6 +3047,7 @@ impl Padu {
                             this.dismiss_autocomplete(cx);
                         }))
                 })
+                .child(self.render_composer_resize_handle(cx))
                 .children(autocomplete)
                 .when(
                     !self.composer_attachments.is_empty()

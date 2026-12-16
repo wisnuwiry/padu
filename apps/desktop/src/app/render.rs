@@ -476,8 +476,8 @@ impl Render for Padu {
             .on_action(cx.listener(Self::replace_all_matches_action))
             .on_modifiers_changed(cx.listener(Self::task_switcher_modifiers_changed))
             .capture_any_mouse_down(cx.listener(Self::navigation_mouse_down))
-            .on_mouse_move(cx.listener(Self::resize_panel_mouse_move))
-            .capture_any_mouse_up(cx.listener(Self::finish_panel_resize))
+            .on_mouse_move(cx.listener(Self::resize_mouse_move))
+            .capture_any_mouse_up(cx.listener(Self::finish_resize))
             .size_full()
             .relative()
             .flex()
@@ -628,6 +628,7 @@ impl Render for Padu {
                     )
                 },
             )
+            .children(self.render_selection_toolbar(cx))
             .children(command_palette)
             .children(active_dialog)
             .children(image_preview)

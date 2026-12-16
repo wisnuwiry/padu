@@ -580,6 +580,8 @@ pub struct TextInput {
     /// up to [`AUTO_HEIGHT_MAX`] before it scrolls; otherwise a
     /// multi-line field inherits the embedding view's metrics.
     auto_height: bool,
+    /// Authored-pixel growth cap, adjustable per embedded field.
+    auto_height_max: f32,
     /// Image and file pastes surface as [`MediaPaste`] instead of being
     /// swallowed by the text path.
     accepts_media_paste: bool,
@@ -697,6 +699,7 @@ impl TextInput {
             read_only: false,
             submit_on_enter: false,
             auto_height: false,
+            auto_height_max: AUTO_HEIGHT_MAX,
             accepts_media_paste: false,
             clear_on_escape: false,
             select_all_on_focus_click: false,
@@ -866,6 +869,10 @@ impl TextInput {
     pub fn auto_height(mut self) -> Self {
         self.auto_height = true;
         self
+    }
+
+    pub fn set_auto_height_max(&mut self, max: f32) {
+        self.auto_height_max = max;
     }
 
     /// Surface image and file pastes as a [`MediaPaste`] event instead of
@@ -2968,7 +2975,7 @@ impl Render for TextInput {
             .when(self.auto_height, |field| {
                 field
                     .min_h(sp(24.0))
-                    .max_h(sp(AUTO_HEIGHT_MAX))
+                    .max_h(sp(self.auto_height_max))
                     .overflow_y_scroll()
                     .track_scroll(&scroll_handle)
                     .px(sp(padding_x))
@@ -3180,6 +3187,14 @@ impl ComposerInput {
     ) {
         self.input
             .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
+    }
+
+    /// Grow the field up to a user-chosen cap without changing its contents.
+    pub fn set_auto_height_max(&mut self, max: f32, cx: &mut Context<Self>) {
+        self.input.update(cx, |input, cx| {
+            input.set_auto_height_max(max);
+            cx.notify();
+        });
     }
 
     /// Splice `text` over `range`, as the `@`/`/` autocomplete accepts a row.

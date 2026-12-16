@@ -1387,6 +1387,12 @@ common.copy_message_title:
   en: Copy Message
 common.copy_selection:
   en: Copy Selection
+common.quote_selection:
+  en: Quote
+common.quote_to_composer:
+  en: Quote to Composer
+common.resize_composer:
+  en: Resize composer height
 common.copy_to_composer:
   en: Copy to Composer
 common.copy_code:

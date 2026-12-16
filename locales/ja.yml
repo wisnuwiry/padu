@@ -634,6 +634,9 @@ common.copied: コピーしました
 common.copy_message: メッセージをコピー
 common.copy_message_title: メッセージをコピー
 common.copy_selection: 選択範囲をコピー
+common.quote_selection: 引用
+common.quote_to_composer: 入力欄に引用
+common.resize_composer: 入力欄の高さを調整
 common.copy_to_composer: 入力欄にコピー
 common.copy_code: コードをコピー
 common.cancel: キャンセル

@@ -618,6 +618,9 @@ common.copied: Disalin
 common.copy_message: Salin pesan
 common.copy_message_title: Salin Pesan
 common.copy_selection: Salin Pilihan
+common.quote_selection: Kutip
+common.quote_to_composer: Kutip ke Komposer
+common.resize_composer: Ubah tinggi komposer
 common.copy_to_composer: Salin ke Komposer
 common.copy_code: Salin Kode
 common.cancel: Batal
