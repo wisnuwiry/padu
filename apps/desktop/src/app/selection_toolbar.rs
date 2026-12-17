@@ -163,24 +163,25 @@ impl Padu {
         cx.notify();
     }
 
-    /// A keyboard-operable grip on the composer card's top edge. Dragging it
-    /// grows the field's cap rather than setting a fixed height: short prompts
-    /// still auto-grow from one line.
+    /// An invisible grip overlaid on the composer card's top edge. It takes no
+    /// layout height; the pill only shows on hover, drag, or keyboard focus.
+    /// Dragging it grows the field's cap rather than setting a fixed height:
+    /// short prompts still auto-grow from one line.
     pub(super) fn render_composer_resize_handle(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = Theme::current(cx);
         let active = self.composer_resize_drag.is_some();
         div()
             .id("composer-resize-handle")
-            .h(sp(9.0))
+            .absolute()
+            .top_0()
+            .left_0()
             .w_full()
-            .flex_none()
+            .h(sp(9.0))
             .flex()
             .items_center()
             .justify_center()
             .group("composer-resize-handle")
             .cursor_row_resize()
-            .track_focus(&self.composer_resize_focus.clone().tab_stop(true))
-            .focus_visible(|style| style.bg(theme.accent.opacity(0.25)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, _, cx| {
@@ -192,33 +193,37 @@ impl Padu {
                     cx.notify();
                 }),
             )
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                let step = if event.keystroke.modifiers.shift {
-                    40.0
-                } else {
-                    16.0
-                };
-                let next = match event.keystroke.key.as_str() {
-                    "up" => Some(this.composer_max_height + step),
-                    "down" => Some(this.composer_max_height - step),
-                    "home" => Some(COMPOSER_MIN_HEIGHT),
-                    "end" => Some(COMPOSER_MAX_HEIGHT_LIMIT),
-                    _ => None,
-                };
-                if let Some(next) = next {
-                    this.set_composer_max_height(next, cx);
-                    cx.stop_propagation();
-                }
-            }))
             .child(
                 div()
+                    .id("composer-resize-grip")
                     .w(sp(36.0))
                     .h(sp(3.0))
                     .rounded(sp(2.0))
+                    .cursor_row_resize()
+                    .track_focus(&self.composer_resize_focus.clone().tab_stop(true))
+                    .focus_visible(|style| style.bg(theme.accent))
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                        let step = if event.keystroke.modifiers.shift {
+                            40.0
+                        } else {
+                            16.0
+                        };
+                        let next = match event.keystroke.key.as_str() {
+                            "up" => Some(this.composer_max_height + step),
+                            "down" => Some(this.composer_max_height - step),
+                            "home" => Some(COMPOSER_MIN_HEIGHT),
+                            "end" => Some(COMPOSER_MAX_HEIGHT_LIMIT),
+                            _ => None,
+                        };
+                        if let Some(next) = next {
+                            this.set_composer_max_height(next, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
                     .bg(if active {
                         theme.resize_handle
                     } else {
-                        theme.border
+                        gpui::transparent_black()
                     })
                     .group_hover("composer-resize-handle", |grip| {
                         grip.bg(theme.resize_handle)
