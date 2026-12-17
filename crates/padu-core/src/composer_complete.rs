@@ -675,10 +675,10 @@ pub fn resolved_skill_submission(
     if !matches!(
         provider,
         ProviderKind::Codex
-        | ProviderKind::Fx
-        | ProviderKind::Pi
-        | ProviderKind::PiRust
-        | ProviderKind::OhMyPi
+            | ProviderKind::Fx
+            | ProviderKind::Pi
+            | ProviderKind::PiRust
+            | ProviderKind::OhMyPi
     ) {
         return None;
     }

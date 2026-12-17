@@ -3510,7 +3510,10 @@ mod tests {
 
         let directory = temporary_directory();
         let store = store_in(&directory);
-        assert_eq!(store.seed_agent_profiles(&[]).unwrap(), ProviderKind::ALL.len());
+        assert_eq!(
+            store.seed_agent_profiles(&[]).unwrap(),
+            ProviderKind::ALL.len()
+        );
 
         let updated = store
             .update_agent_profile(UpdateAgentProfile {
