@@ -330,7 +330,19 @@ their original location through `PI_SESSIONS_DIR`, and an existing
 | `auto_retry_end` | clears or sets the failure flag |
 | `agent_settled` (Pi) / `agent_end` (Pi Rust, Oh My Pi) | `TurnFinished`, then resets stream state |
 | `provider_error` (Pi Rust) | failure flag and an `Error` event |
+| `ask_request` | `UserInputRequested` for the structured question UI |
+| `ask_request_cancelled` | clears the pending question state |
 | `extension_ui_request` | auto-cancelled — Padu has no UI for extension prompts |
+
+**Structured questions** — the built-in `ask` tool emits `ask_request` with an
+id and `questions[]` (`id`, `header`, `question`, `multi`, `options[]` with
+`label` / `description`) and waits up to five minutes for a host command.
+Padu maps the frame to `UserInputRequested` and answers with
+`{"type": "ask_response", "requestId": …, "answers": [{"questionId": …, "selected": [...]}]}`.
+Free text from the UI goes in `selected` alongside offered labels; there is no
+separate field for it. A malformed frame or an empty answer set is closed with
+`dismissed: true` so the turn cannot hang. This is a content question, not a
+permission: nothing auto-approves it.
 
 **Access modes** — Build + Full access only, enforced at driver start rather
 than degraded silently: any other combination fails with "currently supports
@@ -882,7 +894,7 @@ What the long-lived session buys, and what Padu pays for not having it:
 
 | Capability | T3 Code | Padu |
 | --- | --- | --- |
-| Interactive approvals | Every provider: Claude via the SDK's `canUseTool` (including `AskUserQuestion` and `ExitPlanMode`), Cursor/Grok via ACP `session/request_permission`, Codex via `*requestApproval*` | Every provider except Amp and Pi, neither of which exposes a request to answer |
+| Interactive approvals | Every provider: Claude via the SDK's `canUseTool` (including `AskUserQuestion` and `ExitPlanMode`), Cursor/Grok via ACP `session/request_permission`, Codex via `*requestApproval*` | Every provider except Amp and the Pi family, none of which expose a permission request; the Pi family does answer structured `ask_request` questions through the choice modal |
 | Interrupt | `session/cancel`, `query.interrupt()` (plus `stopTask()` for runaway subagents) | Protocol interrupt everywhere except Amp, which has none and is stopped outright |
 | Change model mid-session | `capabilities.sessionModelSwitch: "in-session"` → `session/set_model`, `query.setModel()` | Every transport keeps the session except Amp, whose mode is a launch argument |
 | Mid-turn prompt | Queued into the live agent loop as a **steer**, same turn | Steered into the live turn on every provider (`⌘↩`); plain `Enter` queues a visible, editable follow-up instead |

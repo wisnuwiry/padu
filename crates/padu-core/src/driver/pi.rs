@@ -26,7 +26,10 @@ use super::{activity, computer_use as computer_use_runtime};
 use crate::driver::{
     DriverControl, DriverEventSender, DriverEventSink, DriverStartOptions, SessionOptions,
 };
-use crate::model::{ActivityKind, DriverEvent, InteractionMode, ProviderResumeCursor, RuntimeMode};
+use crate::model::{
+    ActivityKind, DriverEvent, InteractionMode, ProviderResumeCursor, RuntimeMode, UserInputAnswer,
+    UserInputOption, UserInputQuestion,
+};
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -211,6 +214,11 @@ enum CommandMessage {
     Steer(String),
     Cancel,
     CancelExtensionRequest(String),
+    /// `None` dismisses the provider's question instead of answering it.
+    AnswerUserInput {
+        request_id: String,
+        answers: Option<Vec<UserInputAnswer>>,
+    },
     Options(SessionOptions),
     Rollback {
         turns: usize,
@@ -690,6 +698,35 @@ impl PiDriver {
                                 break;
                             }
                         }
+                        CommandMessage::AnswerUserInput {
+                            request_id,
+                            answers,
+                        } => {
+                            let request = match answers {
+                                Some(answers) if !answers.is_empty() => json!({
+                                    "type": "ask_response",
+                                    "requestId": request_id,
+                                    "answers": pi_ask_response_answers(&answers),
+                                }),
+                                _ => json!({
+                                    "type": "ask_response",
+                                    "requestId": request_id,
+                                    "dismissed": true,
+                                }),
+                            };
+                            if let Err(error) = send_request(
+                                &mut stdin,
+                                &writer_pending,
+                                &mut next_request_id,
+                                request,
+                            ) {
+                                let _ = writer_events.send(DriverEvent::Error(tr!(
+                                    "errors.answer_provider_question",
+                                    provider = flavor.display_name(),
+                                    error = error
+                                )));
+                            }
+                        }
                         CommandMessage::Rollback { turns, response } => {
                             let result = fork_pi_session(
                                 flavor,
@@ -824,6 +861,13 @@ impl DriverControl for PiDriver {
     }
 
     fn respond(&self, _request_id: String, _option_id: String) {}
+
+    fn respond_user_input(&self, request_id: String, answers: Vec<UserInputAnswer>) {
+        let _ = self.commands.send(CommandMessage::AnswerUserInput {
+            request_id,
+            answers: Some(answers),
+        });
+    }
 
     fn apply_options(&self, options: SessionOptions) -> bool {
         // Both flavors have setters for the model and thinking level, so those
@@ -1286,6 +1330,8 @@ struct PiStreamState {
     message_saw_reasoning: bool,
     failed: bool,
     tools: HashMap<String, (ActivityKind, String)>,
+    /// The provider is waiting on an `ask_request` answer for this id.
+    pending_ask: Option<String>,
 }
 
 fn handle_pi_message(
@@ -1470,6 +1516,9 @@ fn handle_pi_message(
             let _ = events.send(DriverEvent::RichActivity(item));
             if complete && let Some(id) = id {
                 state.tools.remove(&id);
+                if tool_name == Some("ask") {
+                    state.pending_ask = None;
+                }
             }
         }
         "provider_error" if flavor == PiFlavor::PiRust => {
@@ -1491,6 +1540,8 @@ fn handle_pi_message(
                 let _ = events.send(DriverEvent::Error(message));
             }
         }
+        "ask_request" => handle_pi_ask_request(&value, commands, events, state),
+        "ask_request_cancelled" => state.pending_ask = None,
         "extension_ui_request" => {
             let method = value.get("method").and_then(Value::as_str);
             let id = value.get("id").and_then(Value::as_str);
@@ -1505,6 +1556,137 @@ fn handle_pi_message(
         }
         _ => {}
     }
+}
+
+/// The Pi family's built-in `ask` tool emits `ask_request` on the RPC stream
+/// and waits for an `ask_response` command. Padu's structured question UI is
+/// driven by `UserInputRequested`, so translate the frame into that event
+/// instead of leaving the tool hanging until the provider's own timeout.
+fn handle_pi_ask_request(
+    value: &Value,
+    commands: &Sender<CommandMessage>,
+    events: &impl DriverEventSink,
+    state: &mut PiStreamState,
+) {
+    let Some(request_id) = value
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+    else {
+        return;
+    };
+    if state.pending_ask.as_deref() == Some(request_id.as_str()) {
+        return;
+    }
+    if let Some(previous) = state.pending_ask.take() {
+        let _ = commands.send(CommandMessage::AnswerUserInput {
+            request_id: previous,
+            answers: None,
+        });
+    }
+    let questions = pi_user_input_questions(value);
+    if questions.is_empty() {
+        // A malformed frame would otherwise hold the turn open with nothing
+        // for the user to answer, so dismiss it explicitly.
+        let _ = commands.send(CommandMessage::AnswerUserInput {
+            request_id,
+            answers: None,
+        });
+        return;
+    }
+    state.pending_ask = Some(request_id.clone());
+    if events
+        .send(DriverEvent::UserInputRequested {
+            request_id: request_id.clone(),
+            questions,
+        })
+        .is_err()
+    {
+        let _ = commands.send(CommandMessage::AnswerUserInput {
+            request_id,
+            answers: None,
+        });
+        state.pending_ask = None;
+    }
+}
+
+/// `ask_request` uses `multi` and question `id`, while Padu's question model
+/// uses `multi_select` and expects every question to carry options.
+fn pi_user_input_questions(value: &Value) -> Vec<UserInputQuestion> {
+    value
+        .get("questions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(index, question)| {
+            let text = question.get("question").and_then(Value::as_str)?.trim();
+            if text.is_empty() {
+                return None;
+            }
+            let options = question
+                .get("options")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|option| {
+                    let label = option.get("label").and_then(Value::as_str)?.trim();
+                    if label.is_empty() {
+                        return None;
+                    }
+                    Some(UserInputOption {
+                        label: label.to_owned(),
+                        description: option
+                            .get("description")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|description| !description.is_empty())
+                            .map(str::to_owned),
+                    })
+                })
+                .collect::<Vec<_>>();
+            if options.is_empty() {
+                return None;
+            }
+            Some(UserInputQuestion {
+                id: question
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned)
+                    // rpi keys answers by the question index when the tool
+                    // call omitted an explicit id; any other fallback makes
+                    // the tool report the question as unanswered.
+                    .unwrap_or_else(|| index.to_string()),
+                header: question
+                    .get("header")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|header| !header.is_empty())
+                    .unwrap_or("Question")
+                    .to_owned(),
+                question: text.to_owned(),
+                options,
+                multi_select: question
+                    .get("multi")
+                    .and_then(Value::as_bool)
+                    .or_else(|| question.get("multiSelect").and_then(Value::as_bool))
+                    .unwrap_or(false),
+            })
+        })
+        .collect()
+}
+
+/// `ask_response` echoes the question id and accepts both offered labels and
+/// free text in `selected`; a value outside the options is the user's answer.
+fn pi_ask_response_answers(answers: &[UserInputAnswer]) -> Vec<Value> {
+    answers
+        .iter()
+        .map(|answer| json!({"questionId": answer.question_id, "selected": answer.answers}))
+        .collect()
 }
 
 fn emit_completed_message_fallback(
@@ -1599,6 +1781,161 @@ mod tests {
             receiver,
             PiStreamState::default(),
         )
+    }
+
+    /// The frame captured from a real `rpi --mode rpc --yolo` `ask` call.
+    fn ask_request_frame() -> Value {
+        json!({
+            "type": "ask_request",
+            "id": "ask-42",
+            "timeoutMs": 300000,
+            "questions": [{
+                "id": "confirm",
+                "header": "确认继续",
+                "multi": false,
+                "question": "接下来是否继续当前任务？",
+                "recommended": 0,
+                "options": [
+                    {"label": "继续", "description": "按当前方向继续执行。"},
+                    {"label": "先暂停"}
+                ]
+            }, {
+                "id": "detail",
+                "header": "详略选择",
+                "multi": true,
+                "question": "你希望回应多详细？",
+                "options": [{"label": "简洁回答"}, {"label": "详细说明"}]
+            }]
+        })
+    }
+
+    #[test]
+    fn ask_request_reaches_the_structured_question_ui() {
+        let (pending, commands, command_rx, mut state) = harness();
+        let (events, event_rx) = unbounded();
+        handle_pi_message(
+            PiFlavor::PiRust,
+            ask_request_frame(),
+            &pending,
+            &commands,
+            &events,
+            &mut state,
+        );
+
+        let DriverEvent::UserInputRequested {
+            request_id,
+            questions,
+        } = event_rx.recv().unwrap()
+        else {
+            panic!("ask_request must reach the structured question UI");
+        };
+        assert_eq!(request_id, "ask-42");
+        assert_eq!(state.pending_ask.as_deref(), Some("ask-42"));
+        assert_eq!(questions.len(), 2);
+        assert_eq!(questions[0].id, "confirm");
+        assert_eq!(questions[0].header, "确认继续");
+        assert!(!questions[0].multi_select);
+        assert_eq!(questions[0].options[0].label, "继续");
+        assert_eq!(
+            questions[0].options[0].description.as_deref(),
+            Some("按当前方向继续执行。")
+        );
+        assert_eq!(questions[0].options[1].description, None);
+        assert!(questions[1].multi_select);
+        assert!(command_rx.try_recv().is_err());
+        assert!(matches!(event_rx.try_recv(), Err(TryRecvError::Empty)));
+
+        // A duplicate frame must not spawn a second question card or dismiss
+        // the one the user is answering.
+        handle_pi_message(
+            PiFlavor::PiRust,
+            ask_request_frame(),
+            &pending,
+            &commands,
+            &events,
+            &mut state,
+        );
+        assert!(command_rx.try_recv().is_err());
+
+        // Once the provider cancels, the driver must no longer hold the ask.
+        handle_pi_message(
+            PiFlavor::PiRust,
+            json!({"type": "ask_request_cancelled", "id": "ask-42"}),
+            &pending,
+            &commands,
+            &events,
+            &mut state,
+        );
+        assert_eq!(state.pending_ask, None);
+    }
+
+    #[test]
+    fn malformed_ask_request_is_dismissed_so_the_turn_cannot_hang() {
+        let (pending, commands, command_rx, mut state) = harness();
+        let (events, event_rx) = unbounded();
+        handle_pi_message(
+            PiFlavor::PiRust,
+            json!({"type": "ask_request", "id": "ask-7", "questions": [{"question": "..."}]}),
+            &pending,
+            &commands,
+            &events,
+            &mut state,
+        );
+
+        assert!(matches!(
+            command_rx.recv().unwrap(),
+            CommandMessage::AnswerUserInput { request_id, answers: None }
+                if request_id == "ask-7"
+        ));
+        assert_eq!(state.pending_ask, None);
+        assert!(matches!(event_rx.try_recv(), Err(TryRecvError::Empty)));
+    }
+
+    #[test]
+    fn ask_response_answers_echo_question_ids_and_keep_free_text() {
+        let answers = vec![
+            UserInputAnswer {
+                question_id: "confirm".into(),
+                answers: vec!["继续".into()],
+            },
+            UserInputAnswer {
+                question_id: "detail".into(),
+                answers: vec!["我自己写".into()],
+            },
+        ];
+        assert_eq!(
+            pi_ask_response_answers(&answers),
+            vec![
+                json!({"questionId": "confirm", "selected": ["继续"]}),
+                json!({"questionId": "detail", "selected": ["我自己写"]}),
+            ]
+        );
+    }
+
+    #[test]
+    fn respond_user_input_sends_the_answer_command() {
+        let (commands, command_rx) = unbounded();
+        let driver = PiDriver {
+            flavor: PiFlavor::PiRust,
+            commands,
+            computer_use: None,
+        };
+        driver.respond_user_input(
+            "ask-42".into(),
+            vec![UserInputAnswer {
+                question_id: "confirm".into(),
+                answers: vec!["继续".into()],
+            }],
+        );
+        let CommandMessage::AnswerUserInput {
+            request_id,
+            answers: Some(answers),
+        } = command_rx.recv().unwrap()
+        else {
+            panic!("answers must reach the RPC writer");
+        };
+        assert_eq!(request_id, "ask-42");
+        assert_eq!(answers[0].question_id, "confirm");
     }
 
     /// Drives the installed Pi RPC through one real provider turn. Ignored by
