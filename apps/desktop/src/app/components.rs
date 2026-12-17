@@ -43,9 +43,8 @@ pub(super) fn working_wave_dots(color: Hsla) -> AnyElement {
             }))
             .into_any_element()
     })
-    // Mounted for the whole turn: this is what sets the transcript pane's
-    // tick floor, and every tick rebuilds each visible row. The 1400 ms wave
-    // reads identically at half cadence.
+    // Mounted on the working-indicator view, not the transcript list. The
+    // 1400 ms wave reads identically at half cadence.
     .every(2)
     .into_any_element()
 }

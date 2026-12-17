@@ -399,8 +399,12 @@ pub struct FileLinkRange {
     pub target: String,
 }
 
+#[derive(Clone)]
 pub struct FlatText {
     pub text: SharedString,
+    /// Shared copy of `text` for selection registration so painting never
+    /// reallocates and copies every visible text block each frame.
+    pub selection_text: Rc<str>,
     pub runs: Vec<TextRun>,
     pub links: Vec<(Range<usize>, String)>,
     pub code_ranges: Vec<Range<usize>>,
@@ -658,8 +662,10 @@ pub fn flatten(
         });
     }
 
+    let selection_text: Rc<str> = Rc::from(text.as_str());
     FlatText {
         text: text.into(),
+        selection_text,
         runs: out,
         links,
         code_ranges,
@@ -711,8 +717,10 @@ pub fn flatten_plain(
             strikethrough: None,
         }]
     };
+    let selection_text: Rc<str> = Rc::from(text.as_ref());
     FlatText {
         text,
+        selection_text,
         runs,
         links: Vec::new(),
         code_ranges: Vec::new(),
@@ -870,10 +878,6 @@ impl MarkdownView {
         }
     }
 
-    pub fn is_fading(&self) -> bool {
-        self.streaming.get() && self.veil.borrow().is_fading()
-    }
-
     /// Drop cached flats if the style they were built for no longer applies.
     fn sync_style(&self, palette: &Palette, metrics: &Metrics) {
         let current = (*palette, *metrics);
@@ -1026,7 +1030,7 @@ impl<'a> Ctx<'a> {
 /// filled in the shared [`TextLayout`]. That ordering is what lets a pure-paint
 /// pass read real glyph geometry without a second layout pass.
 fn text_element_with_selection(
-    flat: &FlatText,
+    flat: Rc<FlatText>,
     runs: Vec<TextRun>,
     key: TextKey,
     selection: TranscriptSelection,
@@ -1048,11 +1052,12 @@ fn text_element_with_selection(
     let body: AnyElement = if flat.links.is_empty() {
         styled.into_any_element()
     } else {
-        let (ranges, urls): (Vec<_>, Vec<_>) = flat.links.iter().cloned().unzip();
+        let ranges: Vec<_> = flat.links.iter().map(|(range, _)| range.clone()).collect();
+        let link_flat = Rc::clone(&flat);
         let id = SharedString::from(format!("{}-t{}", key.row, key.index));
         InteractiveText::new(id, styled)
             .on_click(ranges, move |clicked, window, cx| {
-                if let Some(url) = urls.get(clicked) {
+                if let Some((_, url)) = link_flat.links.get(clicked) {
                     if let Some(handler) = &link_handler {
                         handler(url, window, cx);
                     } else {
@@ -1064,16 +1069,12 @@ fn text_element_with_selection(
     };
 
     let underlay = canvas(|_, _, _| (), {
-        let text = flat.text.clone();
-        let code_ranges = flat.code_ranges.clone();
-        let mention_ranges = flat.mention_ranges.clone();
-        let file_link_ranges = flat.file_link_ranges.clone();
-        let copy_file_links = flat.file_link_ranges.clone();
+        let flat = Rc::clone(&flat);
         let layout = layout.clone();
         let key = key.clone();
         move |_, _, window, cx| {
             let em = text_size.max(1.0);
-            for range in &code_ranges {
+            for range in &flat.code_ranges {
                 for rect in range_rects(
                     &layout,
                     range,
@@ -1090,7 +1091,7 @@ fn text_element_with_selection(
                     ));
                 }
             }
-            for chip in &file_link_ranges {
+            for chip in &flat.file_link_ranges {
                 let glyph_rects = range_rects(&layout, &chip.label, 0.0, 0.0);
                 let Some(first) = glyph_rects.first() else {
                     continue;
@@ -1145,7 +1146,7 @@ fn text_element_with_selection(
             let mention_pad_x = em * MENTION_CHIP_PAD_X_EM;
             let mention_inset_y = em * MENTION_CHIP_INSET_Y_EM;
             let mention_radius = em * MENTION_CHIP_RADIUS_EM;
-            for range in &mention_ranges {
+            for range in &flat.mention_ranges {
                 let glyph_rects = range_rects(&layout, range, 0.0, 0.0);
                 for rect in range_rects(&layout, range, mention_pad_x, mention_inset_y) {
                     window.paint_quad(quad(
@@ -1158,7 +1159,7 @@ fn text_element_with_selection(
                     ));
                 }
                 if let Some(first) = glyph_rects.first() {
-                    let mention_str = &text[range.clone()];
+                    let mention_str = &flat.text[range.clone()];
                     let is_folder = mention_str.ends_with('/');
                     let file_name = mention_str.trim_start_matches('@').trim_end_matches('/');
                     let icon_path = if is_folder {
@@ -1224,10 +1225,10 @@ fn text_element_with_selection(
             }
             // Paint order is document order, so simply appending here
             // rebuilds the frame's selection continuity.
-            selection.registry.borrow_mut().push(RegisteredText {
-                key: key.clone(),
-                text: Rc::from(text.as_ref()),
-                file_links: copy_file_links
+            let file_links = if flat.file_link_ranges.is_empty() {
+                Vec::new()
+            } else {
+                flat.file_link_ranges
                     .iter()
                     .map(|chip| {
                         (
@@ -1235,7 +1236,12 @@ fn text_element_with_selection(
                             crate::inline_file::markdown_file_reference(&chip.target),
                         )
                     })
-                    .collect(),
+                    .collect()
+            };
+            selection.registry.borrow_mut().push(RegisteredText {
+                key: key.clone(),
+                text: Rc::clone(&flat.selection_text),
+                file_links,
                 block_break,
                 geometry: layout.clone(),
             });
@@ -1244,8 +1250,21 @@ fn text_element_with_selection(
     .absolute()
     .size_full();
 
+    // Avoid allocating a stateful element ID and tooltip wrapper for the vast
+    // majority of text blocks that contain no file link chips.
+    if flat.file_link_ranges.is_empty() {
+        return div()
+            .relative()
+            .w_full()
+            .min_w_0()
+            .cursor(CursorStyle::IBeam)
+            .child(underlay)
+            .child(body)
+            .into_any_element();
+    }
+
     let tooltip_layout = layout;
-    let tooltip_files = flat.file_link_ranges.clone();
+    let tooltip_flat = flat;
     let tooltip_id = SharedString::from(format!("{}-t{}-file-tooltip", key.row, key.index));
     div()
         .id(tooltip_id)
@@ -1253,27 +1272,26 @@ fn text_element_with_selection(
         .w_full()
         .min_w_0()
         .cursor(CursorStyle::IBeam)
-        .when(!tooltip_files.is_empty(), move |element| {
-            element.tooltip(move |window, cx| {
-                let target = tooltip_layout
-                    .index_for_position(window.mouse_position())
-                    .ok()
-                    .and_then(|offset| {
-                        tooltip_files
-                            .iter()
-                            .find(|chip| chip.chip.contains(&offset))
-                    })
-                    .map(|chip| crate::inline_file::display_target(&chip.target))
-                    .unwrap_or_default();
-                Tooltip::new(target).build(window, cx)
-            })
+        .tooltip(move |window, cx| {
+            let target = tooltip_layout
+                .index_for_position(window.mouse_position())
+                .ok()
+                .and_then(|offset| {
+                    tooltip_flat
+                        .file_link_ranges
+                        .iter()
+                        .find(|chip| chip.chip.contains(&offset))
+                })
+                .map(|chip| crate::inline_file::display_target(&chip.target))
+                .unwrap_or_default();
+            Tooltip::new(target).build(window, cx)
         })
         .child(underlay)
         .child(body)
         .into_any_element()
 }
 
-fn text_element(flat: &FlatText, key: TextKey, ctx: &Ctx) -> AnyElement {
+fn text_element(flat: &Rc<FlatText>, key: TextKey, ctx: &Ctx) -> AnyElement {
     let runs = match ctx
         .cache
         .filter(|view| ctx.animate_streaming && view.streaming.get())
@@ -1288,7 +1306,7 @@ fn text_element(flat: &FlatText, key: TextKey, ctx: &Ctx) -> AnyElement {
         None => flat.runs.clone(),
     };
     text_element_with_selection(
-        flat,
+        Rc::clone(flat),
         runs,
         key,
         ctx.selection.clone(),
@@ -1323,7 +1341,7 @@ pub fn selectable_flat_text(
     block_break: bool,
 ) -> AnyElement {
     text_element_with_selection(
-        flat,
+        Rc::new(flat.clone()),
         flat.runs.clone(),
         key,
         selection,
@@ -1366,9 +1384,11 @@ pub fn highlight_flat(
     let code: SharedString = code.into();
     let mut code_font = font(MONO_FAMILY);
     code_font.weight = FontWeight::NORMAL;
+    let selection_text: Rc<str> = Rc::from(code.as_ref());
     FlatText {
         runs: code_runs(&code, lang, &code_font, palette),
         text: code,
+        selection_text,
         links: Vec::new(),
         code_ranges: Vec::new(),
         mention_ranges: Vec::new(),
@@ -2539,6 +2559,7 @@ fn render_code_block(language: Option<&str>, code: &str, ctx: &Ctx) -> AnyElemen
         code_font.weight = FontWeight::NORMAL;
         FlatText {
             text: SharedString::from(code.to_owned()),
+            selection_text: Rc::from(code),
             runs: code_runs(code, lang, &code_font, ctx.palette),
             links: Vec::new(),
             code_ranges: Vec::new(),

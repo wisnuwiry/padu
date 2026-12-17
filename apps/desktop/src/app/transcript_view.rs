@@ -23,6 +23,15 @@ const ACTIVITY_DIFF_MAX_HEIGHT: f32 = 400.0;
 /// `DiffRowStyle::ACTIVITY`.
 const ACTIVITY_DIFF_GUTTER_WIDTH: f32 = 52.0;
 
+/// Fold a 128-bit UUID into a zero-allocation `usize` key for GPUI tuple
+/// element IDs (`("prefix", uuid_element_id(id))`), avoiding per-frame
+/// `format!()` heap allocations in hot transcript rows.
+#[inline]
+fn uuid_element_id(id: Uuid) -> usize {
+    let raw = id.as_u128();
+    ((raw as u64) ^ ((raw >> 64) as u64)) as usize
+}
+
 #[derive(Clone, Debug)]
 struct ConversationNavigationRailSnapshot {
     visible: bool,
@@ -57,6 +66,34 @@ impl Default for ConversationNavigationRailSnapshot {
             reset_generation: 0,
             theme_is_dark: true,
         }
+    }
+}
+
+/// Cached sibling of the transcript list. Its render is the only thing the
+/// working-dots pulse invalidates.
+pub(super) struct WorkingIndicator {
+    padu: Option<WeakEntity<Padu>>,
+}
+
+impl WorkingIndicator {
+    pub(super) fn new() -> Self {
+        Self { padu: None }
+    }
+
+    pub(super) fn set_padu(&mut self, padu: WeakEntity<Padu>) {
+        self.padu = Some(padu);
+    }
+}
+
+impl Render for WorkingIndicator {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(padu) = self.padu.as_ref().and_then(WeakEntity::upgrade) else {
+            return div().into_any_element();
+        };
+        padu.update(cx, |padu, cx| {
+            let theme = Theme::current(cx);
+            padu.render_working_indicator_bar(&theme)
+        })
     }
 }
 
@@ -1568,6 +1605,9 @@ impl Padu {
                 .unwrap_or(TranscriptRowKind::Message(index));
             (kinds.len(), kind)
         };
+        // The working bar sits under the list, so it already supplies the
+        // tail gap. The last row's own padding would stack on top of it.
+        let working_bar = self.selected_session().is_some_and(shows_working_indicator);
         let response_turn_id = self
             .selected_session()
             .and_then(|session| response_row_turn_id(session, kind));
@@ -1580,14 +1620,12 @@ impl Padu {
             TranscriptRowKind::TurnBlock(_)
             | TranscriptRowKind::TurnFold(_)
             | TranscriptRowKind::ResponseFooter(_, _)
-            | TranscriptRowKind::ChangedFiles(_)
-            | TranscriptRowKind::WorkingIndicator => false,
+            | TranscriptRowKind::ChangedFiles(_) => false,
         };
         let inner = match kind {
             TranscriptRowKind::Message(message_index) => self
                 .selected_session()
                 .and_then(|session| session.messages.get(message_index))
-                .cloned()
                 .map(|message| {
                     let copied = self.copied_message_feedback.contains_key(&message.id);
                     let (assistant_footer_copy_content, assistant_footer_time) =
@@ -1661,7 +1699,7 @@ impl Padu {
                     let rendered = render_message(
                         MessageRender {
                             theme: &theme,
-                            message: &message,
+                            message,
                             assistant_footer_copy_content,
                             assistant_footer_time,
                             copied,
@@ -1678,20 +1716,6 @@ impl Padu {
                         },
                         cx,
                     );
-                    if animate_streaming && view.is_some_and(MarkdownView::is_fading) {
-                        // Advance the dissolve from the shared pulse clock,
-                        // not `request_animation_frame`: chunks land every
-                        // stream commit, so a fade is active for essentially
-                        // the whole response and a display-rate re-arm held
-                        // the window at 120 Hz — and every one of those
-                        // frames rebuilds each visible row. ~30 fps across a
-                        // 120-400 ms dissolve is visually equivalent at a
-                        // quarter of the redraws, the same trade the loaders
-                        // make, and the lease parks once the last chunk
-                        // settles. Leasing `current_view` (the transcript
-                        // pane) keeps the tick from busting sibling islands.
-                        motion::pulse_lease(window.current_view(), cx);
-                    }
                     rendered
                 })
                 .unwrap_or_else(|| div().into_any_element()),
@@ -1709,7 +1733,6 @@ impl Padu {
             TranscriptRowKind::ChangedFiles(turn_id) => self
                 .render_changed_files_row(turn_id, &theme, cx)
                 .unwrap_or_else(|| div().into_any_element()),
-            TranscriptRowKind::WorkingIndicator => self.render_working_indicator_row(&theme),
         };
         let mut row = div()
             .id(("transcript-row", index))
@@ -1726,7 +1749,9 @@ impl Padu {
             .when(starts_followup_turn, |element| {
                 element.pt(sp(FOLLOWUP_TURN_TOP_GAP))
             })
-            .when(index + 1 == row_count, |element| element.pb(sp(22.0)))
+            .when(index + 1 == row_count && !working_bar, |element| {
+                element.pb(sp(22.0))
+            })
             .child(
                 div()
                     .w_full()
@@ -1763,7 +1788,6 @@ impl Padu {
         let Some(message) = self
             .selected_session()
             .and_then(|session| session.messages.get(message_index))
-            .cloned()
         else {
             return div().into_any_element();
         };
@@ -1791,7 +1815,7 @@ impl Padu {
         column
             .child(render_message_footer(
                 theme,
-                &message,
+                message,
                 footer_time.unwrap_or(message.created_at),
                 copy_content,
                 copied,
@@ -1895,7 +1919,7 @@ impl Padu {
             tr!("transcript.changed_files", count = files.len())
         };
         let mut card = div()
-            .id(SharedString::from(format!("changed-files-card-{turn_id}")))
+            .id(("changed-files-card", uuid_element_id(turn_id)))
             .w_full()
             .min_w_0()
             .rounded(sp(12.0))
@@ -2103,7 +2127,7 @@ impl Padu {
             .child(div().h(sp(1.0)).flex_1().bg(theme.border))
             .child(
                 div()
-                    .id(SharedString::from(format!("turn-fold-{turn_id}")))
+                    .id(("turn-fold", uuid_element_id(turn_id)))
                     .h(sp(24.0))
                     .px(sp(2.0))
                     .flex_none()
@@ -2133,11 +2157,12 @@ impl Padu {
             .into_any_element()
     }
 
-    /// The live turn's closing row: pulsing dots and "Working for Ns". It is
-    /// on screen from the moment the prompt lands — before the provider has
-    /// produced a single chunk — and stays below whatever streams in until
-    /// the turn settles into its "Worked for N" fold.
-    fn render_working_indicator_row(&self, theme: &Theme) -> AnyElement {
+    /// Pulsing dots and "Working for Ns", pinned under the transcript list.
+    ///
+    /// This is its own cached view. The dots lease that view, so a tick
+    /// repaints the bar and leaves the list cached. On screen from the moment
+    /// the prompt lands until the turn settles into its "Worked for N" fold.
+    pub(super) fn render_working_indicator_bar(&self, theme: &Theme) -> AnyElement {
         let selected = self.selected_session();
         let elapsed = selected
             .and_then(|session| session.turns.last())
@@ -2158,18 +2183,31 @@ impl Padu {
             label.push_str(&suffix);
         }
         div()
-            .h(sp(22.0))
+            .size_full()
+            .px(sp(20.0))
             .flex()
+            .justify_center()
             .items_center()
-            .gap(sp(8.0))
-            .child(working_wave_dots(theme.text_tertiary))
             .child(
                 div()
-                    .text_size(sp(13.5))
-                    .line_height(sp(18.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.text_tertiary)
-                    .child(SharedString::from(label)),
+                    .w_full()
+                    .max_w(gpui::relative(
+                        self.state.chat_content_width_percent / 100.0,
+                    ))
+                    .min_w_0()
+                    .h(sp(22.0))
+                    .flex()
+                    .items_center()
+                    .gap(sp(8.0))
+                    .child(working_wave_dots(theme.text_tertiary))
+                    .child(
+                        div()
+                            .text_size(sp(13.5))
+                            .line_height(sp(18.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.text_tertiary)
+                            .child(SharedString::from(label)),
+                    ),
             )
             .into_any_element()
     }
@@ -2257,7 +2295,7 @@ impl Padu {
             .gap(sp(4.0))
             .child(
                 div()
-                    .id(SharedString::from(format!("activity-toggle-{block_index}")))
+                    .id(("activity-toggle", block_index))
                     .track_focus(&header_focus)
                     .tab_index(0)
                     .w_full()
@@ -2343,7 +2381,7 @@ impl Padu {
                 let focus = self.transcript_control_focus(format!("activity-background-{id}"), cx);
                 let color = work_status_color(status, *theme);
                 div()
-                    .id(SharedString::from(format!("activity-background-{id}")))
+                    .id(("activity-background", uuid_element_id(id)))
                     .track_focus(&focus)
                     .tab_index(0)
                     .h(sp(20.0))
@@ -2428,7 +2466,7 @@ impl Padu {
                 .flex_col()
                 .child(
                     div()
-                        .id(SharedString::from(format!("activity-item-{id}")))
+                        .id(("activity-item", uuid_element_id(id)))
                         // The parent owns a 1px border on each edge, so a
                         // 28px row makes the visible activity header 30px.
                         .h(sp(28.0))
@@ -2553,21 +2591,13 @@ impl Padu {
                 let wheel_scroll = reasoning_viewport.scroll_handle.clone();
                 let wheel_follow_tail = reasoning_viewport.follow_tail.clone();
                 let markdown = if reasoning_live {
-                    // The live peek pins to the tail of a growing document;
-                    // building every block of a long think per pulse tick was
-                    // the remaining 40%-CPU streaming path.
+                    // The live peek pins to the tail of a growing document.
+                    // Building every block of a long think on each transcript
+                    // rebuild was the remaining streaming CPU path.
                     md::render::markdown_tail(view, &ctx, LIVE_REASONING_TAIL_BLOCKS)
                 } else {
                     md::render::markdown(view, &ctx)
                 };
-                if reasoning_live && !cx.reduce_motion() && view.is_fading() {
-                    // The reasoning dissolve rides the half-rate lease: fast
-                    // thinking keeps a fade active for the whole phase, every
-                    // tick rebuilds each visible transcript row, and 15 fps
-                    // alpha on the dim compact peek is indistinguishable. The
-                    // answer text keeps the full-rate dissolve.
-                    motion::pulse_lease_slow(window.current_view(), cx);
-                }
                 item = item.child(
                     div()
                         .w_full()
@@ -2579,7 +2609,7 @@ impl Padu {
                         .border_color(theme.border_strong)
                         .child(
                             div()
-                                .id(SharedString::from(format!("reasoning-scroll-{id}")))
+                                .id(("reasoning-scroll", uuid_element_id(id)))
                                 .w_full()
                                 .min_w_0()
                                 .max_h(sp(400.0))
@@ -2873,7 +2903,7 @@ impl Padu {
         let wheel_scroll = viewport.scroll_handle.clone();
         let (diff_mono_size, diff_mono_line) = self.activity_mono_text();
         let mut rows = div()
-            .id(SharedString::from(format!("activity-diff-scroll-{id}")))
+            .id(("activity-diff-scroll", uuid_element_id(id)))
             .w_full()
             .min_w_0()
             .max_h(sp(ACTIVITY_DIFF_MAX_HEIGHT))
@@ -2928,7 +2958,7 @@ impl Padu {
             .border_color(theme.border_strong)
             .child(
                 div()
-                    .id(SharedString::from(format!("activity-diff-pan-{id}")))
+                    .id(("activity-diff-pan", uuid_element_id(id)))
                     .w_full()
                     .min_w_0()
                     .when(!wrap, |pane| {

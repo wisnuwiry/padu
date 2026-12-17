@@ -882,14 +882,15 @@ enum EventPumpSchedule {
 /// One cached island of the root view: a region rendered by delegating back
 /// into [`Padu`] under its own view identity.
 ///
-/// All state stays on the root entity; what the island buys is scope for
-/// gpui's cached-view machinery. The pulse clock and the streaming veil lease
-/// `window.current_view()`, so their ~30 fps ticks dirty only the island
-/// hosting the animation while every sibling island replays its cached
-/// subtree instead of rebuilding. Observing the root preserves the old
-/// invalidation semantics exactly — any root notify still re-renders every
-/// island — so caching cannot show state the single-view architecture would
-/// have repainted.
+/// All state stays on the root entity. A notify dirties that entity and its
+/// ancestors, not its siblings, so a nested island stays cached when only its
+/// sibling was notified. The transcript uses that split: `transcript_body`
+/// holds the rows and [`WorkingIndicator`] holds the pulsing dots. The body's
+/// `size_full` flex column has to be part of the body render. A cached view
+/// lays its contents out as a root, so a flex parent wrapped around the
+/// cached slot does not stretch `flex_1` children inside it. Observing the
+/// root preserves content invalidation — a root notify still re-renders every
+/// island.
 struct PaduPane {
     padu: Option<WeakEntity<Padu>>,
     content: fn(&mut Padu, &mut Window, &mut Context<Padu>) -> AnyElement,
@@ -2089,6 +2090,10 @@ pub struct Padu {
     /// Cached islands of the root view; see [`PaduPane`].
     sidebar_pane: Entity<PaduPane>,
     transcript_pane: Entity<PaduPane>,
+    /// Virtualized transcript rows. Notified by root observation, not by the
+    /// working-indicator pulse.
+    transcript_body: Entity<PaduPane>,
+    working_indicator: Entity<WorkingIndicator>,
     right_panel_pane: Entity<PaduPane>,
     notes_pane: Entity<PaduPane>,
     board_pane: Entity<PaduPane>,
@@ -2157,7 +2162,7 @@ pub use sidebar::init as init_sidebar_keys;
 use sidebar::{SidebarGroup, SidebarRow};
 use streaming::*;
 use transcript::*;
-use transcript_view::ConversationNavigationRail;
+use transcript_view::{ConversationNavigationRail, WorkingIndicator};
 pub use whats_new::init as init_whats_new_keys;
 
 /// Collapse provider- or page-supplied text into a label that cannot contain
@@ -2959,6 +2964,8 @@ impl Padu {
         let notes_heading_rail = cx.new(|_| notes::NotesHeadingRail::new());
         let sidebar_pane = PaduPane::new(Padu::sidebar_pane_content, cx);
         let transcript_pane = PaduPane::new(Padu::transcript_pane_content, cx);
+        let transcript_body = PaduPane::new(Padu::transcript_body_content, cx);
+        let working_indicator = cx.new(|_| WorkingIndicator::new());
         let right_panel_pane = PaduPane::new(Padu::right_panel_pane_content, cx);
         let notes_pane = PaduPane::new(Padu::notes_pane_content, cx);
         let board_pane = PaduPane::new(Padu::board_pane_content, cx);
@@ -4263,6 +4270,8 @@ impl Padu {
                 notes_headings_fingerprint: Cell::new(None),
                 sidebar_pane: sidebar_pane.clone(),
                 transcript_pane: transcript_pane.clone(),
+                transcript_body: transcript_body.clone(),
+                working_indicator: working_indicator.clone(),
                 right_panel_pane: right_panel_pane.clone(),
                 notes_pane: notes_pane.clone(),
                 board_pane: board_pane.clone(),
@@ -4276,9 +4285,11 @@ impl Padu {
         });
         navigation_rail.update(cx, |rail, _| rail.set_padu(entity.downgrade()));
         notes_heading_rail.update(cx, |rail, _| rail.set_padu(entity.downgrade()));
+        working_indicator.update(cx, |indicator, _| indicator.set_padu(entity.downgrade()));
         for pane in [
             &sidebar_pane,
             &transcript_pane,
+            &transcript_body,
             &right_panel_pane,
             &notes_pane,
             &board_pane,

@@ -18,10 +18,10 @@ use super::{
     navigation_rail_height, navigation_rail_scale, paused_toast_duration, pop_stream_batch,
     push_transcript_activity, response_footer_message_index, response_row_turn_id,
     session_accepts_turn_output, session_is_reapable, should_refresh_branch_after_activity,
-    should_show_navigation_rail, should_show_scroll_to_bottom, task_id_from_notification_tag,
-    task_notification_tag, transcript_anchor_end_space, transcript_navigation_turns,
-    transcript_rests_at_tail, transcript_row_kinds, transcript_row_splice,
-    transcript_rows_fingerprint, widened_panel_width_for_file_editor,
+    should_show_navigation_rail, should_show_scroll_to_bottom, shows_working_indicator,
+    task_id_from_notification_tag, task_notification_tag, transcript_anchor_end_space,
+    transcript_navigation_turns, transcript_rests_at_tail, transcript_row_kinds,
+    transcript_row_splice, transcript_rows_fingerprint, widened_panel_width_for_file_editor,
     widened_panel_width_for_review,
 };
 use crate::git_branch::BranchEntry;
@@ -1179,7 +1179,6 @@ fn changed_files_attach_to_the_response_footer() {
             Message(1),
             ResponseFooter(first_turn, 1),
             Message(2),
-            WorkingIndicator,
         ],
         "the footer containing the card must remain before the next prompt"
     );
@@ -1214,7 +1213,6 @@ fn response_hover_owns_every_response_row_but_not_the_prompt() {
     ] {
         assert_eq!(response_row_turn_id(&session, row), Some(turn_id));
     }
-    assert_eq!(response_row_turn_id(&session, WorkingIndicator), None);
 }
 
 #[test]
@@ -1332,7 +1330,6 @@ fn an_inline_checkpoint_keeps_followup_row_identity() {
         Message(1),
         ResponseFooter(turn_id, 1),
         Message(2),
-        WorkingIndicator,
     ];
     let with_checkpoint = previous.clone();
 
@@ -1891,55 +1888,52 @@ fn working_elapsed_stays_compact() {
     assert_eq!(format_working_elapsed(3_720), "1h 2m");
 }
 
-/// The working indicator is on screen for the whole live turn: from before
-/// the first chunk, below streamed content once chunks arrive, through the
-/// permission pause — and gone the moment the session stops being busy.
+/// The working indicator stays up for the whole live turn — before the first
+/// chunk, beside streamed content, through a permission pause — and goes away
+/// when the session stops being busy. It is not a list row: the dots would
+/// otherwise rebuild every visible row on each pulse.
 #[test]
-fn a_busy_turn_pins_the_working_indicator_after_the_last_row() {
+fn a_busy_turn_shows_the_working_indicator_beside_the_rows() {
     let mut session = AgentSession::new(Uuid::new_v4(), ProviderKind::Codex);
     let turn_id = session.begin_turn("Build it");
     session.status = SessionStatus::Working;
 
-    // No chunks yet: the indicator alone follows the prompt.
+    assert!(shows_working_indicator(&session));
     assert_eq!(
         folded_transcript_row_kinds(&session, &HashSet::new()),
-        vec![Message(0), WorkingIndicator]
+        vec![Message(0)]
     );
 
-    // Streamed content pushes it down, never off.
     session.push_message(MessageRole::Assistant, "Starting on it.");
-    assert_eq!(
-        folded_transcript_row_kinds(&session, &HashSet::new()),
-        vec![Message(0), Message(1), WorkingIndicator]
-    );
-
-    // A pending permission keeps the turn — and the indicator — alive.
-    session.status = SessionStatus::Waiting;
-    assert_eq!(
-        folded_transcript_row_kinds(&session, &HashSet::new()),
-        vec![Message(0), Message(1), WorkingIndicator]
-    );
-
-    // A driver error can fail the session while its last turn is still
-    // marked running. Busy-ness is the only input that moved, so the
-    // fingerprint must move with it or the stale indicator lingers.
-    session.status = SessionStatus::Working;
-    let busy_fingerprint = transcript_rows_fingerprint(&session, &HashSet::new());
-    session.status = SessionStatus::Failed;
+    assert!(shows_working_indicator(&session));
     assert_eq!(
         folded_transcript_row_kinds(&session, &HashSet::new()),
         vec![Message(0), Message(1)]
     );
-    assert_ne!(
+
+    session.status = SessionStatus::Waiting;
+    assert!(shows_working_indicator(&session));
+
+    // A driver error can fail the session while its last turn is still
+    // marked running. The rows stay put; only the indicator comes down, so
+    // the row fingerprint must not move.
+    session.status = SessionStatus::Working;
+    let busy_fingerprint = transcript_rows_fingerprint(&session, &HashSet::new());
+    session.status = SessionStatus::Failed;
+    assert!(!shows_working_indicator(&session));
+    assert_eq!(
+        folded_transcript_row_kinds(&session, &HashSet::new()),
+        vec![Message(0), Message(1)]
+    );
+    assert_eq!(
         transcript_rows_fingerprint(&session, &HashSet::new()),
-        busy_fingerprint,
-        "dropping the busy status changed the rows but not the fingerprint"
+        busy_fingerprint
     );
 
-    // A settled turn swaps the indicator for its final transcript shape.
     session.status = SessionStatus::Working;
     session.finish_active_turn(TurnStatus::Completed);
     session.status = SessionStatus::Idle;
+    assert!(!shows_working_indicator(&session));
     assert_eq!(
         folded_transcript_row_kinds(&session, &HashSet::new()),
         vec![Message(0), Message(1), ResponseFooter(turn_id, 1)]

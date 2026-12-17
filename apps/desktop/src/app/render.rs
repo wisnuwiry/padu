@@ -200,23 +200,57 @@ impl Padu {
             .into_any_element()
     }
 
-    /// [`PaduPane`] delegate for the transcript island.
-    pub(super) fn transcript_pane_content(
+    /// [`PaduPane`] delegate for the transcript list. Observes the root, so a
+    /// content commit rebuilds rows. The working-dots pulse does not notify
+    /// this entity.
+    ///
+    /// A cached view lays this element out as a root. The list sizes itself
+    /// with `flex_1`, which only stretches inside the flex column below. That
+    /// column has to live in here: wrapping the cached view from the outside
+    /// sizes the slot, then this root collapses to the zero flex basis and
+    /// the transcript paints nothing.
+    pub(super) fn transcript_body_content(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let chat_viewport_width = self.chat_viewport_width(window);
-        // The transcript's own element sizes itself with `flex_1`, which only
-        // stretches inside a flex parent. A cached pane lays its content out
-        // as a root, so give it that parent here or its height collapses to
-        // the zero flex basis.
         div()
             .size_full()
             .flex()
             .flex_col()
             .min_h_0()
             .child(self.render_transcript(window, chat_viewport_width, cx))
+            .into_any_element()
+    }
+
+    /// [`PaduPane`] delegate for the transcript island.
+    ///
+    /// The list and the working indicator are sibling cached views. Notifying
+    /// the indicator marks this pane dirty, but this render only places the
+    /// two entities. The list stays out of `dirty_views` and replays.
+    pub(super) fn transcript_pane_content(
+        &mut self,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let show_working = self.selected_session().is_some_and(shows_working_indicator);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .child(
+                self.transcript_body
+                    .clone()
+                    .cached(StyleRefinement::default().flex_1().min_h(sp(0.0)).w_full()),
+            )
+            .when(show_working, |element| {
+                element.child(self.working_indicator.clone().cached(
+                    // py(8) + the 22px row, matching a transcript row's box.
+                    StyleRefinement::default().w_full().h(sp(38.0)).flex_none(),
+                ))
+            })
             .into_any_element()
     }
 
