@@ -69,7 +69,9 @@ pub fn serve_configured(open: bool, auto_configure: bool) {
         true if door.is_some() => {}
         true => {
             std::thread::spawn(move || {
-                let Ok(rt) = tokio::runtime::Builder::new_multi_thread()
+                // Single-threaded runtime avoids spawning a full CPU-count
+                // worker pool for a low-traffic local loopback MCP endpoint.
+                let Ok(rt) = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
                 else {

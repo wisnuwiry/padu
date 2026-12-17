@@ -325,6 +325,10 @@ impl PersistedState {
         self.dirty_sessions.insert(id);
     }
 
+    pub fn is_session_dirty(&self, id: Uuid) -> bool {
+        self.dirty_sessions.contains(&id)
+    }
+
     pub fn push_session(&mut self, session: AgentSession) {
         self.dirty_sessions.insert(session.id);
         self.sessions.push(session);
@@ -1178,6 +1182,9 @@ struct Storage {
     /// wrote it, so a save only touches the messages that actually changed.
     /// See [`write_messages`].
     written_messages: HashMap<Uuid, HashMap<Uuid, u64>>,
+    /// Per session, the fingerprint of the last serialized `session_details`
+    /// JSON written on this connection so metadata-only saves skip multi-MB rewrites.
+    written_details: HashMap<Uuid, u64>,
     saved_projects: u64,
     saved_app_settings: u64,
     saved_app_state: u64,
@@ -1368,7 +1375,13 @@ impl StateStore {
         // WAL keeps a streaming save from blocking on readers, and NORMAL
         // sync is the right durability trade for per-second UI state.
         connection
-            .execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")
+            .execute_batch(
+                "PRAGMA journal_mode = WAL;
+                 PRAGMA synchronous = NORMAL;
+                 PRAGMA journal_size_limit = 4194304;
+                 PRAGMA wal_autocheckpoint = 250;
+                 PRAGMA cache_size = -4000;",
+            )
             .map_err(to_io_error)?;
         apply_migrations(&connection)?;
         Ok(connection)
@@ -1384,6 +1397,7 @@ impl StateStore {
                 connection: self.open()?,
                 persisted_sessions: HashSet::new(),
                 written_messages: HashMap::new(),
+                written_details: HashMap::new(),
                 saved_projects: 0,
                 saved_app_settings: 0,
                 saved_app_state: 0,
@@ -1602,6 +1616,7 @@ impl StateStore {
             // A fresh connection has written nothing yet. Sessions loaded here
             // are skeletons anyway, so the first save of one is a full write.
             written_messages: HashMap::new(),
+            written_details: HashMap::new(),
             saved_projects: 0,
             saved_app_settings: if app_settings_are_saved {
                 fingerprint(&serde_json::to_string(&app_settings).map_err(to_io_error)?)
@@ -1632,6 +1647,7 @@ impl StateStore {
                 connection: self.open()?,
                 persisted_sessions: HashSet::new(),
                 written_messages: HashMap::new(),
+                written_details: HashMap::new(),
                 saved_projects: 0,
                 saved_app_settings: 0,
                 saved_app_state: 0,
@@ -1717,6 +1733,7 @@ impl StateStore {
                 connection: self.open()?,
                 persisted_sessions: HashSet::new(),
                 written_messages: HashMap::new(),
+                written_details: HashMap::new(),
                 saved_projects: 0,
                 saved_app_settings: 0,
                 saved_app_state: 0,
@@ -1785,6 +1802,7 @@ impl StateStore {
         // does not leave this connection believing rows it never wrote are on
         // disk — which would make the next save skip them for good.
         let mut written_messages = Vec::new();
+        let mut written_details = Vec::new();
         for session in state
             .sessions
             .iter()
@@ -1813,15 +1831,19 @@ impl StateStore {
                 continue;
             }
             let data = session_data(session)?;
+            let data_fingerprint = fingerprint(&data);
             transaction
                 .execute(
                     UPSERT_SESSION,
                     rusqlite::params_from_iter(session_params(session)),
                 )
                 .map_err(to_io_error)?;
-            transaction
-                .execute(UPSERT_SESSION_DETAIL, params![session.id.to_string(), data])
-                .map_err(to_io_error)?;
+            if storage.written_details.get(&session.id).copied() != Some(data_fingerprint) {
+                transaction
+                    .execute(UPSERT_SESSION_DETAIL, params![session.id.to_string(), data])
+                    .map_err(to_io_error)?;
+                written_details.push((session.id, data_fingerprint));
+            }
             written_messages.push((
                 session.id,
                 write_messages(
@@ -1855,12 +1877,18 @@ impl StateStore {
                 .map_err(to_io_error)?;
             storage.persisted_sessions.remove(&id);
             storage.written_messages.remove(&id);
+            storage.written_details.remove(&id);
         }
 
         transaction.commit().map_err(to_io_error)?;
         // Now that the rows are durable, and not before.
         for (session_id, fingerprints) in written_messages {
             storage.written_messages.insert(session_id, fingerprints);
+        }
+        for (session_id, detail_fingerprint) in written_details {
+            storage
+                .written_details
+                .insert(session_id, detail_fingerprint);
         }
         state.dirty_sessions.clear();
         Ok(())

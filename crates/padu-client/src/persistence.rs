@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex as StdMutex};
+use std::thread::JoinHandle;
 
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
@@ -761,6 +762,10 @@ impl PersistedState {
         self.dirty_sessions.insert(id);
     }
 
+    pub fn is_session_dirty(&self, id: Uuid) -> bool {
+        self.dirty_sessions.contains(&id)
+    }
+
     pub fn push_session(&mut self, session: AgentSession) {
         self.dirty_sessions.insert(session.id);
         self.sessions.push(session);
@@ -1226,6 +1231,122 @@ pub fn load_or_create_app_settings() -> io::Result<AppSettings> {
     Ok(settings)
 }
 
+struct PendingLocalWrites {
+    app_settings: Option<(PathBuf, Vec<u8>)>,
+    app_state: Option<(PathBuf, Vec<u8>)>,
+    closed: bool,
+}
+
+/// Single background thread that coalesces local JSON file writes off the UI thread.
+struct LocalFileWriter {
+    shared: Arc<(StdMutex<PendingLocalWrites>, Condvar)>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl LocalFileWriter {
+    fn new() -> Self {
+        let shared = Arc::new((
+            StdMutex::new(PendingLocalWrites {
+                app_settings: None,
+                app_state: None,
+                closed: false,
+            }),
+            Condvar::new(),
+        ));
+        Self {
+            shared,
+            thread: Mutex::new(None),
+        }
+    }
+
+    fn ensure_started(&self) {
+        let mut handle = self.thread.lock();
+        if handle.is_some() {
+            return;
+        }
+        let shared = self.shared.clone();
+        if let Ok(join) = std::thread::Builder::new()
+            .name("padu-local-state-writer".into())
+            .spawn(move || run_local_file_writer(shared))
+        {
+            *handle = Some(join);
+        }
+    }
+
+    fn enqueue_app_settings(&self, path: PathBuf, data: Vec<u8>) {
+        self.ensure_started();
+        let (lock, condvar) = &*self.shared;
+        if let Ok(mut pending) = lock.lock() {
+            pending.app_settings = Some((path, data));
+            condvar.notify_one();
+        }
+    }
+
+    fn enqueue_app_state(&self, path: PathBuf, data: Vec<u8>) {
+        self.ensure_started();
+        let (lock, condvar) = &*self.shared;
+        if let Ok(mut pending) = lock.lock() {
+            pending.app_state = Some((path, data));
+            condvar.notify_one();
+        }
+    }
+
+    fn flush_and_stop(&self) {
+        let (lock, condvar) = &*self.shared;
+        if let Ok(mut pending) = lock.lock() {
+            pending.closed = true;
+            condvar.notify_one();
+        }
+        if let Some(join) = self.thread.lock().take() {
+            let _ = join.join();
+        }
+    }
+}
+
+impl Drop for LocalFileWriter {
+    fn drop(&mut self) {
+        self.flush_and_stop();
+    }
+}
+
+fn run_local_file_writer(shared: Arc<(StdMutex<PendingLocalWrites>, Condvar)>) {
+    let (lock, condvar) = &*shared;
+    loop {
+        let (settings, state, closed) = {
+            let Ok(mut pending) = lock.lock() else {
+                return;
+            };
+            while pending.app_settings.is_none() && pending.app_state.is_none() && !pending.closed {
+                pending = match condvar.wait(pending) {
+                    Ok(guard) => guard,
+                    Err(_) => return,
+                };
+            }
+            (
+                pending.app_settings.take(),
+                pending.app_state.take(),
+                pending.closed,
+            )
+        };
+        if let Some((path, data)) = settings {
+            let _ = write_bytes_atomically(&path, &data, true);
+        }
+        if let Some((path, data)) = state {
+            // UI layout state uses atomic temp-file + rename without F_FULLFSYNC
+            // to avoid stalling SSD write caches on routine state updates.
+            let _ = write_bytes_atomically(&path, &data, false);
+        }
+        if closed {
+            let Ok(pending) = lock.lock() else {
+                return;
+            };
+            if pending.app_settings.is_none() && pending.app_state.is_none() {
+                return;
+            }
+        }
+    }
+}
+
 /// Desktop state store: app files stay local, task data crosses RPC.
 pub struct StateStore {
     path: PathBuf,
@@ -1239,6 +1360,10 @@ pub struct StateStore {
     /// after a transient RPC failure must never turn the next ordinary save
     /// into a destructive replacement of the daemon database.
     task_state_loaded: AtomicBool,
+    saved_app_settings: Mutex<Option<Vec<u8>>>,
+    saved_app_state: Mutex<Option<Vec<u8>>>,
+    saved_projects_and_ids: Mutex<Option<(Vec<u8>, Vec<Uuid>)>>,
+    local_writer: LocalFileWriter,
 }
 
 impl StateStore {
@@ -1267,6 +1392,10 @@ impl StateStore {
             daemon,
             remote_default_cwd: Mutex::new(None),
             task_state_loaded: AtomicBool::new(false),
+            saved_app_settings: Mutex::new(None),
+            saved_app_state: Mutex::new(None),
+            saved_projects_and_ids: Mutex::new(None),
+            local_writer: LocalFileWriter::new(),
         }
     }
 
@@ -1396,20 +1525,33 @@ impl StateStore {
         state.projects = projects;
         state.sessions = sessions;
         let app_settings_missing = !self.app_settings_path.is_file();
-        if let Some(settings) = self.read_app_settings()? {
+        let loaded_app_settings = self.read_app_settings()?;
+        if let Some(settings) = loaded_app_settings.clone() {
             state.apply_app_settings(settings);
         }
         let app_state = read_app_state_file(&self.app_state_path);
         let app_state_missing = app_state.is_none();
-        if let Some(app_state) = app_state {
+        if let Some(app_state) = app_state.clone() {
             state.apply_app_state(app_state);
         }
         state.migrate_loaded();
         if app_settings_missing {
             let _ = self.write_app_settings(&state.app_settings());
+        } else if let Some(loaded) = loaded_app_settings
+            && let Ok(bytes) = serde_json::to_vec_pretty(&loaded)
+        {
+            *self.saved_app_settings.lock() = Some(bytes);
         }
         if app_state_missing {
             let _ = self.write_app_state(&state.app_state());
+        } else if let Some(loaded) = app_state
+            && let Ok(bytes) = serde_json::to_vec_pretty(&loaded)
+        {
+            *self.saved_app_state.lock() = Some(bytes);
+        }
+        let live_session_ids = state.sessions.iter().map(|session| session.id).collect();
+        if let Ok(projects_bytes) = serde_json::to_vec(&state.projects) {
+            *self.saved_projects_and_ids.lock() = Some((projects_bytes, live_session_ids));
         }
         Ok(state)
     }
@@ -1431,8 +1573,25 @@ impl StateStore {
     }
 
     pub fn save(&self, state: &mut PersistedState) -> io::Result<()> {
-        self.write_app_settings(&state.app_settings())?;
-        self.write_app_state(&state.app_state())?;
+        let settings_bytes =
+            serde_json::to_vec_pretty(&state.app_settings()).map_err(to_io_error)?;
+        {
+            let mut cached = self.saved_app_settings.lock();
+            if cached.as_deref() != Some(settings_bytes.as_slice()) {
+                self.local_writer
+                    .enqueue_app_settings(self.app_settings_path.clone(), settings_bytes.clone());
+                *cached = Some(settings_bytes);
+            }
+        }
+        let app_state_bytes = serde_json::to_vec_pretty(&state.app_state()).map_err(to_io_error)?;
+        {
+            let mut cached = self.saved_app_state.lock();
+            if cached.as_deref() != Some(app_state_bytes.as_slice()) {
+                self.local_writer
+                    .enqueue_app_state(self.app_state_path.clone(), app_state_bytes.clone());
+                *cached = Some(app_state_bytes);
+            }
+        }
         if !self.task_state_loaded.load(Ordering::Acquire) {
             return Err(io::Error::new(
                 io::ErrorKind::NotConnected,
@@ -1440,13 +1599,23 @@ impl StateStore {
             ));
         }
         let dirty_ids = state.dirty_sessions.clone();
-        let sessions = state
+        let sessions: Vec<AgentSession> = state
             .sessions
             .iter()
             .filter(|session| dirty_ids.contains(&session.id))
             .cloned()
             .collect();
-        let live_session_ids = state.sessions.iter().map(|session| session.id).collect();
+        let live_session_ids: Vec<Uuid> = state.sessions.iter().map(|session| session.id).collect();
+        let projects_bytes = serde_json::to_vec(&state.projects).map_err(to_io_error)?;
+        let projects_or_ids_changed = {
+            let cached = self.saved_projects_and_ids.lock();
+            cached.as_ref().is_none_or(|(prev_projects, prev_ids)| {
+                prev_projects != &projects_bytes || prev_ids != &live_session_ids
+            })
+        };
+        if sessions.is_empty() && !projects_or_ids_changed {
+            return Ok(());
+        }
         self.daemon
             .client()
             .notify(
@@ -1454,11 +1623,12 @@ impl StateStore {
                 Uuid::nil(),
                 Command::SaveTaskState {
                     projects: state.projects.clone(),
-                    live_session_ids,
+                    live_session_ids: live_session_ids.clone(),
                     sessions,
                 },
             )
             .map_err(to_io_error)?;
+        *self.saved_projects_and_ids.lock() = Some((projects_bytes, live_session_ids));
         state.dirty_sessions.clear();
         Ok(())
     }
@@ -1492,11 +1662,17 @@ impl StateStore {
     }
 
     pub fn write_app_settings(&self, settings: &AppSettings) -> io::Result<()> {
-        write_json_atomically(&self.app_settings_path, settings)
+        let data = serde_json::to_vec_pretty(settings).map_err(to_io_error)?;
+        write_bytes_atomically(&self.app_settings_path, &data, true)?;
+        *self.saved_app_settings.lock() = Some(data);
+        Ok(())
     }
 
     fn write_app_state(&self, state: &AppState) -> io::Result<()> {
-        write_json_atomically(&self.app_state_path, state)
+        let data = serde_json::to_vec_pretty(state).map_err(to_io_error)?;
+        write_bytes_atomically(&self.app_state_path, &data, false)?;
+        *self.saved_app_state.lock() = Some(data);
+        Ok(())
     }
 }
 
@@ -1567,18 +1743,24 @@ pub fn sidebar_groups(
 }
 
 fn write_json_atomically(path: &Path, value: &impl Serialize) -> io::Result<()> {
+    let data = serde_json::to_vec_pretty(value).map_err(to_io_error)?;
+    write_bytes_atomically(path, &data, true)
+}
+
+fn write_bytes_atomically(path: &Path, data: &[u8], durable: bool) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let data = serde_json::to_vec_pretty(value).map_err(to_io_error)?;
     let temporary = path.with_extension("json.tmp");
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     options.mode(0o600);
     let mut file = options.open(&temporary)?;
-    file.write_all(&data)?;
-    file.sync_all()?;
+    file.write_all(data)?;
+    if durable {
+        file.sync_all()?;
+    }
     fs::rename(&temporary, path)?;
     #[cfg(unix)]
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
