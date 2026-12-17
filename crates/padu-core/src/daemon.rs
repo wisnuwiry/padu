@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use crate::{
@@ -28,12 +29,19 @@ use padu_protocol::kanban::{Task, TaskStatus, TaskSummary, TaskWorkspaceKind};
 use padu_protocol::model::ProviderSessionHistory;
 use padu_protocol::provider_session::{ProviderSessionFork, ProviderSessionForkRequest};
 
+/// Maximum number of idle, non-running sessions whose full transcript detail
+/// stays hydrated in daemon memory; colder sessions dehydrate back to their
+/// list projection and re-hydrate from SQLite on demand.
+const MAX_DAEMON_HYDRATED_SESSIONS: usize = 4;
+
 pub struct PaduBackend {
     sessions: Mutex<HashMap<Uuid, (Uuid, DriverHandle)>>,
     terminals: Mutex<HashMap<Uuid, (Uuid, crate::terminal::DaemonTerminal)>>,
     settings: DaemonSettingsStore,
     task_store: StateStore,
     task_state: Mutex<PersistedState>,
+    hydrated_session_lru: Mutex<HashMap<Uuid, u64>>,
+    hydrated_session_tick: AtomicU64,
     removed_session_ids: Mutex<HashSet<Uuid>>,
     composer_drafts: ComposerDraftStore,
     attachments: AttachmentStore,
@@ -70,6 +78,8 @@ impl PaduBackend {
             settings,
             task_store,
             task_state: Mutex::new(task_state),
+            hydrated_session_lru: Mutex::new(HashMap::new()),
+            hydrated_session_tick: AtomicU64::new(0),
             removed_session_ids: Mutex::new(HashSet::new()),
             composer_drafts,
             attachments,
@@ -80,6 +90,45 @@ impl PaduBackend {
             usage_rates_dir,
             default_cwd: std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")),
         })
+    }
+
+    fn touch_hydrated_session(&self, session_id: Uuid) {
+        let tick = self.hydrated_session_tick.fetch_add(1, Ordering::Relaxed) + 1;
+        self.hydrated_session_lru.lock().insert(session_id, tick);
+    }
+
+    fn evict_cold_session_details(
+        &self,
+        state: &mut PersistedState,
+        active_runtime_ids: &HashSet<Uuid>,
+    ) {
+        let mut lru = self.hydrated_session_lru.lock();
+        let mut evictable: Vec<(u64, usize, Uuid)> = Vec::new();
+        let mut hydrated_total = 0usize;
+        for (index, session) in state.sessions.iter().enumerate() {
+            if !session.detail_loaded {
+                continue;
+            }
+            hydrated_total += 1;
+            if active_runtime_ids.contains(&session.id)
+                || session.is_busy()
+                || state.is_session_dirty(session.id)
+                || !session.has_started()
+            {
+                continue;
+            }
+            let last_used = lru.get(&session.id).copied().unwrap_or(0);
+            evictable.push((last_used, index, session.id));
+        }
+        if hydrated_total <= MAX_DAEMON_HYDRATED_SESSIONS || evictable.is_empty() {
+            return;
+        }
+        evictable.sort_unstable_by_key(|(last_used, _, _)| *last_used);
+        let to_evict = hydrated_total - MAX_DAEMON_HYDRATED_SESSIONS;
+        for (_, index, session_id) in evictable.into_iter().take(to_evict) {
+            state.sessions[index] = state.sessions[index].list_projection();
+            lru.remove(&session_id);
+        }
     }
 
     /// Keeps legacy `DaemonSettings.disabled_providers` derived from the
@@ -807,6 +856,7 @@ impl Backend for PaduBackend {
                 });
                 for session_id in &saved_ids {
                     state.mark_session_dirty(*session_id);
+                    self.touch_hydrated_session(*session_id);
                 }
                 self.task_store.save(&mut state)?;
                 let sessions = saved_ids
@@ -819,6 +869,8 @@ impl Backend for PaduBackend {
                             .cloned()
                     })
                     .collect();
+                let active_runtime_ids: HashSet<Uuid> = active_runtimes.keys().copied().collect();
+                self.evict_cold_session_details(&mut state, &active_runtime_ids);
                 Ok(ResponsePayload::TaskStateSaved { sessions })
             }
             Command::SetSessionPinned { pinned } => {
@@ -919,9 +971,12 @@ impl Backend for PaduBackend {
                 }
                 let removed = self.sessions.lock().remove(&session_id);
                 drop(removed);
+                self.hydrated_session_lru.lock().remove(&session_id);
                 Ok(ResponsePayload::Ack)
             }
             Command::HydrateSession { session_id } => {
+                let active_runtime_ids: HashSet<Uuid> =
+                    self.sessions.lock().keys().copied().collect();
                 let mut state = self.task_state.lock();
                 let session = if let Some(session) = state
                     .sessions
@@ -932,7 +987,10 @@ impl Backend for PaduBackend {
                     if let Some(cursor) = session.provider_cursor.as_mut() {
                         crate::model::resolve_cursor_session_file(cursor);
                     }
-                    Some(session.clone())
+                    let hydrated = session.clone();
+                    self.touch_hydrated_session(session_id);
+                    self.evict_cold_session_details(&mut state, &active_runtime_ids);
+                    Some(hydrated)
                 } else {
                     None
                 };

@@ -2755,6 +2755,7 @@ impl Padu {
             })
             .map(|(session_id, _)| *session_id)
             .collect::<Vec<_>>();
+        let reaped = !idle.is_empty();
         for session_id in idle {
             // Idle reaping is an explicit daemon-runtime release. Merely
             // dropping a client attachment must not stop work observed by a
@@ -2762,6 +2763,9 @@ impl Padu {
             if let Some(runtime) = self.runtimes.remove(&session_id) {
                 runtime.driver.close();
             }
+        }
+        if reaped {
+            self.evict_cold_session_details(MAX_HYDRATED_SESSIONS);
         }
     }
 

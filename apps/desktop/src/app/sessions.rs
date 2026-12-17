@@ -137,6 +137,10 @@ impl Padu {
                         } else {
                             false
                         };
+                        if replaced {
+                            padu.touch_session_detail_lru(session_id);
+                            padu.evict_cold_session_details(MAX_HYDRATED_SESSIONS);
+                        }
                         let pending = padu
                             .pending_session_activation
                             .filter(|pending| pending.session_id == session_id);
@@ -176,6 +180,10 @@ impl Padu {
         self.state.selected_session = Some(session_id);
         self.unread_completed_sessions.remove(&session_id);
         self.task_switcher.record_access(session_id);
+        self.touch_session_detail_lru(session_id);
+        if session_changed {
+            self.evict_cold_session_details(MAX_HYDRATED_SESSIONS);
+        }
         if let Some((
             project_id,
             provider,
@@ -1009,6 +1017,9 @@ impl Padu {
         drop(activity_markdown);
         self.reasoning_window_starts.borrow_mut().clear();
         self.activity_scroll_viewports.borrow_mut().clear();
+        self.activity_diffs.borrow_mut().clear();
+        self.activity_diff_viewports.borrow_mut().clear();
+        self.activity_section_flats.borrow_mut().clear();
         self.menus.borrow_mut().clear();
         self.message_edit = None;
         self.hide_toast();
@@ -1017,6 +1028,75 @@ impl Padu {
         self.transcript_anchor.set(None);
         self.transcript_anchor_end_space.set(Pixels::ZERO);
         self.transcript_anchor_following.set(false);
+    }
+
+    pub(super) fn touch_session_detail_lru(&mut self, session_id: Uuid) {
+        self.session_detail_tick = self.session_detail_tick.wrapping_add(1);
+        self.session_detail_lru
+            .insert(session_id, self.session_detail_tick);
+    }
+
+    /// Dehydrates the coldest idle, clean, non-selected sessions back to list
+    /// skeletons so multi-MB transcript histories do not accumulate unboundedly
+    /// across long desktop sessions.
+    pub(super) fn evict_cold_session_details(&mut self, keep_limit: usize) {
+        let mut hydrated_total = 0usize;
+        let mut evictable: Vec<(u64, usize, Uuid)> = Vec::new();
+        for (index, session) in self.state.sessions.iter().enumerate() {
+            if !session.detail_loaded {
+                continue;
+            }
+            hydrated_total += 1;
+            if Some(session.id) == self.state.selected_session
+                || session.status.is_busy()
+                || !session.has_started()
+                || self.state.is_session_dirty(session.id)
+                || self.runtimes.contains_key(&session.id)
+                || self.session_has_live_background_work(session.id)
+                || self.submission_preparations.contains(&session.id)
+                || self.response_fork_preparations.contains_key(&session.id)
+            {
+                continue;
+            }
+            let last_used = self
+                .session_detail_lru
+                .get(&session.id)
+                .copied()
+                .unwrap_or(0);
+            evictable.push((last_used, index, session.id));
+        }
+        if hydrated_total <= keep_limit || evictable.is_empty() {
+            return;
+        }
+        evictable.sort_unstable_by_key(|(last_used, _, _)| *last_used);
+        let to_evict = hydrated_total - keep_limit;
+        let mut message_markdown = self.message_markdown.borrow_mut();
+        for (_, index, session_id) in evictable.into_iter().take(to_evict) {
+            for message in &self.state.sessions[index].messages {
+                message_markdown.remove(&message.id);
+            }
+            self.state.sessions[index] = self.state.sessions[index].list_projection();
+            self.session_detail_lru.remove(&session_id);
+        }
+    }
+
+    /// Trims non-selected caches when the main window loses focus while keeping
+    /// the visible selected session intact so side-by-side viewing never reparses.
+    pub(super) fn trim_cold_memory_on_deactivate(&mut self) {
+        self.evict_cold_session_details(2);
+        self.trim_cold_right_panel_editors(1);
+        let selected_message_ids: HashSet<Uuid> = self
+            .selected_session()
+            .map(|session| session.messages.iter().map(|message| message.id).collect())
+            .unwrap_or_default();
+        let mut message_markdown = self.message_markdown.borrow_mut();
+        let cached_bytes: usize = message_markdown
+            .values()
+            .map(md::render::MarkdownView::source_len)
+            .sum();
+        if cached_bytes > 128 * 1024 {
+            message_markdown.retain(|id, _| selected_message_ids.contains(id));
+        }
     }
 
     pub(super) fn reset_session_runtime(&mut self, session_id: Uuid) {

@@ -135,7 +135,17 @@ const IDLE_SESSION_SWEEP_INTERVAL: Duration = Duration::from_secs(60);
 const BACKGROUND_WORK_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 const BACKGROUND_WORK_TICK_INTERVAL: Duration = Duration::from_secs(1);
 const PLAN_USAGE_MAINTENANCE_INTERVAL: Duration = Duration::from_secs(30);
-const STREAM_SAVE_INTERVAL: Duration = Duration::from_secs(1);
+/// Cadence for mid-stream state snapshots. Settled turns, cancellations, and
+/// session switches still force an immediate save; 4 s cuts full-session
+/// serialization and SQLite WAL traffic during active streaming by 75%.
+const STREAM_SAVE_INTERVAL: Duration = Duration::from_secs(4);
+/// Maximum number of sessions whose full transcript detail stays hydrated in
+/// desktop memory; colder idle sessions dehydrate back to list skeletons and
+/// re-hydrate asynchronously from the local daemon on demand.
+const MAX_HYDRATED_SESSIONS: usize = 4;
+/// Maximum number of stashed right-panel session states allowed to retain clean
+/// file editor entities; dirty editors are never evicted.
+const MAX_CACHED_RIGHT_PANEL_EDITOR_SESSIONS: usize = 3;
 /// Zed keeps status toasts on screen for ten seconds, pausing the countdown
 /// while the pointer is over the toast so a long message remains readable.
 const DEFAULT_TOAST_DURATION: Duration = Duration::from_secs(5);
@@ -1644,6 +1654,9 @@ pub struct Padu {
     pending_queue_drains: Vec<Uuid>,
     stream_state_dirty: bool,
     last_stream_save: Instant,
+    /// Monotonic access recency per hydrated session for LRU detail eviction.
+    session_detail_lru: HashMap<Uuid, u64>,
+    session_detail_tick: u64,
     /// User expansion overrides keyed by persisted transcript block index.
     activities_expanded: HashMap<usize, bool>,
     /// Activity groups the user has reopened past the four-row preview. Runtime
@@ -3316,6 +3329,8 @@ impl Padu {
                     if this.settings_page == Some(SettingsPage::Notifications) {
                         this.check_and_update_notification_permission(cx);
                     }
+                } else {
+                    this.trim_cold_memory_on_deactivate();
                 }
             })
             .detach();
@@ -3996,6 +4011,8 @@ impl Padu {
                 pending_queue_drains: Vec::new(),
                 stream_state_dirty: false,
                 last_stream_save: Instant::now(),
+                session_detail_lru: HashMap::new(),
+                session_detail_tick: 0,
                 activities_expanded: HashMap::new(),
                 activities_show_all: HashSet::new(),
                 expanded_activity_items: HashMap::new(),
