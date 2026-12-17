@@ -1,7 +1,7 @@
 /** Shared semantics for quoting a selected assistant reply into the composer. */
 
-/** Two genuinely empty lines between blocks of the draft. */
-export const QUOTE_GAP = '\n\n\n'
+/** Two line breaks — pressing return twice — between blocks of the draft. */
+export const QUOTE_GAP = '\n\n'
 
 /** A Markdown block quote of `selected`, prefixed line by line. */
 export function quoteText(selected: string): string {
@@ -12,8 +12,8 @@ export function quoteText(selected: string): string {
 }
 
 /**
- * Append a quoted selection to a composer draft: two blank lines before it
- * when the draft already has content, and two blank lines after it so the caret
+ * Append a quoted selection to a composer draft: one blank line before it
+ * when the draft already has content, and two line breaks after it so the caret
  * lands on a fresh line. Trailing whitespace is normalized first, so repeated
  * quotes never pile up blank lines.
  */

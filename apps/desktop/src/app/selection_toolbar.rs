@@ -18,8 +18,8 @@ use crate::ui::Button;
 pub(super) const COMPOSER_DEFAULT_MAX_HEIGHT: f32 = 300.0;
 pub(super) const COMPOSER_MIN_HEIGHT: f32 = 96.0;
 pub(super) const COMPOSER_MAX_HEIGHT_LIMIT: f32 = 600.0;
-/// A paragraph gap (two genuinely empty lines) between blocks of the draft.
-const TWO_BLANK_LINES: &str = "\n\n\n";
+/// Two line breaks — pressing return twice — between blocks of the draft.
+const TWO_BLANK_LINES: &str = "\n\n";
 
 /// A Markdown block quote of `selected`, prefixed line by line so a multi-line
 /// drag stays inside one quote instead of quoting only its first line.
@@ -38,8 +38,8 @@ pub(super) fn quote_text(selected: &str) -> String {
         .join("\n")
 }
 
-/// Append a quoted selection to a composer draft: two blank lines before it
-/// when the draft already has content, and two blank lines after it so the
+/// Append a quoted selection to a composer draft: one blank line before it
+/// when the draft already has content, and two line breaks after it so the
 /// caret lands on a fresh line. Trailing whitespace is normalized first, so
 /// repeated quotes never pile up blank lines.
 pub(super) fn append_quote(existing: &str, selected: &str) -> String {
@@ -276,25 +276,25 @@ mod tests {
     }
 
     #[test]
-    fn first_quote_ends_on_two_blank_lines() {
-        assert_eq!(append_quote("", "hello"), "> hello\n\n\n");
+    fn first_quote_ends_after_two_returns() {
+        assert_eq!(append_quote("", "hello"), "> hello\n\n");
     }
 
     #[test]
-    fn later_quotes_are_separated_by_two_blank_lines() {
+    fn later_quotes_are_separated_by_one_blank_line() {
         let first = append_quote("", "hello");
         let with_reply = format!("{first}my reply");
         assert_eq!(
             append_quote(&with_reply, "world"),
-            "> hello\n\n\nmy reply\n\n\n> world\n\n\n"
+            "> hello\n\nmy reply\n\n> world\n\n"
         );
     }
 
     #[test]
     fn trailing_blank_lines_do_not_accumulate() {
         assert_eq!(
-            append_quote("> hello\n\n\n   \n", "again"),
-            "> hello\n\n\n> again\n\n\n"
+            append_quote("> hello\n\n   \n", "again"),
+            "> hello\n\n> again\n\n"
         );
     }
 }
