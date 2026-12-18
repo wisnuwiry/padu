@@ -101,19 +101,20 @@ impl PaduBackend {
         &self,
         state: &mut PersistedState,
         active_runtime_ids: &HashSet<Uuid>,
+        protected_session_id: Option<Uuid>,
     ) {
         let mut lru = self.hydrated_session_lru.lock();
         let mut evictable: Vec<(u64, usize, Uuid)> = Vec::new();
         let mut hydrated_total = 0usize;
         for (index, session) in state.sessions.iter().enumerate() {
-            if !session.detail_loaded {
+            if !session.detail_loaded || !session.has_started() {
                 continue;
             }
             hydrated_total += 1;
-            if active_runtime_ids.contains(&session.id)
+            if Some(session.id) == protected_session_id
+                || active_runtime_ids.contains(&session.id)
                 || session.is_busy()
                 || state.is_session_dirty(session.id)
-                || !session.has_started()
             {
                 continue;
             }
@@ -721,15 +722,34 @@ impl Backend for PaduBackend {
                     crate::model::ProviderKind::OpenCode => {
                         crate::usage::fetch_opencode_go_plan_usage()?
                     }
+                    // Cursor CLI and Grok Build bill one account. Grok still
+                    // falls back to the older `x.ai/billing` probe when that
+                    // account has no CLI token.
+                    crate::model::ProviderKind::Cursor => {
+                        Some(crate::usage::fetch_cursor_plan_usage()?)
+                    }
                     crate::model::ProviderKind::Grok => {
-                        ensure_shell_environment();
-                        let probe = match binary_override.as_deref() {
-                            override_value => {
-                                crate::model::provider_probe(provider, override_value)
+                        match crate::usage::fetch_cursor_plan_usage() {
+                            Ok(usage) => Some(usage),
+                            Err(error)
+                                if error
+                                    .downcast_ref::<crate::usage::CursorNotSignedIn>()
+                                    .is_some() =>
+                            {
+                                ensure_shell_environment();
+                                let probe = crate::model::provider_probe(
+                                    provider,
+                                    binary_override.as_deref(),
+                                );
+                                match probe.path {
+                                    Some(binary) => {
+                                        Some(crate::usage::fetch_grok_plan_usage(&binary)?)
+                                    }
+                                    None => return Err(error),
+                                }
                             }
-                        };
-                        let binary = probe.path.ok_or_else(|| anyhow!("grok is not installed"))?;
-                        Some(crate::usage::fetch_grok_plan_usage(&binary)?)
+                            Err(error) => return Err(error),
+                        }
                     }
                     _ => bail!("provider has no plan usage fetcher"),
                 };
@@ -816,6 +836,7 @@ impl Backend for PaduBackend {
                     .iter()
                     .map(|session| session.id)
                     .collect::<Vec<_>>();
+                let mut updated_ids = Vec::with_capacity(sessions.len());
                 for mut session in sessions {
                     if let Some(cursor) = session.provider_cursor.as_mut() {
                         crate::model::resolve_cursor_session_file(cursor);
@@ -825,6 +846,18 @@ impl Backend for PaduBackend {
                         .iter_mut()
                         .find(|existing| existing.id == session.id)
                     {
+                        // Hydrate a dehydrated daemon skeleton before comparing
+                        // cursors or preserving checkpoints so cold eviction
+                        // cannot weaken staleness detection or lose snapshots.
+                        if !existing.detail_loaded {
+                            self.task_store.hydrate(existing)?;
+                        }
+                        // Never allow an empty (unstarted or accidentally
+                        // serialized skeleton) payload to overwrite a started
+                        // session's transcript or clear its detail fields.
+                        if existing.has_started() && !session.has_started() {
+                            continue;
+                        }
                         if session_projection_precedes(
                             existing,
                             &session,
@@ -835,15 +868,48 @@ impl Backend for PaduBackend {
                             preserve_daemon_checkpoints(existing, &mut session);
                             let pinned_at = existing.pinned_at;
                             let archived_at = existing.archived_at;
+                            // Seen only moves forward. A full save from another
+                            // client can omit the field or carry an older mark.
+                            let last_seen_reply_at =
+                                match (existing.last_seen_reply_at, session.last_seen_reply_at) {
+                                    (Some(current), Some(incoming_seen)) => {
+                                        Some(current.max(incoming_seen))
+                                    }
+                                    (current, incoming_seen) => current.or(incoming_seen),
+                                };
+                            let last_user_preview = if session
+                                .last_user_preview
+                                .as_ref()
+                                .is_some_and(|preview| !preview.is_empty())
+                            {
+                                session.last_user_preview.clone()
+                            } else {
+                                existing.last_user_preview.clone()
+                            };
+                            let last_assistant_preview = if session
+                                .last_assistant_preview
+                                .as_ref()
+                                .is_some_and(|preview| !preview.is_empty())
+                            {
+                                session.last_assistant_preview.clone()
+                            } else {
+                                existing.last_assistant_preview.clone()
+                            };
                             *existing = session;
                             // Pin/archive metadata is mutated only through the
-                            // daemon-owned commands below. A stale full-session
-                            // save must never undo a concurrent metadata change.
+                            // daemon-owned commands below. A full-session save
+                            // must never undo a concurrent metadata change.
                             existing.pinned_at = pinned_at;
                             existing.archived_at = archived_at;
+                            existing.last_seen_reply_at = last_seen_reply_at;
+                            existing.last_user_preview = last_user_preview;
+                            existing.last_assistant_preview = last_assistant_preview;
                         }
+                        updated_ids.push(existing.id);
                     } else {
+                        let id = session.id;
                         state.sessions.push(session);
+                        updated_ids.push(id);
                     }
                 }
                 let used_project_ids = state
@@ -854,7 +920,7 @@ impl Backend for PaduBackend {
                 state.projects.retain(|project| {
                     !project.is_projectless() || used_project_ids.contains(&project.id)
                 });
-                for session_id in &saved_ids {
+                for session_id in &updated_ids {
                     state.mark_session_dirty(*session_id);
                     self.touch_hydrated_session(*session_id);
                 }
@@ -870,7 +936,7 @@ impl Backend for PaduBackend {
                     })
                     .collect();
                 let active_runtime_ids: HashSet<Uuid> = active_runtimes.keys().copied().collect();
-                self.evict_cold_session_details(&mut state, &active_runtime_ids);
+                self.evict_cold_session_details(&mut state, &active_runtime_ids, None);
                 Ok(ResponsePayload::TaskStateSaved { sessions })
             }
             Command::SetSessionPinned { pinned } => {
@@ -896,6 +962,26 @@ impl Backend for PaduBackend {
                     if changed {
                         session.pinned_at = next;
                     }
+                    (changed, session.list_projection())
+                };
+                if changed {
+                    state.mark_session_dirty(session_id);
+                    self.task_store.save(&mut state)?;
+                }
+                Ok(ResponsePayload::SessionMetadataUpdated {
+                    session: projection,
+                })
+            }
+            Command::MarkSessionSeen => {
+                let mut state = self.task_state.lock();
+                let index = state
+                    .sessions
+                    .iter()
+                    .position(|session| session.id == session_id)
+                    .ok_or_else(|| anyhow!("session not found: {session_id}"))?;
+                let (changed, projection) = {
+                    let session = &mut state.sessions[index];
+                    let changed = session.mark_reply_seen();
                     (changed, session.list_projection())
                 };
                 if changed {
@@ -943,6 +1029,30 @@ impl Backend for PaduBackend {
                     session: projection,
                 })
             }
+            Command::RenameSession { title } => {
+                let trimmed = title.trim();
+                if trimmed.is_empty() {
+                    bail!("session title cannot be empty");
+                }
+                let mut state = self.task_state.lock();
+                let index = state
+                    .sessions
+                    .iter()
+                    .position(|session| session.id == session_id)
+                    .ok_or_else(|| anyhow!("session not found: {session_id}"))?;
+                let (changed, projection) = {
+                    let session = &mut state.sessions[index];
+                    let changed = session.set_title(trimmed);
+                    (changed, session.list_projection())
+                };
+                if changed {
+                    state.mark_session_dirty(session_id);
+                    self.task_store.save(&mut state)?;
+                }
+                Ok(ResponsePayload::SessionMetadataUpdated {
+                    session: projection,
+                })
+            }
             Command::RemoveSession => {
                 {
                     let mut state = self.task_state.lock();
@@ -967,6 +1077,7 @@ impl Backend for PaduBackend {
                             state.projects.retain(|project| project.id != project_id);
                         }
                     }
+                    self.task_store.delete_session(session_id)?;
                     self.task_store.save(&mut state)?;
                 }
                 let removed = self.sessions.lock().remove(&session_id);
@@ -989,7 +1100,11 @@ impl Backend for PaduBackend {
                     }
                     let hydrated = session.clone();
                     self.touch_hydrated_session(session_id);
-                    self.evict_cold_session_details(&mut state, &active_runtime_ids);
+                    self.evict_cold_session_details(
+                        &mut state,
+                        &active_runtime_ids,
+                        Some(session_id),
+                    );
                     Some(hydrated)
                 } else {
                     None
@@ -1595,7 +1710,25 @@ fn merge_stale_session_metadata(existing: &mut AgentSession, incoming: AgentSess
         existing.agent_preset = incoming.agent_preset;
         existing.updated_at = incoming.updated_at;
         existing.last_reply_at = incoming.last_reply_at.or(existing.last_reply_at);
+        if incoming
+            .last_user_preview
+            .as_ref()
+            .is_some_and(|preview| !preview.is_empty())
+        {
+            existing.last_user_preview = incoming.last_user_preview;
+        }
+        if incoming
+            .last_assistant_preview
+            .as_ref()
+            .is_some_and(|preview| !preview.is_empty())
+        {
+            existing.last_assistant_preview = incoming.last_assistant_preview;
+        }
     }
+    existing.last_seen_reply_at = match (existing.last_seen_reply_at, incoming.last_seen_reply_at) {
+        (Some(current), Some(incoming_seen)) => Some(current.max(incoming_seen)),
+        (current, incoming_seen) => current.or(incoming_seen),
+    };
     // Pin/archive metadata is daemon-authoritative and is intentionally not
     // copied from a stale client projection.
     for queued in incoming.queued_messages {
@@ -2519,6 +2652,8 @@ fn handle_driver_command(
         | Command::RemoveSession
         | Command::SetSessionPinned { .. }
         | Command::SetSessionArchived { .. }
+        | Command::MarkSessionSeen
+        | Command::RenameSession { .. }
         | Command::HydrateSession { .. }
         | Command::GetSidebarGroups { .. }
         | Command::SearchSessionMessages { .. }
@@ -3500,6 +3635,399 @@ mod tests {
             .mark_task_done_from_external_signal(review.id, &sink)
             .unwrap();
         assert_eq!(done.status, TaskStatus::Done);
+
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn save_task_state_rejects_empty_overwrite_of_dehydrated_started_session() {
+        let (dir, backend, hub, _rx, project) = test_daemon();
+        let sink = hub.event_sink(Uuid::new_v4(), Uuid::new_v4());
+
+        let mut session = AgentSession::new(project.id, ProviderKind::Codex);
+        session.begin_turn("Important conversation");
+        session.push_message(crate::model::MessageRole::Assistant, "Do not erase me");
+        session.finish_active_turn(crate::model::TurnStatus::Completed);
+        let session_id = session.id;
+
+        backend
+            .handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id: Uuid::nil(),
+                    runtime_id: Uuid::nil(),
+                    command: Command::SaveTaskState {
+                        projects: vec![project.clone()],
+                        live_session_ids: vec![session_id],
+                        sessions: vec![session.clone()],
+                    },
+                },
+                sink.clone(),
+            )
+            .unwrap();
+
+        // Dehydrate the session inside daemon memory to mirror cold eviction.
+        {
+            let mut state = backend.task_state.lock();
+            let entry = state
+                .sessions
+                .iter_mut()
+                .find(|s| s.id == session_id)
+                .unwrap();
+            *entry = entry.list_projection();
+            assert!(!entry.detail_loaded);
+        }
+
+        // Simulate a buggy client serializing a list skeleton over JSON so
+        // `detail_loaded` deserializes as `true` with empty messages/turns and
+        // the same `updated_at`.
+        let wire_skeleton: AgentSession =
+            serde_json::from_str(&serde_json::to_string(&session.list_projection()).unwrap())
+                .unwrap();
+        assert!(wire_skeleton.detail_loaded);
+        assert!(!wire_skeleton.has_started());
+
+        backend
+            .handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id: Uuid::nil(),
+                    runtime_id: Uuid::nil(),
+                    command: Command::SaveTaskState {
+                        projects: vec![project],
+                        live_session_ids: vec![session_id],
+                        sessions: vec![wire_skeleton],
+                    },
+                },
+                sink.clone(),
+            )
+            .unwrap();
+
+        // Hydrate via daemon command and verify transcript survived intact.
+        let ResponsePayload::Session {
+            session: Some(hydrated),
+        } = backend
+            .handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id: Uuid::nil(),
+                    runtime_id: Uuid::nil(),
+                    command: Command::HydrateSession { session_id },
+                },
+                sink,
+            )
+            .unwrap()
+        else {
+            panic!("expected hydrated session");
+        };
+        assert!(hydrated.has_started());
+        assert!(
+            hydrated
+                .messages
+                .iter()
+                .any(|m| m.content == "Do not erase me")
+        );
+
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn save_task_state_hydrates_dehydrated_session_to_preserve_checkpoints() {
+        let (dir, backend, hub, _rx, project) = test_daemon();
+        let sink = hub.event_sink(Uuid::new_v4(), Uuid::new_v4());
+
+        let mut session = AgentSession::new(project.id, ProviderKind::Codex);
+        session.begin_turn("Turn with checkpoint");
+        session.push_message(crate::model::MessageRole::Assistant, "done");
+        session.finish_active_turn(crate::model::TurnStatus::Completed);
+        session.turns[0].checkpoint = Some(crate::model::Checkpoint {
+            turn_count: 1,
+            git_ref: "refs/padu/checkpoints/test".into(),
+            status: crate::model::CheckpointStatus::Ready,
+            files: Vec::new(),
+            additions: 1,
+            deletions: 0,
+            created_at: 100,
+        });
+        let session_id = session.id;
+
+        backend
+            .handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id: Uuid::nil(),
+                    runtime_id: Uuid::nil(),
+                    command: Command::SaveTaskState {
+                        projects: vec![project.clone()],
+                        live_session_ids: vec![session_id],
+                        sessions: vec![session.clone()],
+                    },
+                },
+                sink.clone(),
+            )
+            .unwrap();
+
+        // Dehydrate in daemon memory so `existing.turns` is empty before the next save.
+        {
+            let mut state = backend.task_state.lock();
+            let entry = state
+                .sessions
+                .iter_mut()
+                .find(|s| s.id == session_id)
+                .unwrap();
+            *entry = entry.list_projection();
+        }
+
+        // Another client saves a newer projection missing the daemon checkpoint.
+        let mut incoming = session.clone();
+        incoming.turns[0].checkpoint = None;
+        incoming.updated_at += 5;
+
+        backend
+            .handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id: Uuid::nil(),
+                    runtime_id: Uuid::nil(),
+                    command: Command::SaveTaskState {
+                        projects: vec![project],
+                        live_session_ids: vec![session_id],
+                        sessions: vec![incoming],
+                    },
+                },
+                sink.clone(),
+            )
+            .unwrap();
+
+        let ResponsePayload::Session {
+            session: Some(hydrated),
+        } = backend
+            .handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id: Uuid::nil(),
+                    runtime_id: Uuid::nil(),
+                    command: Command::HydrateSession { session_id },
+                },
+                sink,
+            )
+            .unwrap()
+        else {
+            panic!("expected hydrated session");
+        };
+        assert_eq!(
+            hydrated.turns[0]
+                .checkpoint
+                .as_ref()
+                .map(|c| c.git_ref.as_str()),
+            Some("refs/padu/checkpoints/test")
+        );
+
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn rename_session_updates_dehydrated_session_and_remove_deletes_explicitly() {
+        let (dir, backend, hub, _rx, project) = test_daemon();
+        let sink = hub.event_sink(Uuid::new_v4(), Uuid::new_v4());
+
+        let mut session = AgentSession::new(project.id, ProviderKind::Codex);
+        session.begin_turn("Original prompt");
+        session.push_message(crate::model::MessageRole::Assistant, "Original reply");
+        session.finish_active_turn(crate::model::TurnStatus::Completed);
+        let session_id = session.id;
+
+        backend
+            .handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id: Uuid::nil(),
+                    runtime_id: Uuid::nil(),
+                    command: Command::SaveTaskState {
+                        projects: vec![project],
+                        live_session_ids: vec![session_id],
+                        sessions: vec![session],
+                    },
+                },
+                sink.clone(),
+            )
+            .unwrap();
+
+        // Dehydrate in daemon memory, then rename via atomic command.
+        {
+            let mut state = backend.task_state.lock();
+            let entry = state
+                .sessions
+                .iter_mut()
+                .find(|s| s.id == session_id)
+                .unwrap();
+            *entry = entry.list_projection();
+        }
+
+        let ResponsePayload::SessionMetadataUpdated { session: renamed } = backend
+            .handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id,
+                    runtime_id: Uuid::nil(),
+                    command: Command::RenameSession {
+                        title: "  Clean Title  ".into(),
+                    },
+                },
+                sink.clone(),
+            )
+            .unwrap()
+        else {
+            panic!("expected SessionMetadataUpdated");
+        };
+        assert_eq!(renamed.title, "Clean Title");
+
+        let ResponsePayload::Session {
+            session: Some(hydrated),
+        } = backend
+            .handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id: Uuid::nil(),
+                    runtime_id: Uuid::nil(),
+                    command: Command::HydrateSession { session_id },
+                },
+                sink.clone(),
+            )
+            .unwrap()
+        else {
+            panic!("expected hydrated session");
+        };
+        assert_eq!(hydrated.title, "Clean Title");
+        assert!(
+            hydrated
+                .messages
+                .iter()
+                .any(|m| m.content == "Original reply")
+        );
+
+        // Explicit removal deletes the session from memory and SQLite.
+        backend
+            .handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id,
+                    runtime_id: Uuid::nil(),
+                    command: Command::RemoveSession,
+                },
+                sink.clone(),
+            )
+            .unwrap();
+
+        let ResponsePayload::Session { session: missing } = backend
+            .handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id: Uuid::nil(),
+                    runtime_id: Uuid::nil(),
+                    command: Command::HydrateSession { session_id },
+                },
+                sink,
+            )
+            .unwrap()
+        else {
+            panic!("expected Session response");
+        };
+        assert!(missing.is_none());
+        assert!(
+            backend
+                .task_store
+                .load()
+                .unwrap()
+                .sessions
+                .iter()
+                .all(|s| s.id != session_id)
+        );
+
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn hydrate_session_protects_target_from_immediate_cold_eviction() {
+        let (dir, backend, hub, _rx, project) = test_daemon();
+        let sink = hub.event_sink(Uuid::new_v4(), Uuid::new_v4());
+
+        // Populate MAX_DAEMON_HYDRATED_SESSIONS busy sessions plus one idle
+        // target session.
+        let mut sessions = Vec::new();
+        for i in 0..MAX_DAEMON_HYDRATED_SESSIONS {
+            let mut busy = AgentSession::new(project.id, ProviderKind::Codex);
+            busy.begin_turn(&format!("Busy prompt {i}"));
+            busy.status = SessionStatus::Working;
+            sessions.push(busy);
+        }
+        let mut target = AgentSession::new(project.id, ProviderKind::Codex);
+        target.begin_turn("Cold target prompt");
+        target.push_message(crate::model::MessageRole::Assistant, "Cold target reply");
+        target.finish_active_turn(crate::model::TurnStatus::Completed);
+        let target_id = target.id;
+        sessions.push(target);
+
+        let live_ids = sessions.iter().map(|s| s.id).collect();
+        backend
+            .handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id: Uuid::nil(),
+                    runtime_id: Uuid::nil(),
+                    command: Command::SaveTaskState {
+                        projects: vec![project],
+                        live_session_ids: live_ids,
+                        sessions,
+                    },
+                },
+                sink.clone(),
+            )
+            .unwrap();
+
+        // Target was cold-evicted because the 4 busy sessions fill the budget.
+        assert!(
+            !backend
+                .task_state
+                .lock()
+                .sessions
+                .iter()
+                .find(|s| s.id == target_id)
+                .unwrap()
+                .detail_loaded
+        );
+
+        // Hydrating target must return its full transcript AND keep it hydrated
+        // in daemon memory rather than immediately re-evicting it.
+        let ResponsePayload::Session {
+            session: Some(hydrated),
+        } = backend
+            .handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id: Uuid::nil(),
+                    runtime_id: Uuid::nil(),
+                    command: Command::HydrateSession {
+                        session_id: target_id,
+                    },
+                },
+                sink,
+            )
+            .unwrap()
+        else {
+            panic!("expected hydrated target session");
+        };
+        assert_eq!(hydrated.messages.len(), 2);
+        assert!(
+            backend
+                .task_state
+                .lock()
+                .sessions
+                .iter()
+                .find(|s| s.id == target_id)
+                .unwrap()
+                .detail_loaded
+        );
 
         std::fs::remove_dir_all(dir).ok();
     }

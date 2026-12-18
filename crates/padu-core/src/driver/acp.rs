@@ -26,7 +26,7 @@ use agent_client_protocol::{
     UntypedMessage,
 };
 use anyhow::{Context as _, anyhow};
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 use serde_json::{Map, Value, json};
 
 use super::activity;
@@ -401,6 +401,93 @@ impl PendingPrompts {
 
 type PendingPromptRequests = Arc<Mutex<PendingPrompts>>;
 
+const CURSOR_USAGE_POLL_INTERVAL: Duration = Duration::from_millis(500);
+
+#[derive(Default)]
+struct CursorUsagePollState {
+    generation: u64,
+    stopped: bool,
+}
+
+/// Cursor's ACP server never sends `usage_update`; its checkpoints still write
+/// context occupancy to the local session store, so poll that store while a
+/// turn is running and sleep between turns.
+struct CursorUsagePoller {
+    state: Arc<(Mutex<CursorUsagePollState>, Condvar)>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl CursorUsagePoller {
+    fn start(
+        session_id: String,
+        prompt_requests: PendingPromptRequests,
+        events: DriverEventSender,
+    ) -> Self {
+        let state = Arc::new((Mutex::new(CursorUsagePollState::default()), Condvar::new()));
+        let thread_state = state.clone();
+        let thread = thread::Builder::new()
+            .name("padu-cursor-usage".into())
+            .spawn(move || {
+                let mut seen_generation = 0;
+                let mut last_reported = None;
+                loop {
+                    {
+                        let (lock, condvar) = &*thread_state;
+                        let mut poll = lock.lock();
+                        while !poll.stopped && poll.generation == seen_generation {
+                            condvar.wait(&mut poll);
+                        }
+                        if poll.stopped {
+                            return;
+                        }
+                        seen_generation = poll.generation;
+                    }
+                    loop {
+                        if let Some(usage) = crate::cursor_session::context_usage(&session_id) {
+                            let key = (usage.tokens, usage.window);
+                            if last_reported != Some(key) {
+                                last_reported = Some(key);
+                                let _ = events.send(DriverEvent::UsageUpdated {
+                                    context_tokens: Some(usage.tokens),
+                                    context_window: usage.window,
+                                });
+                            }
+                        }
+                        if prompt_requests.lock().is_empty() {
+                            break;
+                        }
+                        let (lock, condvar) = &*thread_state;
+                        let mut poll = lock.lock();
+                        if poll.stopped {
+                            return;
+                        }
+                        condvar.wait_for(&mut poll, CURSOR_USAGE_POLL_INTERVAL);
+                    }
+                }
+            })
+            .ok();
+        Self { state, thread }
+    }
+
+    fn wake(&self) {
+        let (lock, condvar) = &*self.state;
+        let mut poll = lock.lock();
+        poll.generation = poll.generation.wrapping_add(1);
+        condvar.notify_all();
+    }
+}
+
+impl Drop for CursorUsagePoller {
+    fn drop(&mut self) {
+        let (lock, condvar) = &*self.state;
+        lock.lock().stopped = true;
+        condvar.notify_all();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 /// Whether a permission request is answered without surfacing it.
 ///
 /// Antigravity advertises its own permission profiles through the session
@@ -616,6 +703,15 @@ async fn run_sdk_connection(
                     native_session_id.clone(),
                 )),
             });
+            let cursor_usage = (provider == ProviderKind::Cursor).then(|| {
+                let poller = CursorUsagePoller::start(
+                    native_session_id.clone(),
+                    prompt_requests.clone(),
+                    events.clone(),
+                );
+                poller.wake();
+                poller
+            });
 
             let mut current_model = model;
             let mut current_effort = reasoning_effort;
@@ -665,6 +761,9 @@ async fn run_sdk_connection(
                                 summary: None,
                             });
                         }
+                        if let Some(poller) = cursor_usage.as_ref() {
+                            poller.wake();
+                        }
                     }
                     CommandMessage::Steer(text) => {
                         if prompt_requests.lock().is_empty() {
@@ -707,6 +806,9 @@ async fn run_sdk_connection(
                                     reason: error.to_string(),
                                 });
                             }
+                        }
+                        if let Some(poller) = cursor_usage.as_ref() {
+                            poller.wake();
                         }
                     }
                     CommandMessage::Cancel => {

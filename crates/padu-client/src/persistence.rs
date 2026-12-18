@@ -170,6 +170,10 @@ pub fn default_sidebar_show_provider() -> bool {
     true
 }
 
+pub fn default_fold_transcript_work() -> bool {
+    true
+}
+
 fn default_code_word_wrap() -> bool {
     true
 }
@@ -208,6 +212,10 @@ fn default_analytics_enabled() -> bool {
 
 fn default_provider() -> ProviderKind {
     ProviderKind::Codex
+}
+
+fn default_sidebar_preview_lines() -> u8 {
+    2
 }
 
 fn default_sidebar_width() -> f32 {
@@ -424,6 +432,10 @@ pub struct AppSettings {
     pub notification_sound_enabled: bool,
     #[serde(default = "default_sidebar_show_provider")]
     pub sidebar_show_provider: bool,
+    /// Fold thoughts, commands, and interim assistant text into the turn's
+    /// "Worked for" disclosure. Off leaves that work in transcript order.
+    #[serde(default = "default_fold_transcript_work")]
+    pub fold_transcript_work: bool,
     #[serde(default)]
     pub conversation_background: ConversationBackgroundSettings,
 }
@@ -449,6 +461,7 @@ impl Default for AppSettings {
             notifications_enabled: default_notifications_enabled(),
             notification_sound_enabled: default_notification_sound_enabled(),
             sidebar_show_provider: default_sidebar_show_provider(),
+            fold_transcript_work: default_fold_transcript_work(),
             conversation_background: ConversationBackgroundSettings::default(),
         }
     }
@@ -611,6 +624,8 @@ struct AppState {
     sidebar_grouping: SidebarGrouping,
     #[serde(default)]
     sidebar_ordering: SidebarOrdering,
+    #[serde(default = "default_sidebar_preview_lines")]
+    sidebar_preview_lines: u8,
     #[serde(default = "default_right_panel_width")]
     right_panel_width: f32,
     /// Whether markdown files in the right panel open as a rendered preview
@@ -688,8 +703,14 @@ pub struct PersistedState {
     pub sidebar_grouping: SidebarGrouping,
     #[serde(default)]
     pub sidebar_ordering: SidebarOrdering,
+    /// Shared line count for both status-sidebar excerpts. 1, 2, or 3.
+    #[serde(default = "default_sidebar_preview_lines")]
+    pub sidebar_preview_lines: u8,
     #[serde(default = "default_sidebar_show_provider")]
     pub sidebar_show_provider: bool,
+    /// See [`AppSettings::fold_transcript_work`].
+    #[serde(default = "default_fold_transcript_work")]
+    pub fold_transcript_work: bool,
     #[serde(default = "default_right_panel_width")]
     pub right_panel_width: f32,
     /// Whether markdown files in the right panel open as a rendered preview
@@ -752,14 +773,31 @@ impl PersistedState {
         should_show_whats_new(self.last_seen_version.as_deref(), current_version)
     }
 
+    /// Returns a mutable reference to a hydrated session and marks it dirty.
+    ///
+    /// List skeletons (`!detail_loaded`) have empty transcripts because their
+    /// history has not been fetched, not because they are empty. Refusing to
+    /// borrow or dirty a skeleton here prevents stale callers from uploading
+    /// an incomplete snapshot through `SaveTaskState`. Metadata-only updates
+    /// on unloaded sessions must use explicit daemon commands (`RenameSession`,
+    /// `SetSessionPinned`, `SetSessionArchived`).
     pub fn session_mut(&mut self, id: Uuid) -> Option<&mut AgentSession> {
         let session = self.sessions.iter_mut().find(|session| session.id == id)?;
+        if !session.detail_loaded {
+            return None;
+        }
         self.dirty_sessions.insert(id);
         Some(session)
     }
 
     pub fn mark_session_dirty(&mut self, id: Uuid) {
-        self.dirty_sessions.insert(id);
+        if self
+            .sessions
+            .iter()
+            .any(|session| session.id == id && session.detail_loaded)
+        {
+            self.dirty_sessions.insert(id);
+        }
     }
 
     pub fn is_session_dirty(&self, id: Uuid) -> bool {
@@ -810,7 +848,9 @@ impl PersistedState {
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             sidebar_grouping: SidebarGrouping::Project,
             sidebar_ordering: SidebarOrdering::Newest,
+            sidebar_preview_lines: default_sidebar_preview_lines(),
             sidebar_show_provider: default_sidebar_show_provider(),
+            fold_transcript_work: default_fold_transcript_work(),
             right_panel_width: DEFAULT_RIGHT_PANEL_WIDTH,
             markdown_preview: false,
             window_state: None,
@@ -941,6 +981,7 @@ impl PersistedState {
             notifications_enabled: self.notifications_enabled,
             notification_sound_enabled: self.notification_sound_enabled,
             sidebar_show_provider: self.sidebar_show_provider,
+            fold_transcript_work: self.fold_transcript_work,
             conversation_background: self.conversation_background.clone(),
         }
     }
@@ -963,6 +1004,7 @@ impl PersistedState {
             sidebar_width: self.sidebar_width,
             sidebar_grouping: self.sidebar_grouping,
             sidebar_ordering: self.sidebar_ordering,
+            sidebar_preview_lines: self.sidebar_preview_lines,
             right_panel_width: self.right_panel_width,
             markdown_preview: self.markdown_preview,
             window_state: self.window_state,
@@ -992,6 +1034,7 @@ impl PersistedState {
         self.notifications_enabled = settings.notifications_enabled;
         self.notification_sound_enabled = settings.notification_sound_enabled;
         self.sidebar_show_provider = settings.sidebar_show_provider;
+        self.fold_transcript_work = settings.fold_transcript_work;
         self.conversation_background = settings.conversation_background.sanitized();
     }
 
@@ -1057,6 +1100,7 @@ impl PersistedState {
         self.sidebar_width = app_state.sidebar_width;
         self.sidebar_grouping = app_state.sidebar_grouping;
         self.sidebar_ordering = app_state.sidebar_ordering;
+        self.sidebar_preview_lines = app_state.sidebar_preview_lines.clamp(1, 3);
         self.right_panel_width = app_state.right_panel_width;
         self.markdown_preview = app_state.markdown_preview;
         self.window_state = app_state.window_state;
@@ -1093,6 +1137,11 @@ impl PersistedState {
 
     fn migrate_loaded(&mut self) {
         for session in &mut self.sessions {
+            // Startup loads list skeletons whose transcripts have not been
+            // fetched yet; never migrate or dirty skeletons on load.
+            if !session.detail_loaded {
+                continue;
+            }
             let checkpoint_totals_current = session.turns.iter().all(|turn| {
                 turn.checkpoint
                     .as_ref()
@@ -1599,10 +1648,13 @@ impl StateStore {
             ));
         }
         let dirty_ids = state.dirty_sessions.clone();
+        // Never transmit list skeletons (`!detail_loaded`): `detail_loaded` is
+        // not serialized, so an unloaded skeleton would arrive at the daemon
+        // looking like a hydrated empty transcript.
         let sessions: Vec<AgentSession> = state
             .sessions
             .iter()
-            .filter(|session| dirty_ids.contains(&session.id))
+            .filter(|session| dirty_ids.contains(&session.id) && session.detail_loaded)
             .cloned()
             .collect();
         let live_session_ids: Vec<Uuid> = state.sessions.iter().map(|session| session.id).collect();
@@ -2034,6 +2086,20 @@ mod tests {
     }
 
     #[test]
+    fn fold_transcript_work_defaults_on_and_round_trips() {
+        assert!(PersistedState::empty().fold_transcript_work);
+        assert!(AppSettings::default().fold_transcript_work);
+        let missing: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(missing.fold_transcript_work);
+
+        let mut state = PersistedState::empty();
+        state.fold_transcript_work = false;
+        let mut applied = PersistedState::empty();
+        applied.apply_app_settings(state.app_settings());
+        assert!(!applied.fold_transcript_work);
+    }
+
+    #[test]
     fn conversation_background_effect_round_trips_and_defaults() {
         let legacy: ConversationBackgroundSettings =
             serde_json::from_str(r#"{"opacity":0.5,"height_percent":80.0}"#).unwrap();
@@ -2065,6 +2131,39 @@ mod tests {
         assert_eq!(config.ascii.color_step, 32.0);
         assert_eq!(config.ascii.spread, 40.0);
         assert_eq!(config.ascii.bg_dim, 0.18);
+    }
+
+    #[test]
+    fn skeleton_session_mut_refuses_borrow_and_never_marks_dirty() {
+        let project_id = Uuid::new_v4();
+        let mut hydrated = AgentSession::new(project_id, ProviderKind::Codex);
+        hydrated.begin_turn("Hello");
+        let skeleton = hydrated.list_projection();
+        let id = skeleton.id;
+        assert!(!skeleton.detail_loaded);
+
+        let mut state = PersistedState::empty();
+        state.sessions.push(skeleton);
+        assert!(state.session_mut(id).is_none());
+        assert!(!state.is_session_dirty(id));
+
+        state.mark_session_dirty(id);
+        assert!(!state.is_session_dirty(id));
+    }
+
+    #[test]
+    fn migrate_loaded_skips_skeleton_sessions() {
+        let project_id = Uuid::new_v4();
+        let mut skeleton = AgentSession::new(project_id, ProviderKind::Codex).list_projection();
+        skeleton.provider_session_id = Some("legacy-id".into());
+        let id = skeleton.id;
+        assert!(!skeleton.detail_loaded);
+
+        let mut state = PersistedState::empty();
+        state.sessions.push(skeleton);
+        state.migrate_loaded();
+
+        assert!(!state.is_session_dirty(id));
     }
 }
 

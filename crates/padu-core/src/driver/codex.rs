@@ -2108,6 +2108,7 @@ fn codex_plan_usage(snapshot: Option<&Value>) -> Option<crate::usage::PlanUsage>
         // whatever the usage endpoint fetch already cached.
         account_label: None,
         windows,
+        ..Default::default()
     })
 }
 

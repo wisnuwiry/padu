@@ -1076,6 +1076,8 @@ fn task_catalog_action(command: &Command) -> TaskCatalogAction {
         Command::RemoveSession
         | Command::SetSessionPinned { .. }
         | Command::SetSessionArchived { .. }
+        | Command::MarkSessionSeen
+        | Command::RenameSession { .. }
         | Command::ForkSessionFromResponse { .. }
         | Command::RewindSessionToMessage { .. } => TaskCatalogAction::Changed,
         Command::CreateTask { .. }

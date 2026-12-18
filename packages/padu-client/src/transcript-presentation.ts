@@ -861,7 +861,14 @@ export function shouldVirtualizeActivityText(content: string, rows: readonly str
   return rows.length > 200 || content.length > 40_000
 }
 
-/** Matches Desktop's boundary between folded work and the visible answer. */
+/**
+ * Where the trailing run of answer text begins.
+ *
+ * With folding on, everything before this index hides. Activity at or after
+ * it stays in place, matching a tool call that lands after the model has
+ * already answered. Blank text is not an answer, so it does not extend the
+ * run backward over the work between it and the final text.
+ */
 export function turnAnswerStart<T>(
   rows: readonly T[],
   isAnswerText: (row: T, index: number) => boolean,
@@ -874,12 +881,40 @@ export function turnAnswerStart<T>(
   ) + 1
 }
 
+export interface TurnFoldPlan {
+  /** Index of the first hidden row, where the disclosure is inserted. */
+  anchorIndex: number
+  /** Indexes hidden while the disclosure is collapsed. */
+  hiddenIndexes: number[]
+}
+
+/**
+ * Fold plan for one settled turn. Everything before the trailing answer —
+ * thoughts, commands, and interim text — hides behind one disclosure on the
+ * first of those rows. Returns null when that prefix is empty, or when the
+ * appearance setting leaves the work expanded.
+ */
+export function turnFoldPlan<T>(
+  rows: readonly T[],
+  isAnswerText: (row: T, index: number) => boolean,
+  foldWork = true,
+): TurnFoldPlan | null {
+  if (!foldWork || rows.length === 0) return null
+  const answerStart = turnAnswerStart(rows, isAnswerText)
+  if (answerStart === 0) return null
+  return {
+    anchorIndex: 0,
+    hiddenIndexes: Array.from({ length: answerStart }, (_, index) => index),
+  }
+}
+
 /**
  * The desktop attaches one footer to the terminal assistant part of each
- * settled turn. Its copy value is the complete visible answer, not merely the
- * final provider chunk, and its time is the turn completion time.
+ * settled turn. With folding on, the copy is the trailing answer the fold
+ * leaves visible. With folding off, every non-empty assistant part is on
+ * screen, so the copy joins them. The time is the turn completion time.
  */
-export function assistantResponseFooters(session: AgentSession) {
+export function assistantResponseFooters(session: AgentSession, foldWork = true) {
   const footers = new Map<number, AssistantResponseFooter>()
   const turns = new Map(session.turns.map((turn) => [turn.id, turn]))
   const rowsByTurn = new Map<string, Array<number | null>>()
@@ -912,11 +947,10 @@ export function assistantResponseFooters(session: AgentSession) {
     const messageIndexes = rows.filter((index): index is number => index !== null)
     const footerIndex = messageIndexes.at(-1)
     if (footerIndex === undefined || session.messages[footerIndex]!.streaming) continue
-    const answerStart = turnAnswerStart(rows, (index) => (
-      index !== null && Boolean(session.messages[index]?.content.trim())
-    ))
-    const content = rows
-      .slice(answerStart)
+    const isAnswer = (index: number | null) =>
+      index !== null && Boolean(session.messages[index]!.content.trim())
+    const visible = foldWork ? rows.slice(turnAnswerStart(rows, isAnswer)) : rows
+    const content = visible
       .flatMap((index) => index === null ? [] : [session.messages[index]!])
       .filter((message) => message.content.trim())
       .map((message) => message.content)

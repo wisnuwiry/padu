@@ -1136,6 +1136,18 @@ pub struct AgentSession {
     /// When the session was archived, according to the daemon clock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<u64>,
+    /// Plain-text excerpt of the latest user message, for the status sidebar.
+    /// Written when the user submits, not on each streamed token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_user_preview: Option<String>,
+    /// Plain-text excerpt of the latest assistant message. Live thinking is
+    /// drawn from memory and is not stored here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_assistant_preview: Option<String>,
+    /// `last_reply_at` last observed while this session was selected. A newer
+    /// reply that finished in the background is waiting to be reviewed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen_reply_at: Option<u64>,
     #[serde(default)]
     pub provider_cursor: Option<ProviderResumeCursor>,
     /// Slash commands the provider reported for this session's live process,
@@ -1167,13 +1179,13 @@ pub struct AgentSession {
     pub turns: Vec<AgentTurn>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued_messages: Vec<QueuedMessage>,
-    /// Whether the transcript has been read from the database.
+    /// Whether this process has read the transcript from the database.
     ///
     /// Startup loads only the columns the session list needs, so a session
     /// begins as a skeleton with empty `messages`, `transcript_blocks` and
     /// `turns`. Those are empty because nothing fetched them, not because the
-    /// session is empty — never persist a skeleton, and never conclude from one
-    /// that a session has no history.
+    /// session is empty — never upload a skeleton via `SaveTaskState`, and
+    /// never conclude from one that a session has no history.
     #[serde(skip, default = "detail_loaded_default")]
     pub detail_loaded: bool,
 }
@@ -1181,6 +1193,51 @@ pub struct AgentSession {
 /// Anything deserialized from a `data` blob carries its full detail.
 fn detail_loaded_default() -> bool {
     true
+}
+
+/// Characters kept for one sidebar preview line.
+pub const SIDEBAR_PREVIEW_CHARS: usize = 240;
+
+/// Collapse whitespace and keep the leading excerpt. Only the first couple of
+/// thousand characters are scanned, so a pasted document cannot make a submit
+/// walk the whole body.
+pub fn sidebar_preview_text(text: &str) -> String {
+    let mut out = String::new();
+    let mut pending_space = false;
+    let mut scanned = 0usize;
+    for ch in text.chars() {
+        scanned += 1;
+        if scanned > 2_000 {
+            break;
+        }
+        if ch.is_whitespace() {
+            pending_space = !out.is_empty();
+            continue;
+        }
+        if pending_space {
+            out.push(' ');
+            pending_space = false;
+        }
+        out.push(ch);
+        if out.chars().count() >= SIDEBAR_PREVIEW_CHARS {
+            break;
+        }
+    }
+    out
+}
+
+/// Excerpt from the end of a live thinking buffer. Slices a short byte tail
+/// first so a long reasoning stream is not scanned on the frame that draws it.
+pub fn sidebar_preview_tail(text: &str) -> String {
+    let start = text.len().saturating_sub(1_600);
+    let start = if start == 0 || text.is_char_boundary(start) {
+        start
+    } else {
+        (start..=text.len())
+            .find(|index| text.is_char_boundary(*index))
+            .unwrap_or(text.len())
+    };
+    sidebar_preview_text(&text[start..])
 }
 
 impl AgentSession {
@@ -1208,6 +1265,9 @@ impl AgentSession {
             last_reply_at: None,
             pinned_at: None,
             archived_at: None,
+            last_user_preview: None,
+            last_assistant_preview: None,
+            last_seen_reply_at: None,
             detail_loaded: true,
             provider_cursor: None,
             available_commands: Vec::new(),
@@ -1248,6 +1308,9 @@ impl AgentSession {
             last_reply_at: self.last_reply_at,
             pinned_at: self.pinned_at,
             archived_at: self.archived_at,
+            last_user_preview: self.last_user_preview.clone(),
+            last_assistant_preview: self.last_assistant_preview.clone(),
+            last_seen_reply_at: self.last_seen_reply_at,
             provider_cursor: None,
             available_commands: Vec::new(),
             thread_goal: None,
@@ -1288,6 +1351,82 @@ impl AgentSession {
             || !self.messages.is_empty()
             || !self.queued_messages.is_empty()
             || self.provider_cursor.is_some()
+    }
+
+    /// An idle or failed session whose latest reply has not been opened.
+    pub fn needs_review(&self) -> bool {
+        if !matches!(self.status, SessionStatus::Idle | SessionStatus::Failed) {
+            return false;
+        }
+        match (self.last_reply_at, self.last_seen_reply_at) {
+            (Some(reply), Some(seen)) => reply > seen,
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    }
+
+    /// Remember the latest reply as seen. Returns whether the mark moved.
+    pub fn mark_reply_seen(&mut self) -> bool {
+        let Some(reply) = self.last_reply_at else {
+            return false;
+        };
+        if self.last_seen_reply_at == Some(reply) {
+            return false;
+        }
+        self.last_seen_reply_at = Some(reply);
+        true
+    }
+
+    /// In-memory thinking tail for the session that is streaming. Other rows
+    /// keep [`Self::last_assistant_preview`].
+    pub fn sidebar_live_thinking_preview(&self) -> Option<String> {
+        if !matches!(
+            self.status,
+            SessionStatus::Connecting | SessionStatus::Working
+        ) {
+            return None;
+        }
+        for block in self.transcript_blocks.iter().rev() {
+            for activity in block.activities.iter().rev() {
+                let Some(reasoning) = &activity.reasoning else {
+                    continue;
+                };
+                if reasoning.content.trim().is_empty() {
+                    continue;
+                }
+                let preview = sidebar_preview_tail(&reasoning.content);
+                if !preview.is_empty() {
+                    return Some(preview);
+                }
+            }
+        }
+        None
+    }
+
+    fn capture_last_user_preview(&mut self) {
+        let preview = self.messages.last().and_then(|message| {
+            if message.role != MessageRole::User {
+                return None;
+            }
+            let preview = sidebar_preview_text(message.visible_content());
+            if preview.is_empty() { None } else { Some(preview) }
+        });
+        if let Some(preview) = preview {
+            self.last_user_preview = Some(preview);
+        }
+    }
+
+    fn refresh_assistant_preview(&mut self) {
+        let preview = self.messages.iter().rev().find_map(|message| {
+            if message.role != MessageRole::Assistant {
+                return None;
+            }
+            let preview = sidebar_preview_text(message.visible_content());
+            if preview.is_empty() { None } else { Some(preview) }
+        });
+        if let Some(preview) = preview {
+            self.last_assistant_preview = Some(preview);
+        }
     }
 
     /// Identifier owned by the underlying agent CLI, once its native session
@@ -1513,6 +1652,7 @@ impl AgentSession {
                 .with_embedded_notes(embedded_notes),
         );
         self.last_reply_at = Some(now);
+        self.capture_last_user_preview();
         id
     }
 
@@ -1624,6 +1764,7 @@ impl AgentSession {
         turn.completed_at = Some(completed_at);
         let result = (turn.id, turn.turn_count);
         self.last_reply_at = Some(completed_at);
+        self.refresh_assistant_preview();
         Some(result)
     }
 
@@ -1634,6 +1775,9 @@ impl AgentSession {
         };
         let id = message.id;
         self.messages.push(message);
+        if role == MessageRole::User {
+            self.capture_last_user_preview();
+        }
         id
     }
 
@@ -1666,6 +1810,7 @@ impl AgentSession {
         .with_embedded_notes(embedded_notes);
         let id = message.id;
         self.messages.push(message);
+        self.capture_last_user_preview();
         id
     }
 

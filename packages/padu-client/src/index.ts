@@ -16,3 +16,5 @@ export * from "./composer-preferences";
 export * from "./provider-probe-cache";
 export * from "./theme";
 export * from "./notes";
+export * from "./quota";
+export * from "./sidebar-preview";

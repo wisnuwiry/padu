@@ -1,3 +1,4 @@
+import { sidebarPreviewText } from "./sidebar-preview";
 import type {
   ActivityItem,
   ActivityKind,
@@ -428,6 +429,11 @@ function settleTurn(
   turn.completed_at = clock.nowSeconds()
   session.last_reply_at = turn.completed_at
   session.status = status === 'completed' ? 'idle' : 'failed'
+  const assistant = [...session.messages].reverse().find((message) => message.role === 'assistant')
+  if (assistant) {
+    const preview = sidebarPreviewText(assistant.display_content || assistant.content)
+    if (preview) session.last_assistant_preview = preview
+  }
   return true
 }
 

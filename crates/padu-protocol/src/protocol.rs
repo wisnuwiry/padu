@@ -24,9 +24,10 @@ use crate::usage::PlanUsage;
 use crate::usage_history::{UsageHistory, UsageWindow};
 use crate::workspace::{WorkspaceOperation, WorkspaceResult};
 
-/// Wire protocol version. Bumped to 10 for daemon-owned sidebar sort/grouping
-/// engine (`GetSidebarGroups` command and `SidebarGroups` payload).
-pub const PROTOCOL_VERSION: u32 = 10;
+/// Wire protocol version. Bumped to 12 for `MarkSessionSeen`: opening a task
+/// records that its latest reply was seen without hydrating or re-uploading
+/// the transcript.
+pub const PROTOCOL_VERSION: u32 = 12;
 pub const MAX_WIRE_MESSAGE_BYTES: usize = 48 * 1024 * 1024;
 pub const DAEMON_TOKEN_ENV: &str = "PADU_DAEMON_TOKEN";
 pub const DAEMON_ADDRESS_ENV: &str = "PADU_DAEMON_ADDRESS";
@@ -178,6 +179,12 @@ pub enum Command {
         dirs: Vec<PathBuf>,
     },
     LoadTaskState,
+    /// Merge full hydrated session snapshots and project updates.
+    ///
+    /// Every entry in `sessions` must be a hydrated session (`detail_loaded ==
+    /// true`). Clients must never upload list skeletons through this command;
+    /// metadata-only edits on unloaded sessions use explicit daemon commands
+    /// (`RenameSession`, `SetSessionPinned`, `SetSessionArchived`).
     SaveTaskState {
         projects: Vec<Project>,
         live_session_ids: Vec<Uuid>,
@@ -208,6 +215,14 @@ pub enum Command {
     },
     SetSessionArchived {
         archived: bool,
+    },
+    /// Record that the latest reply was seen. List-column only, so a sidebar
+    /// skeleton can leave 待查看 without uploading its transcript.
+    MarkSessionSeen,
+    /// Explicitly rename one daemon-owned session without hydrating or
+    /// re-uploading its transcript.
+    RenameSession {
+        title: String,
     },
     HydrateSession {
         session_id: Uuid,
@@ -786,6 +801,13 @@ mod tests {
             serde_json::to_value(Command::SetSessionArchived { archived: false }).unwrap();
         assert_eq!(archive["type"], "setSessionArchived");
         assert_eq!(archive["archived"], false);
+
+        let rename = serde_json::to_value(Command::RenameSession {
+            title: "Renamed task".into(),
+        })
+        .unwrap();
+        assert_eq!(rename["type"], "renameSession");
+        assert_eq!(rename["title"], "Renamed task");
 
         let response = serde_json::to_value(ResponsePayload::SessionMetadataUpdated {
             session: AgentSession::new(Uuid::new_v4(), ProviderKind::Codex),

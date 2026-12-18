@@ -548,6 +548,12 @@ impl PersistedState {
 
     fn migrate_loaded(&mut self) {
         for session in &mut self.sessions {
+            // Startup loads list skeletons whose transcript vectors are empty
+            // only because they have not been fetched yet; never run transcript
+            // migrations on skeletons or mark them dirty.
+            if !session.detail_loaded {
+                continue;
+            }
             let checkpoint_totals_current = session.turns.iter().all(|turn| {
                 turn.checkpoint
                     .as_ref()
@@ -1562,7 +1568,8 @@ impl StateStore {
         let mut sessions = connection
             .prepare(
                 "SELECT id, project_id, title, auto_title, provider, model, status,
-                        created_at, updated_at, last_reply_at, pinned_at, archived_at
+                        created_at, updated_at, last_reply_at, pinned_at, archived_at,
+                        last_user_preview, last_assistant_preview, last_seen_reply_at
                  FROM sessions ORDER BY updated_at",
             )
             .map_err(to_io_error)?;
@@ -1582,6 +1589,9 @@ impl StateStore {
                     row.get::<_, Option<i64>>(9)?,
                     row.get::<_, Option<i64>>(10)?,
                     row.get::<_, Option<i64>>(11)?,
+                    row.get::<_, Option<String>>(12)?,
+                    row.get::<_, Option<String>>(13)?,
+                    row.get::<_, Option<i64>>(14)?,
                 ))
             })
             .map_err(to_io_error)?
@@ -1669,19 +1679,43 @@ impl StateStore {
             session.detail_loaded = true;
             return Ok(());
         };
-        let stored = serde_json::from_str::<AgentSession>(&data).map_err(to_io_error)?;
-        session.transcript_blocks = stored.transcript_blocks;
-        session.turns = stored.turns;
-        session.queued_messages = stored.queued_messages;
-        session.workspace = stored.workspace;
-        session.provider_cursor = stored.provider_cursor;
-        session.runtime_mode = stored.runtime_mode;
-        session.interaction_mode = stored.interaction_mode;
-        session.reasoning_effort = stored.reasoning_effort;
-        session.service_tier = stored.service_tier;
-        session.context_window = stored.context_window;
-        session.context_usage = stored.context_usage;
-        session.runtime_event_cursor = stored.runtime_event_cursor;
+        let mut stored = serde_json::from_str::<AgentSession>(&data).map_err(to_io_error)?;
+        // Preserve every promoted list column from the in-memory skeleton,
+        // which may have received metadata-only updates (rename, pin, archive)
+        // without rewriting the detail JSON blob. Everything else (including
+        // `available_commands`, `thread_goal`, `agent_preset`, turns, blocks,
+        // and cursors) comes straight from `stored` so future detail fields
+        // cannot be silently dropped on dehydration/rehydration.
+        stored.id = session.id;
+        stored.project_id = session.project_id;
+        stored.title = session.title.clone();
+        stored.auto_title = session.auto_title.clone();
+        stored.provider = session.provider;
+        stored.model = session.model.clone();
+        stored.status = session.status;
+        stored.created_at = session.created_at;
+        stored.updated_at = session.updated_at;
+        stored.last_reply_at = session.last_reply_at.or(stored.last_reply_at);
+        stored.pinned_at = session.pinned_at;
+        stored.archived_at = session.archived_at;
+        if session
+            .last_user_preview
+            .as_ref()
+            .is_some_and(|preview| !preview.is_empty())
+        {
+            stored.last_user_preview = session.last_user_preview.clone();
+        }
+        if session
+            .last_assistant_preview
+            .as_ref()
+            .is_some_and(|preview| !preview.is_empty())
+        {
+            stored.last_assistant_preview = session.last_assistant_preview.clone();
+        }
+        stored.last_seen_reply_at = match (session.last_seen_reply_at, stored.last_seen_reply_at) {
+            (Some(column), Some(stored_seen)) => Some(column.max(stored_seen)),
+            (column, stored_seen) => column.or(stored_seen),
+        };
 
         let mut statement = connection
             .prepare(
@@ -1690,7 +1724,7 @@ impl StateStore {
                  FROM messages WHERE session_id = ?1 ORDER BY position",
             )
             .map_err(to_io_error)?;
-        session.messages = statement
+        stored.messages = statement
             .query_map(params![id], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -1709,7 +1743,8 @@ impl StateStore {
             .filter_map(message_from_row)
             .collect();
 
-        session.detail_loaded = true;
+        stored.detail_loaded = true;
+        *session = stored;
         Ok(())
     }
 
@@ -1795,9 +1830,10 @@ impl StateStore {
             storage.saved_projects = projects_fingerprint;
         }
 
-        // Only sessions the app reported as changed are written. A draft that
-        // has not started yet owns no row, so it counts as removed until it does.
-        let mut live = HashSet::with_capacity(state.sessions.len());
+        // Only sessions the app reported as changed are written. This method is
+        // strictly upsert-only: deletions happen exclusively through
+        // [`Self::delete_session`], so a stale, degraded, or partial in-memory
+        // session list can never implicitly delete persisted history.
         // Applied only after the commit below, so a transaction that rolls back
         // does not leave this connection believing rows it never wrote are on
         // disk — which would make the next save skip them for good.
@@ -1808,11 +1844,10 @@ impl StateStore {
             .iter()
             .filter(|session| session.has_started())
         {
-            live.insert(session.id);
             // A skeleton's empty transcript means "not fetched", not "empty".
             // Its promoted list columns may still have changed (for example,
-            // an inactive sidebar row was renamed), so update only those and
-            // leave the detail and message rows untouched.
+            // an inactive sidebar row was renamed, pinned, or archived), so
+            // update only those and leave the detail and message rows untouched.
             if !session.detail_loaded {
                 if state.dirty_sessions.contains(&session.id) {
                     transaction
@@ -1855,31 +1890,6 @@ impl StateStore {
             storage.persisted_sessions.insert(session.id);
         }
 
-        let removed = storage
-            .persisted_sessions
-            .iter()
-            .copied()
-            .filter(|id| !live.contains(id))
-            .collect::<Vec<_>>();
-        for id in removed {
-            let key = id.to_string();
-            transaction
-                .execute("DELETE FROM sessions WHERE id = ?1", params![key])
-                .map_err(to_io_error)?;
-            transaction
-                .execute(
-                    "DELETE FROM session_details WHERE session_id = ?1",
-                    params![key],
-                )
-                .map_err(to_io_error)?;
-            transaction
-                .execute("DELETE FROM messages WHERE session_id = ?1", params![key])
-                .map_err(to_io_error)?;
-            storage.persisted_sessions.remove(&id);
-            storage.written_messages.remove(&id);
-            storage.written_details.remove(&id);
-        }
-
         transaction.commit().map_err(to_io_error)?;
         // Now that the rows are durable, and not before.
         for (session_id, fingerprints) in written_messages {
@@ -1891,6 +1901,48 @@ impl StateStore {
                 .insert(session_id, detail_fingerprint);
         }
         state.dirty_sessions.clear();
+        Ok(())
+    }
+
+    /// Explicitly removes one session and its transcript rows from SQLite.
+    ///
+    /// [`Self::save`] never deletes sessions by set difference; only explicit
+    /// user-initiated removal (`Command::RemoveSession`) calls this method.
+    pub fn delete_session(&self, session_id: Uuid) -> io::Result<()> {
+        let mut guard = self.storage.lock();
+        if guard.is_none() {
+            *guard = Some(Storage {
+                connection: self.open()?,
+                persisted_sessions: HashSet::new(),
+                written_messages: HashMap::new(),
+                written_details: HashMap::new(),
+                saved_projects: 0,
+                saved_app_settings: 0,
+                saved_app_state: 0,
+            });
+        }
+        let storage = guard.as_mut().expect("storage opened above");
+        let transaction = storage
+            .connection
+            .unchecked_transaction()
+            .map_err(to_io_error)?;
+        let key = session_id.to_string();
+        transaction
+            .execute("DELETE FROM sessions WHERE id = ?1", params![key])
+            .map_err(to_io_error)?;
+        transaction
+            .execute(
+                "DELETE FROM session_details WHERE session_id = ?1",
+                params![key],
+            )
+            .map_err(to_io_error)?;
+        transaction
+            .execute("DELETE FROM messages WHERE session_id = ?1", params![key])
+            .map_err(to_io_error)?;
+        transaction.commit().map_err(to_io_error)?;
+        storage.persisted_sessions.remove(&session_id);
+        storage.written_messages.remove(&session_id);
+        storage.written_details.remove(&session_id);
         Ok(())
     }
 
@@ -2397,6 +2449,9 @@ type SessionColumns = (
     Option<i64>,
     Option<i64>,
     Option<i64>,
+    Option<String>,
+    Option<String>,
+    Option<i64>,
 );
 
 /// Builds a list-only session from its columns. `messages`,
@@ -2418,6 +2473,9 @@ fn session_skeleton(row: SessionColumns) -> Option<AgentSession> {
         last_reply_at,
         pinned_at,
         archived_at,
+        last_user_preview,
+        last_assistant_preview,
+        last_seen_reply_at,
     ) = row;
     Some(AgentSession {
         id: Uuid::parse_str(&id).ok()?,
@@ -2440,6 +2498,9 @@ fn session_skeleton(row: SessionColumns) -> Option<AgentSession> {
         last_reply_at: last_reply_at.map(|at| at as u64),
         pinned_at: pinned_at.map(|at| at as u64),
         archived_at: archived_at.map(|at| at as u64),
+        last_user_preview,
+        last_assistant_preview,
+        last_seen_reply_at: last_seen_reply_at.map(|at| at as u64),
         provider_cursor: None,
         available_commands: Vec::new(),
         thread_goal: None,
@@ -2676,8 +2737,9 @@ fn message_fingerprint(message: &Message, position: usize) -> u64 {
 /// listing sessions never has to deserialize a transcript.
 const UPSERT_SESSION: &str = "INSERT INTO sessions(
          id, project_id, title, auto_title, provider, model, status,
-         created_at, updated_at, last_reply_at, pinned_at, archived_at
-     ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+         created_at, updated_at, last_reply_at, pinned_at, archived_at,
+         last_user_preview, last_assistant_preview, last_seen_reply_at
+     ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
      ON CONFLICT(id) DO UPDATE SET
          project_id    = excluded.project_id,
          title         = excluded.title,
@@ -2689,7 +2751,10 @@ const UPSERT_SESSION: &str = "INSERT INTO sessions(
          updated_at    = excluded.updated_at,
          last_reply_at = excluded.last_reply_at,
          pinned_at     = excluded.pinned_at,
-         archived_at   = excluded.archived_at";
+         archived_at   = excluded.archived_at,
+         last_user_preview = excluded.last_user_preview,
+         last_assistant_preview = excluded.last_assistant_preview,
+         last_seen_reply_at = excluded.last_seen_reply_at";
 
 const INSERT_PROJECT: &str =
     "INSERT INTO projects(id, name, path, position, created_at, scripts, linked_repo)
@@ -2736,6 +2801,17 @@ fn session_params(session: &AgentSession) -> Vec<rusqlite::types::Value> {
             .map_or(Value::Null, |at| Value::Integer(at as i64)),
         session
             .archived_at
+            .map_or(Value::Null, |at| Value::Integer(at as i64)),
+        session
+            .last_user_preview
+            .clone()
+            .map_or(Value::Null, Value::Text),
+        session
+            .last_assistant_preview
+            .clone()
+            .map_or(Value::Null, Value::Text),
+        session
+            .last_seen_reply_at
             .map_or(Value::Null, |at| Value::Integer(at as i64)),
     ]
 }
@@ -4519,6 +4595,59 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_preview_migration_marks_history_seen_and_backfills_excerpts() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(MIGRATIONS_TABLE).unwrap();
+        connection.execute_batch(MIGRATIONS[0].1).unwrap();
+        connection
+            .execute(
+                "INSERT INTO migrations(tag, applied_at) VALUES(?1, 0)",
+                params![MIGRATIONS[0].0],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO sessions(
+                    id, project_id, title, provider, model, status,
+                    created_at, updated_at, last_reply_at
+                 ) VALUES('session-1', 'project-1', 'Keep this title',
+                          'codex', NULL, 'idle', 1, 9, 42)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO messages(
+                    id, session_id, turn_id, position, role, content, created_at, streaming
+                 ) VALUES('m1', 'session-1', NULL, 0, 'user', 'how do I
+center a div', 1, 0)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO messages(
+                    id, session_id, turn_id, position, role, content, created_at, streaming
+                 ) VALUES('m2', 'session-1', NULL, 1, 'assistant', 'use	flexbox', 2, 0)",
+                [],
+            )
+            .unwrap();
+
+        assert!(apply_migrations(&connection).unwrap() >= 1);
+        let (seen, user, assistant): (Option<i64>, Option<String>, Option<String>) = connection
+            .query_row(
+                "SELECT last_seen_reply_at, last_user_preview, last_assistant_preview
+                 FROM sessions WHERE id = 'session-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(seen, Some(42));
+        assert_eq!(user.as_deref(), Some("how do I center a div"));
+        assert_eq!(assistant.as_deref(), Some("use flexbox"));
+    }
+
+    #[test]
     fn messages_round_trip_through_their_own_table() {
         let directory = temporary_directory();
         let store = store_in(&directory);
@@ -4559,6 +4688,15 @@ mod tests {
             assert_eq!(restored.created_at, expected.created_at);
             assert_eq!(restored.streaming, expected.streaming);
         }
+        assert_eq!(
+            restored.sessions[0].last_user_preview.as_deref(),
+            Some("how do I center a div")
+        );
+        assert_eq!(
+            restored.sessions[0].last_assistant_preview.as_deref(),
+            Some("flexbox")
+        );
+        assert!(restored.sessions[0].needs_review());
 
         fs::remove_dir_all(directory).ok();
     }
@@ -4686,6 +4824,7 @@ mod tests {
         store.save(&mut state).unwrap();
 
         state.sessions.retain(|session| session.id != removed_id);
+        store.delete_session(removed_id).unwrap();
         store.save(&mut state).unwrap();
 
         let connection = Connection::open(directory.join("app.db")).unwrap();
@@ -4697,6 +4836,100 @@ mod tests {
             )
             .unwrap();
         assert_eq!(orphans, 0);
+
+        fs::remove_dir_all(directory).ok();
+    }
+
+    #[test]
+    fn save_never_implicitly_deletes_missing_or_degraded_sessions() {
+        let directory = temporary_directory();
+        let store = store_in(&directory);
+        let mut state = PersistedState::fresh(PathBuf::from("/tmp/project"));
+        let kept_id = state.sessions[0].id;
+        state.sessions[0].begin_turn("Keep me");
+        state.sessions[0].push_message(MessageRole::Assistant, "history");
+        state.sessions[0].finish_active_turn(crate::model::TurnStatus::Completed);
+        let mut degraded = state.new_session(state.projects[0].id, ProviderKind::Codex);
+        let degraded_id = degraded.id;
+        degraded.begin_turn("Do not delete on degradation");
+        degraded.push_message(MessageRole::Assistant, "must survive");
+        degraded.finish_active_turn(crate::model::TurnStatus::Completed);
+        state.sessions.push(degraded);
+        store.save(&mut state).unwrap();
+
+        // Drop one session from memory and degrade the other to look unstarted;
+        // `save` must be upsert-only and leave both persisted rows intact.
+        state.sessions.retain(|session| session.id != kept_id);
+        let empty_overwrite = AgentSession {
+            id: degraded_id,
+            ..AgentSession::new(state.projects[0].id, ProviderKind::Codex)
+        };
+        state.sessions[0] = empty_overwrite;
+        state.mark_session_dirty(degraded_id);
+        store.save(&mut state).unwrap();
+
+        let restored = load_hydrated(&store_in(&directory));
+        assert_eq!(restored.sessions.len(), 2);
+        let kept = restored.sessions.iter().find(|s| s.id == kept_id).unwrap();
+        assert!(kept.messages.iter().any(|m| m.content == "history"));
+        let survived = restored
+            .sessions
+            .iter()
+            .find(|s| s.id == degraded_id)
+            .unwrap();
+        assert!(
+            survived
+                .messages
+                .iter()
+                .any(|m| m.content == "must survive")
+        );
+
+        fs::remove_dir_all(directory).ok();
+    }
+
+    #[test]
+    fn hydrate_preserves_all_detail_fields_and_skeleton_metadata() {
+        let directory = temporary_directory();
+        let store = store_in(&directory);
+        let mut state = PersistedState::fresh(PathBuf::from("/tmp/project"));
+        let id = state.sessions[0].id;
+        state.sessions[0].begin_turn("Keep detail fields");
+        state.sessions[0].push_message(MessageRole::Assistant, "reply");
+        state.sessions[0].finish_active_turn(crate::model::TurnStatus::Completed);
+        state.sessions[0].agent_preset = Some("architect".into());
+        state.sessions[0].available_commands = vec![crate::model::ReportedCommand {
+            name: "review".into(),
+            description: "Review changes".into(),
+        }];
+        state.sessions[0].thread_goal = Some(crate::model::ThreadGoal {
+            objective: "Ship fix".into(),
+            status: crate::model::ThreadGoalStatus::Active,
+            token_budget: Some(10_000),
+            tokens_used: 500,
+            time_used_seconds: 42,
+        });
+        store.save(&mut state).unwrap();
+
+        // Reload as skeleton, rename metadata only, then rehydrate.
+        let reopened = store_in(&directory);
+        let mut restored = reopened.load().unwrap();
+        assert!(!restored.sessions[0].detail_loaded);
+        assert!(restored.sessions[0].set_title("Renamed while dehydrated"));
+        restored.mark_session_dirty(id);
+        reopened.save(&mut restored).unwrap();
+
+        reopened.hydrate(&mut restored.sessions[0]).unwrap();
+        let session = &restored.sessions[0];
+        assert!(session.detail_loaded);
+        assert_eq!(session.title, "Renamed while dehydrated");
+        assert_eq!(session.agent_preset.as_deref(), Some("architect"));
+        assert_eq!(session.available_commands.len(), 1);
+        assert_eq!(session.available_commands[0].name, "review");
+        assert_eq!(
+            session.thread_goal.as_ref().map(|g| g.objective.as_str()),
+            Some("Ship fix")
+        );
+        assert!(session.messages.iter().any(|m| m.content == "reply"));
 
         fs::remove_dir_all(directory).ok();
     }
@@ -5039,6 +5272,7 @@ mod tests {
         store.save(&mut state).unwrap();
 
         state.sessions.retain(|session| session.id != removed_id);
+        store.delete_session(removed_id).unwrap();
         store.save(&mut state).unwrap();
 
         let restored = store_in(&directory).load().unwrap();

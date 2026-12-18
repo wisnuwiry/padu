@@ -69,6 +69,12 @@ export const sessions = sqliteTable(
     pinnedAt: integer("pinned_at"),
     /** When the session was archived, unix seconds. */
     archivedAt: integer("archived_at"),
+    /** Plain-text excerpt of the latest user message, for the status sidebar. */
+    lastUserPreview: text("last_user_preview"),
+    /** Plain-text excerpt of the latest assistant message. */
+    lastAssistantPreview: text("last_assistant_preview"),
+    /** `last_reply_at` last observed while this session was open, unix seconds. */
+    lastSeenReplyAt: integer("last_seen_reply_at"),
   },
   (table) => [
     index("sessions_by_project").on(table.projectId, table.updatedAt),
