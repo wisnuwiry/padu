@@ -12,6 +12,8 @@ use gpui::{KeyDownEvent, WindowButton};
 use super::Padu;
 use crate::theme::Theme;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+use crate::theme::sp;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::ui::{icon, tooltip::Tooltip};
 
 const CLIENT_FRAME_INSET: f32 = 10.0;

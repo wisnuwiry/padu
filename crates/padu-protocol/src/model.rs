@@ -1409,7 +1409,11 @@ impl AgentSession {
                 return None;
             }
             let preview = sidebar_preview_text(message.visible_content());
-            if preview.is_empty() { None } else { Some(preview) }
+            if preview.is_empty() {
+                None
+            } else {
+                Some(preview)
+            }
         });
         if let Some(preview) = preview {
             self.last_user_preview = Some(preview);
@@ -1422,7 +1426,11 @@ impl AgentSession {
                 return None;
             }
             let preview = sidebar_preview_text(message.visible_content());
-            if preview.is_empty() { None } else { Some(preview) }
+            if preview.is_empty() {
+                None
+            } else {
+                Some(preview)
+            }
         });
         if let Some(preview) = preview {
             self.last_assistant_preview = Some(preview);

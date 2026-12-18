@@ -789,7 +789,10 @@ mod tests {
         );
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].kind, SidebarGroupKind::Reviewed);
-        assert_eq!(groups[0].session_ids.len(), SIDEBAR_PROJECT_REVEAL_BATCH as usize);
+        assert_eq!(
+            groups[0].session_ids.len(),
+            SIDEBAR_PROJECT_REVEAL_BATCH as usize
+        );
         assert!(groups[0].has_more);
     }
 }
