@@ -2245,7 +2245,9 @@ impl Padu {
                     this.submit_message_edit_prompt(prompt.clone(), cx)
                 }
                 ComposerEvent::SteerQueued => {}
-                ComposerEvent::Edited => cx.notify(),
+                ComposerEvent::Edited => {
+                    this.transcript_body.update(cx, |_, cx| cx.notify());
+                }
                 ComposerEvent::Focus => {}
                 ComposerEvent::BackspaceOnEmpty => {}
             },

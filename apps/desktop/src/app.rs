@@ -2089,6 +2089,7 @@ pub struct Padu {
     navigation_rail_reset_generation: Cell<u64>,
     /// Cached islands of the root view; see [`PaduPane`].
     header_pane: Entity<PaduPane>,
+    composer_pane: Entity<PaduPane>,
     sidebar_pane: Entity<PaduPane>,
     /// Throttled live thinking excerpts for status-grouped sidebar rows, keyed
     /// by session id. Updated off the render path on a ~1 Hz cadence.
@@ -2101,9 +2102,9 @@ pub struct Padu {
     right_panel_pane: Entity<PaduPane>,
     notes_pane: Entity<PaduPane>,
     board_pane: Entity<PaduPane>,
-    /// The unix second the pending time-label wake-up targets, or `None` when
-    /// none is armed. See `schedule_time_label_wake`.
-    time_label_wake: Cell<Option<u64>>,
+    /// The unix second and target panes the pending time-label wake-up aims at,
+    /// or `None` when none is armed. See `schedule_time_label_wake`.
+    time_label_wake: Cell<Option<(u64, TimeLabelWakeTargets)>>,
     /// Bumped per (re)arm so a superseded wake-up discards itself.
     time_label_wake_generation: Cell<u64>,
     /// Live frames-per-second measurement for the header counter.
@@ -2176,21 +2177,30 @@ fn single_line_label(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Seconds until any session's time label next changes value, or `None` when
-/// no label is on the clock at all. A running turn's elapsed counter moves
-/// every second; a settled reply's "5m"/"3h"/"2d" moves only at its unit
-/// boundary, so the wake-up this feeds gets rarer as the history ages.
-pub(super) fn next_time_label_change(sessions: &[AgentSession], now: u64) -> Option<u64> {
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct TimeLabelWakeTargets {
+    working_indicator: bool,
+    sidebar: bool,
+    board: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct TimeLabelWakePlan {
+    delay_secs: u64,
+    targets: TimeLabelWakeTargets,
+}
+
+fn session_has_running_turn(session: &AgentSession) -> bool {
+    session.is_busy()
+        && session
+            .turns
+            .last()
+            .is_some_and(|turn| turn.status == TurnStatus::Running)
+}
+
+fn next_settled_time_label_change(sessions: &[AgentSession], now: u64) -> Option<u64> {
     let mut next: Option<u64> = None;
     for session in sessions {
-        if session.is_busy()
-            && session
-                .turns
-                .last()
-                .is_some_and(|turn| turn.status == TurnStatus::Running)
-        {
-            return Some(1);
-        }
         if let Some(last_reply_at) = session.last_reply_at {
             let elapsed = now.saturating_sub(last_reply_at);
             let step = match elapsed {
@@ -2203,6 +2213,63 @@ pub(super) fn next_time_label_change(sessions: &[AgentSession], now: u64) -> Opt
         }
     }
     next
+}
+
+/// Seconds until any session's time label next changes value, or `None` when
+/// no label is on the clock at all. A running turn's elapsed counter moves
+/// every second; a settled reply's "5m"/"3h"/"2d" moves only at its unit
+/// boundary, so the wake-up this feeds gets rarer as the history ages.
+#[cfg(test)]
+fn next_time_label_change(sessions: &[AgentSession], now: u64) -> Option<u64> {
+    if sessions.iter().any(session_has_running_turn) {
+        return Some(1);
+    }
+    next_settled_time_label_change(sessions, now)
+}
+
+/// Plan the next time-label wake-up and which panes actually display a label
+/// that rolls over at that boundary.
+///
+/// Running-turn elapsed counters only appear in the selected conversation's
+/// `working_indicator` (or `board_pane` on the Board page); sidebar rows hide
+/// the time label while working. Targeting only those panes avoids fanning a
+/// full-window root redraw out at 1 Hz during streaming or background runs.
+fn next_time_label_wake(
+    sessions: &[AgentSession],
+    selected_session: Option<Uuid>,
+    workspace_page: WorkspacePage,
+    now: u64,
+) -> Option<TimeLabelWakePlan> {
+    let settled_delay = next_settled_time_label_change(sessions, now);
+    let selected_running = selected_session.is_some_and(|selected_id| {
+        sessions
+            .iter()
+            .find(|session| session.id == selected_id)
+            .is_some_and(session_has_running_turn)
+    });
+    let working_1s = workspace_page == WorkspacePage::Conversation && selected_running;
+    let board_1s =
+        workspace_page == WorkspacePage::Board && sessions.iter().any(session_has_running_turn);
+
+    if working_1s || board_1s {
+        return Some(TimeLabelWakePlan {
+            delay_secs: 1,
+            targets: TimeLabelWakeTargets {
+                working_indicator: working_1s,
+                sidebar: settled_delay == Some(1),
+                board: board_1s,
+            },
+        });
+    }
+
+    settled_delay.map(|delay_secs| TimeLabelWakePlan {
+        delay_secs,
+        targets: TimeLabelWakeTargets {
+            working_indicator: false,
+            sidebar: true,
+            board: workspace_page == WorkspacePage::Board,
+        },
+    })
 }
 
 fn migrate_legacy_projectless_projects(
@@ -2700,14 +2767,20 @@ impl Padu {
     /// stream events.
     fn schedule_time_label_wake(&self, cx: &mut Context<Self>) {
         let now = unix_time();
-        let target = next_time_label_change(&self.state.sessions, now).map(|seconds| now + seconds);
-        if self.time_label_wake.get() == target {
+        let next = next_time_label_wake(
+            &self.state.sessions,
+            self.state.selected_session,
+            self.workspace_page,
+            now,
+        )
+        .map(|plan| (now + plan.delay_secs, plan.targets));
+        if self.time_label_wake.get() == next {
             return;
         }
-        self.time_label_wake.set(target);
+        self.time_label_wake.set(next);
         let generation = self.time_label_wake_generation.get().wrapping_add(1);
         self.time_label_wake_generation.set(generation);
-        let Some(target) = target else {
+        let Some((target, targets)) = next else {
             return;
         };
         cx.spawn(async move |this, cx| {
@@ -2721,7 +2794,18 @@ impl Padu {
                 }
                 // Consumed: the notified frame re-arms the next boundary.
                 this.time_label_wake.set(None);
-                cx.notify();
+                // Notify only the panes that render the rolling time label so
+                // 1 Hz working-duration updates do not fan a root redraw out
+                // to the transcript list, sidebar, header, and right panel.
+                if targets.working_indicator {
+                    this.working_indicator.update(cx, |_, cx| cx.notify());
+                }
+                if targets.sidebar {
+                    this.sidebar_pane.update(cx, |_, cx| cx.notify());
+                }
+                if targets.board {
+                    this.board_pane.update(cx, |_, cx| cx.notify());
+                }
             });
         })
         .detach();
@@ -2967,6 +3051,7 @@ impl Padu {
         let navigation_rail = cx.new(|_| ConversationNavigationRail::new());
         let notes_heading_rail = cx.new(|_| notes::NotesHeadingRail::new());
         let header_pane = PaduPane::new(Padu::header_pane_content, cx);
+        let composer_pane = PaduPane::new(Padu::composer_pane_content, cx);
         let sidebar_pane = PaduPane::new(Padu::sidebar_pane_content, cx);
         let transcript_pane = PaduPane::new(Padu::transcript_pane_content, cx);
         let transcript_body = PaduPane::new(Padu::transcript_body_content, cx);
@@ -3403,13 +3488,15 @@ impl Padu {
                     }
                     ComposerEvent::Edited => {
                         this.schedule_composer_draft_save(cx);
-                        cx.notify();
+                        // Notify only the composer dock so typing does not fan a
+                        // root redraw out to the transcript list, sidebar, and right panel.
+                        this.composer_pane.update(cx, |_, cx| cx.notify());
                     }
                     ComposerEvent::Focus => {}
                     ComposerEvent::BackspaceOnEmpty => {
                         if this.composer_attachments.pop().is_some() {
                             this.schedule_composer_draft_save(cx);
-                            cx.notify();
+                            this.composer_pane.update(cx, |_, cx| cx.notify());
                         }
                     }
                 },
@@ -4273,6 +4360,7 @@ impl Padu {
                 notes_headings_cache: RefCell::new(Rc::new(Vec::new())),
                 notes_headings_fingerprint: Cell::new(None),
                 header_pane: header_pane.clone(),
+                composer_pane: composer_pane.clone(),
                 sidebar_pane: sidebar_pane.clone(),
                 sidebar_thinking_previews: RefCell::new(HashMap::new()),
                 transcript_pane: transcript_pane.clone(),
@@ -4294,6 +4382,7 @@ impl Padu {
         working_indicator.update(cx, |indicator, _| indicator.set_padu(entity.downgrade()));
         for pane in [
             &header_pane,
+            &composer_pane,
             &sidebar_pane,
             &transcript_pane,
             &transcript_body,

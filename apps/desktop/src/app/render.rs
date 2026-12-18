@@ -198,6 +198,17 @@ impl Padu {
         self.render_header(window, cx).into_any_element()
     }
 
+    /// [`PaduPane`] delegate for the composer dock. Mounted uncached so its
+    /// content-driven height and autocomplete overlay behave identically while
+    /// edit notifies and preparing spinners stay off the root observer fan-out.
+    pub(super) fn composer_pane_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.render_composer(window, cx).into_any_element()
+    }
+
     /// [`PaduPane`] delegate for the sidebar island.
     pub(super) fn sidebar_pane_content(
         &mut self,
@@ -356,7 +367,7 @@ impl Padu {
                     .when(self.selected_project().is_some(), |element| {
                         element
                             .children(self.render_queued_messages(cx))
-                            .child(self.render_composer(window, cx))
+                            .child(self.composer_pane.clone())
                             .child(self.render_workspace_footer(cx))
                     }),
             )
@@ -630,7 +641,7 @@ impl Render for Padu {
                             .when(self.selected_project().is_some(), |element| {
                                 element
                                     .children(self.render_queued_messages(cx))
-                                    .child(self.render_composer(window, cx))
+                                    .child(self.composer_pane.clone())
                                     .child(self.render_workspace_footer(cx))
                             }),
                     )

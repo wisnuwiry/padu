@@ -1931,6 +1931,75 @@ fn time_label_wakes_land_exactly_on_label_boundaries() {
 }
 
 #[test]
+fn time_label_wake_plan_targets_only_panes_with_rolling_labels() {
+    use super::{TimeLabelWakePlan, TimeLabelWakeTargets, WorkspacePage, next_time_label_wake};
+
+    let mut settled = AgentSession::new(Uuid::new_v4(), ProviderKind::Codex);
+    settled.last_reply_at = Some(1_000);
+    let mut busy = AgentSession::new(Uuid::new_v4(), ProviderKind::Codex);
+    busy.begin_turn("go");
+    busy.status = SessionStatus::Working;
+    let sessions = [settled.clone(), busy.clone()];
+
+    // Selected busy session on Conversation wakes only the working indicator at 1 Hz.
+    assert_eq!(
+        next_time_label_wake(&sessions, Some(busy.id), WorkspacePage::Conversation, 1_030),
+        Some(TimeLabelWakePlan {
+            delay_secs: 1,
+            targets: TimeLabelWakeTargets {
+                working_indicator: true,
+                sidebar: false,
+                board: false,
+            },
+        })
+    );
+
+    // When a settled label boundary coincides with the 1s tick, sidebar wakes too.
+    assert_eq!(
+        next_time_label_wake(&sessions, Some(busy.id), WorkspacePage::Conversation, 1_059),
+        Some(TimeLabelWakePlan {
+            delay_secs: 1,
+            targets: TimeLabelWakeTargets {
+                working_indicator: true,
+                sidebar: true,
+                board: false,
+            },
+        })
+    );
+
+    // A background busy session does not force 1 Hz wakes while viewing an idle session.
+    assert_eq!(
+        next_time_label_wake(
+            &sessions,
+            Some(settled.id),
+            WorkspacePage::Conversation,
+            1_030
+        ),
+        Some(TimeLabelWakePlan {
+            delay_secs: 30,
+            targets: TimeLabelWakeTargets {
+                working_indicator: false,
+                sidebar: true,
+                board: false,
+            },
+        })
+    );
+
+    // On the Board page, any running session wakes only the board pane at 1 Hz.
+    assert_eq!(
+        next_time_label_wake(&sessions, Some(settled.id), WorkspacePage::Board, 1_030),
+        Some(TimeLabelWakePlan {
+            delay_secs: 1,
+            targets: TimeLabelWakeTargets {
+                working_indicator: false,
+                sidebar: false,
+                board: true,
+            },
+        })
+    );
+}
+
+#[test]
 fn working_elapsed_stays_compact() {
     assert_eq!(format_working_elapsed(0), "0s");
     assert_eq!(format_working_elapsed(9), "9s");

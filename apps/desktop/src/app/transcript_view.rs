@@ -1771,7 +1771,10 @@ impl Padu {
                     this.hovered_response_row = None;
                 }
                 if this.hovered_response_row != previous {
-                    cx.notify();
+                    // Only response footers inside the transcript list read
+                    // `hovered_response_row`; avoid fanning a root notify out
+                    // to the sidebar, header, and right panel on pointer moves.
+                    this.transcript_body.update(cx, |_, cx| cx.notify());
                 }
             }));
         }
