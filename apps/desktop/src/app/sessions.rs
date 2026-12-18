@@ -1727,6 +1727,7 @@ impl Padu {
         else {
             return;
         };
+        let advance = !multi_select && pending.question_index + 1 < pending.questions.len();
         let selected = pending.selections.entry(question_id.clone()).or_default();
         if multi_select {
             if let Some(index) = selected.iter().position(|answer| answer == &label) {
@@ -1742,8 +1743,13 @@ impl Padu {
             pending.selections.remove(&question_id);
         }
         pending.custom_answers.remove(&question_id);
-        self.user_input_answer
-            .update(cx, |input, cx| input.clear(cx));
+        if advance {
+            pending.question_index += 1;
+            self.sync_user_input_answer(cx);
+        } else {
+            self.user_input_answer
+                .update(cx, |input, cx| input.clear(cx));
+        }
         cx.notify();
     }
 
