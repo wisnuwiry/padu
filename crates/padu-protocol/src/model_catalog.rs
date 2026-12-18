@@ -78,6 +78,7 @@ pub fn fallback_models(provider: ProviderKind) -> Vec<ProviderModel> {
         | ProviderKind::OpenCode
         | ProviderKind::OhMyPi
         | ProviderKind::Pi
+        | ProviderKind::PiRust
         | ProviderKind::Qoder => Vec::new(),
     }
 }

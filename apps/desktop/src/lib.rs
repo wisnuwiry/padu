@@ -1,5 +1,7 @@
 #![recursion_limit = "256"]
 
+use std::rc::Rc;
+
 rust_i18n::i18n!("../../locales", fallback = "en");
 
 // rust-i18n expands locale data in a proc macro, which Cargo does not always
@@ -62,6 +64,23 @@ use gpui::{
 
 use crate::app::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, Padu, restored_window_placement};
 use crate::identity::{APP_ID, APP_NAME};
+
+/// Builds a key binding, resolving `secondary` to the host's primary modifier.
+fn key_binding<A: gpui::Action>(
+    cx: &App,
+    keystrokes: &str,
+    action: A,
+    context: Option<&str>,
+) -> KeyBinding {
+    let context = context.map(|source| {
+        Rc::new(
+            gpui::KeyBindingContextPredicate::parse(source)
+                .unwrap_or_else(|error| panic!("invalid key binding context {source:?}: {error}")),
+        )
+    });
+    KeyBinding::load(keystrokes, Box::new(action), context, false, None, cx)
+        .unwrap_or_else(|error| panic!("invalid key binding {keystrokes:?}: {error:?}"))
+}
 actions!(
     padu,
     [
@@ -157,14 +176,10 @@ pub fn run() {
             // process identity.
             cx.set_app_identity(APP_ID, APP_NAME);
             crate::assets::register_fonts(cx).expect("failed to register bundled fonts");
-            let _ = bezel::ui::register_fonts(cx);
-            bezel::ui::input::init(cx);
+            let _ = bezel::ui::init(bezel::theme::appearance::AppearanceMode::System, cx);
             crate::input::init(cx);
             crate::md::init(cx);
             bezel_editor::init(cx);
-            bezel::ui::focus::init(cx);
-            bezel::ui::menu::init(cx);
-            bezel::ui::combobox::init(cx);
             crate::ui::menu::init(cx);
             crate::app::init_composer_autocomplete(cx);
             crate::app::init_settings_keys(cx);
@@ -205,99 +220,116 @@ pub fn run() {
             cx.bind_keys(
                 [
                     // `secondary` is Command on macOS and Control elsewhere.
-                    KeyBinding::new("secondary-q", Quit, None),
-                    KeyBinding::new("secondary-w", CloseWindow, None),
-                    KeyBinding::new("secondary-n", NewSession, None),
-                    KeyBinding::new("secondary-o", NewProject, None),
-                    KeyBinding::new("secondary-,", OpenSettings, None),
-                    KeyBinding::new("secondary-b", ToggleSidebar, None),
-                    KeyBinding::new("secondary-shift-b", ToggleRightPanel, None),
-                    KeyBinding::new("secondary-j", ToggleRightPanelFullscreen, None),
-                    KeyBinding::new("secondary-alt-right", NextRightPanelTab, None),
-                    KeyBinding::new("secondary-alt-left", PrevRightPanelTab, None),
-                    KeyBinding::new("secondary-alt-b", OpenBrowser, None),
-                    KeyBinding::new("secondary-t", OpenTerminal, None),
-                    KeyBinding::new("secondary-shift-e", OpenFiles, None),
-                    KeyBinding::new("secondary-p", OpenFilePicker, None),
-                    KeyBinding::new("secondary-d", OpenReview, None),
-                    KeyBinding::new("secondary-shift-m", OpenNotes, None),
-                    KeyBinding::new("secondary-shift-t", OpenBoard, None),
-                    KeyBinding::new("secondary-k", ToggleCommandPalette, None),
-                    KeyBinding::new("secondary-alt-shift-f", ToggleFpsCounter, None),
-                    KeyBinding::new("secondary-[", NavigateBack, Some("Padu")),
-                    KeyBinding::new("secondary-]", NavigateForward, Some("Padu")),
-                    KeyBinding::new("secondary-alt-up", SelectPreviousSession, Some("Padu")),
-                    KeyBinding::new("secondary-alt-down", SelectNextSession, Some("Padu")),
-                    KeyBinding::new("secondary-shift-[", SelectPreviousSession, Some("Padu")),
-                    KeyBinding::new("secondary-shift-]", SelectNextSession, Some("Padu")),
-                    KeyBinding::new("ctrl-tab", SwitchTaskForward, Some("Padu")),
-                    KeyBinding::new("ctrl-shift-tab", SwitchTaskBackward, Some("Padu")),
-                    KeyBinding::new("ctrl-escape", CancelTaskSwitch, Some("Padu")),
-                    KeyBinding::new("ctrl-shift-escape", CancelTaskSwitch, Some("Padu")),
-                    KeyBinding::new("down", SwitchTaskForward, Some("TaskSwitcher")),
-                    KeyBinding::new("right", SwitchTaskForward, Some("TaskSwitcher")),
-                    KeyBinding::new("up", SwitchTaskBackward, Some("TaskSwitcher")),
-                    KeyBinding::new("left", SwitchTaskBackward, Some("TaskSwitcher")),
-                    KeyBinding::new("home", SelectFirstTask, Some("TaskSwitcher")),
-                    KeyBinding::new("end", SelectLastTask, Some("TaskSwitcher")),
-                    KeyBinding::new("enter", ConfirmTaskSwitch, Some("TaskSwitcher")),
-                    KeyBinding::new("escape", CancelTaskSwitch, Some("TaskSwitcher")),
-                    KeyBinding::new("secondary-l", FocusComposer, None),
-                    KeyBinding::new("secondary-/", ToggleModelPicker, None),
-                    KeyBinding::new("secondary-u", ToggleUsagePanel, None),
-                    KeyBinding::new("secondary-s", SaveFile, None),
-                    KeyBinding::new("escape", CancelTurn, Some("Padu")),
-                    KeyBinding::new("secondary-c", CopySelection, Some("Padu")),
+                    crate::key_binding(cx, "secondary-q", Quit, None),
+                    crate::key_binding(cx, "secondary-w", CloseWindow, None),
+                    crate::key_binding(cx, "secondary-n", NewSession, None),
+                    crate::key_binding(cx, "secondary-o", NewProject, None),
+                    crate::key_binding(cx, "secondary-,", OpenSettings, None),
+                    crate::key_binding(cx, "secondary-b", ToggleSidebar, None),
+                    crate::key_binding(cx, "secondary-shift-b", ToggleRightPanel, None),
+                    crate::key_binding(cx, "secondary-j", ToggleRightPanelFullscreen, None),
+                    crate::key_binding(cx, "secondary-alt-right", NextRightPanelTab, None),
+                    crate::key_binding(cx, "secondary-alt-left", PrevRightPanelTab, None),
+                    crate::key_binding(cx, "secondary-alt-b", OpenBrowser, None),
+                    crate::key_binding(cx, "secondary-t", OpenTerminal, None),
+                    crate::key_binding(cx, "secondary-shift-e", OpenFiles, None),
+                    crate::key_binding(cx, "secondary-p", OpenFilePicker, None),
+                    crate::key_binding(cx, "secondary-d", OpenReview, None),
+                    crate::key_binding(cx, "secondary-shift-m", OpenNotes, None),
+                    crate::key_binding(cx, "secondary-shift-t", OpenBoard, None),
+                    crate::key_binding(cx, "secondary-k", ToggleCommandPalette, None),
+                    crate::key_binding(cx, "secondary-alt-shift-f", ToggleFpsCounter, None),
+                    crate::key_binding(cx, "secondary-[", NavigateBack, Some("Padu")),
+                    crate::key_binding(cx, "secondary-]", NavigateForward, Some("Padu")),
+                    crate::key_binding(cx, "secondary-alt-up", SelectPreviousSession, Some("Padu")),
+                    crate::key_binding(cx, "secondary-alt-down", SelectNextSession, Some("Padu")),
+                    crate::key_binding(
+                        cx,
+                        "secondary-shift-[",
+                        SelectPreviousSession,
+                        Some("Padu"),
+                    ),
+                    crate::key_binding(cx, "secondary-shift-]", SelectNextSession, Some("Padu")),
+                    crate::key_binding(cx, "ctrl-tab", SwitchTaskForward, Some("Padu")),
+                    crate::key_binding(cx, "ctrl-shift-tab", SwitchTaskBackward, Some("Padu")),
+                    crate::key_binding(cx, "ctrl-escape", CancelTaskSwitch, Some("Padu")),
+                    crate::key_binding(cx, "ctrl-shift-escape", CancelTaskSwitch, Some("Padu")),
+                    crate::key_binding(cx, "down", SwitchTaskForward, Some("TaskSwitcher")),
+                    crate::key_binding(cx, "right", SwitchTaskForward, Some("TaskSwitcher")),
+                    crate::key_binding(cx, "up", SwitchTaskBackward, Some("TaskSwitcher")),
+                    crate::key_binding(cx, "left", SwitchTaskBackward, Some("TaskSwitcher")),
+                    crate::key_binding(cx, "home", SelectFirstTask, Some("TaskSwitcher")),
+                    crate::key_binding(cx, "end", SelectLastTask, Some("TaskSwitcher")),
+                    crate::key_binding(cx, "enter", ConfirmTaskSwitch, Some("TaskSwitcher")),
+                    crate::key_binding(cx, "escape", CancelTaskSwitch, Some("TaskSwitcher")),
+                    crate::key_binding(cx, "secondary-l", FocusComposer, None),
+                    crate::key_binding(cx, "secondary-/", ToggleModelPicker, None),
+                    crate::key_binding(cx, "secondary-u", ToggleUsagePanel, None),
+                    crate::key_binding(cx, "secondary-s", SaveFile, None),
+                    crate::key_binding(cx, "escape", CancelTurn, Some("Padu")),
+                    crate::key_binding(cx, "secondary-c", CopySelection, Some("Padu")),
                     // Find and replace in the right panel's file editor, on the
                     // conventional VS Code bindings. The primary shortcut + G cycles matches from
                     // the editor without moving focus to the bar.
-                    KeyBinding::new("secondary-f", OpenFind, Some("Padu")),
+                    crate::key_binding(cx, "secondary-f", OpenFind, Some("Padu")),
                     // The text input's macOS-style Ctrl-F caret binding is more
                     // specific than Padu's root context. Reassert the platform
                     // primary shortcut for inputs inside this window so Ctrl-F
                     // remains find-in-page on Linux/Windows while Cmd-F keeps the
                     // native behavior on macOS.
-                    KeyBinding::new("secondary-f", OpenFind, Some("Padu > TextInput")),
-                    KeyBinding::new("secondary-alt-f", OpenFindReplace, Some("Padu")),
-                    KeyBinding::new("secondary-g", FindNext, Some("Padu")),
-                    KeyBinding::new("secondary-shift-g", FindPrevious, Some("Padu")),
+                    crate::key_binding(cx, "secondary-f", OpenFind, Some("Padu > TextInput")),
+                    crate::key_binding(cx, "secondary-alt-f", OpenFindReplace, Some("Padu")),
+                    crate::key_binding(cx, "secondary-g", FindNext, Some("Padu")),
+                    crate::key_binding(cx, "secondary-shift-g", FindPrevious, Some("Padu")),
                     // Scoped to the editor pane: escape closes the bar there and
                     // falls through to CancelTurn anywhere else.
-                    KeyBinding::new("escape", CloseFind, Some("FileEditorPane")),
-                    KeyBinding::new("escape", CloseFind, Some("FindBar")),
-                    KeyBinding::new(
+                    crate::key_binding(cx, "escape", CloseFind, Some("FileEditorPane")),
+                    crate::key_binding(cx, "escape", CloseFind, Some("FindBar")),
+                    crate::key_binding(
+                        cx,
                         "secondary-alt-c",
                         ToggleFindCaseSensitive,
                         Some("FileEditorPane"),
                     ),
-                    KeyBinding::new(
+                    crate::key_binding(
+                        cx,
                         "secondary-alt-w",
                         ToggleFindWholeWord,
                         Some("FileEditorPane"),
                     ),
-                    KeyBinding::new("secondary-alt-r", ToggleFindRegex, Some("FileEditorPane")),
-                    KeyBinding::new("shift-enter", FindPrevious, Some("FindBar")),
-                    KeyBinding::new("secondary-alt-enter", ReplaceAllMatches, Some("FindBar")),
+                    crate::key_binding(
+                        cx,
+                        "secondary-alt-r",
+                        ToggleFindRegex,
+                        Some("FileEditorPane"),
+                    ),
+                    crate::key_binding(cx, "shift-enter", FindPrevious, Some("FindBar")),
+                    crate::key_binding(
+                        cx,
+                        "secondary-alt-enter",
+                        ReplaceAllMatches,
+                        Some("FindBar"),
+                    ),
                     // Browser surface. Deeper than "Padu", so while focus is on the
                     // page or its address bar the browser reads the platform's
                     // conventional navigation shortcuts; the same keys elsewhere
                     // keep their app meanings. The clipboard trio is rebound
                     // because GPUI's window view claims key equivalents before
                     // AppKit can walk the responder chain into the webview.
-                    KeyBinding::new("secondary-l", FocusBrowserAddress, Some("Browser")),
-                    KeyBinding::new("secondary-r", BrowserReload, Some("Browser")),
-                    KeyBinding::new("secondary-shift-r", BrowserHardReload, Some("Browser")),
-                    KeyBinding::new("secondary-[", BrowserBack, Some("Browser")),
-                    KeyBinding::new("secondary-]", BrowserForward, Some("Browser")),
-                    KeyBinding::new("escape", BrowserStop, Some("Browser")),
-                    KeyBinding::new("secondary-c", WebviewCopy, Some("Browser")),
-                    KeyBinding::new("secondary-x", WebviewCut, Some("Browser")),
-                    KeyBinding::new("secondary-v", WebviewPaste, Some("Browser")),
-                    KeyBinding::new("secondary-a", WebviewSelectAll, Some("Browser")),
-                    KeyBinding::new("escape", BrowserAddressCancel, Some("BrowserAddress")),
+                    crate::key_binding(cx, "secondary-l", FocusBrowserAddress, Some("Browser")),
+                    crate::key_binding(cx, "secondary-r", BrowserReload, Some("Browser")),
+                    crate::key_binding(cx, "secondary-shift-r", BrowserHardReload, Some("Browser")),
+                    crate::key_binding(cx, "secondary-[", BrowserBack, Some("Browser")),
+                    crate::key_binding(cx, "secondary-]", BrowserForward, Some("Browser")),
+                    crate::key_binding(cx, "escape", BrowserStop, Some("Browser")),
+                    crate::key_binding(cx, "secondary-c", WebviewCopy, Some("Browser")),
+                    crate::key_binding(cx, "secondary-x", WebviewCut, Some("Browser")),
+                    crate::key_binding(cx, "secondary-v", WebviewPaste, Some("Browser")),
+                    crate::key_binding(cx, "secondary-a", WebviewSelectAll, Some("Browser")),
+                    crate::key_binding(cx, "escape", BrowserAddressCancel, Some("BrowserAddress")),
                 ]
                 .into_iter()
-                .chain(crate::browser::bindings()),
+                .chain(crate::browser::bindings(cx)),
             );
 
             cx.on_action(|_: &Quit, cx| cx.quit());
@@ -314,101 +346,111 @@ pub fn run() {
             .detach();
 
             let (window_bounds, display_id) = restored_window_placement(cx);
-            let window = cx
-                .open_window(
-                    WindowOptions {
-                        titlebar: Some(TitlebarOptions {
-                            title: Some(APP_NAME.into()),
-                            // Windows creates the window without `WS_CAPTION`
-                            // either way; asking for the transparent titlebar
-                            // is what extends the client area over the frame
-                            // so Padu's own header can host the caption
-                            // buttons and drag region.
-                            appears_transparent: cfg!(any(
-                                target_os = "macos",
-                                target_os = "windows"
+            cx.spawn(async move |cx| {
+                let window = cx
+                    .open_window(
+                        WindowOptions {
+                            titlebar: Some(TitlebarOptions {
+                                title: Some(APP_NAME.into()),
+                                // Windows creates the window without `WS_CAPTION`
+                                // either way; asking for the transparent titlebar
+                                // is what extends the client area over the frame
+                                // so Padu's own header can host the caption
+                                // buttons and drag region.
+                                appears_transparent: cfg!(any(
+                                    target_os = "macos",
+                                    target_os = "windows"
+                                )),
+                                traffic_light_position: cfg!(target_os = "macos")
+                                    .then(|| point(px(16.0), px(17.0))),
+                            }),
+                            // Padu moves its custom macOS titlebar explicitly. Keep
+                            // the NSWindow movable so native controls and Window-menu
+                            // tiling remain enabled.
+                            is_movable: true,
+                            app_owns_titlebar_drag: cfg!(target_os = "macos"),
+                            window_background: if cfg!(target_os = "macos") {
+                                WindowBackgroundAppearance::Blurred
+                            } else {
+                                WindowBackgroundAppearance::Opaque
+                            },
+                            app_id: Some(APP_ID.to_owned()),
+                            // GPUI defaults to compositor/server decorations. If a
+                            // Wayland compositor declines them, it reports the
+                            // client fallback and Padu renders that frame itself.
+                            #[cfg(target_os = "linux")]
+                            icon: crate::platform::linux_app_icon(),
+                            window_bounds: Some(window_bounds),
+                            display_id,
+                            window_min_size: Some(size(
+                                px(MIN_WINDOW_WIDTH),
+                                px(MIN_WINDOW_HEIGHT),
                             )),
-                            traffic_light_position: cfg!(target_os = "macos")
-                                .then(|| point(px(16.0), px(17.0))),
-                        }),
-                        // Padu moves its custom macOS titlebar explicitly. Keep
-                        // the NSWindow movable so native controls and Window-menu
-                        // tiling remain enabled.
-                        is_movable: true,
-                        app_owns_titlebar_drag: cfg!(target_os = "macos"),
-                        window_background: if cfg!(target_os = "macos") {
-                            WindowBackgroundAppearance::Blurred
-                        } else {
-                            WindowBackgroundAppearance::Opaque
+                            ..Default::default()
                         },
-                        app_id: Some(APP_ID.to_owned()),
-                        // GPUI defaults to compositor/server decorations. If a
-                        // Wayland compositor declines them, it reports the
-                        // client fallback and Padu renders that frame itself.
-                        #[cfg(target_os = "linux")]
-                        icon: crate::platform::linux_app_icon(),
-                        window_bounds: Some(window_bounds),
-                        display_id,
-                        window_min_size: Some(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT))),
-                        ..Default::default()
-                    },
-                    move |window, cx| {
-                        bezel::theme::appearance::observe_window(window, cx).detach();
-                        crate::platform::configure_main_window_close_behavior(window, cx);
-                        let padu = Padu::new(window, cx, daemon);
-                        padu.update(cx, |_, cx| {
-                            crate::browse::take_browser(window, cx);
-                        });
-                        let composer_focus = padu.read(cx).composer_focus(cx);
-                        window.focus(&composer_focus, cx);
-                        // Relay tunnels (`cloudflared`, `ssh -R`) are child
-                        // processes, so they must be reaped explicitly or they
-                        // outlive the app.
-                        let transports = padu.read(cx).host_transports().clone();
-                        cx.on_app_quit(move |_| {
-                            let transports = transports.clone();
-                            async move {
-                                transports.shutdown_all().await;
-                            }
-                        })
-                        .detach();
-                        padu
-                    },
-                )
-                .expect("failed to open Padu window");
+                        move |window, cx| {
+                            bezel::theme::appearance::observe_window(window, cx).detach();
+                            crate::platform::configure_main_window_close_behavior(window, cx);
+                            let padu = Padu::new(window, cx, daemon);
+                            padu.update(cx, |_, cx| {
+                                crate::browse::take_browser(window, cx);
+                            });
+                            let composer_focus = padu.read(cx).composer_focus(cx);
+                            window.focus(&composer_focus, cx);
+                            // Relay tunnels (`cloudflared`, `ssh -R`) are child
+                            // processes, so they must be reaped explicitly or they
+                            // outlive the app.
+                            let transports = padu.read(cx).host_transports().clone();
+                            cx.on_app_quit(move |_| {
+                                let transports = transports.clone();
+                                async move {
+                                    transports.shutdown_all().await;
+                                }
+                            })
+                            .detach();
+                            padu
+                        },
+                    )
+                    .await
+                    .expect("failed to open Padu window");
 
-            cx.on_system_notification_response({
-                let window = window;
-                move |response, cx| {
-                    let Some(session_id) = crate::app::task_id_from_notification_tag(&response.tag)
-                    else {
-                        return;
-                    };
+                cx.update(|cx| {
+                    cx.on_system_notification_response({
+                        let window = window;
+                        move |response, cx| {
+                            let Some(session_id) =
+                                crate::app::task_id_from_notification_tag(&response.tag)
+                            else {
+                                return;
+                            };
+                            window
+                                .update(cx, |padu, window, cx| {
+                                    padu.open_task_from_notification(session_id, cx);
+                                    window.activate_window();
+                                    cx.activate(true);
+                                })
+                                .ok();
+                            cx.dismiss_system_notification(&response.tag);
+                        }
+                    });
+
                     window
-                        .update(cx, |padu, window, cx| {
-                            padu.open_task_from_notification(session_id, cx);
-                            window.activate_window();
+                        .update(cx, |_, window, cx| {
+                            crate::platform::configure_sidebar_material(
+                                window,
+                                crate::theme::Theme::current(cx).is_dark,
+                            );
                             cx.activate(true);
                         })
                         .ok();
-                    cx.dismiss_system_notification(&response.tag);
-                }
-            });
 
-            window
-                .update(cx, |_, window, cx| {
-                    crate::platform::configure_sidebar_material(
-                        window,
-                        crate::theme::Theme::current(cx).is_dark,
-                    );
-                    cx.activate(true);
-                })
-                .ok();
-
-            set_app_menus(cx, updater_available);
-            // A Linux handoff retains the previous prefix until this freshly
-            // relaunched build has successfully opened its main window.
-            crate::updater::signal_relaunch_ready();
+                    set_app_menus(cx, updater_available);
+                    // A Linux handoff retains the previous prefix until this freshly
+                    // relaunched build has successfully opened its main window.
+                    crate::updater::signal_relaunch_ready();
+                });
+            })
+            .detach();
         });
 }
 

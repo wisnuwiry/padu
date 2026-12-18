@@ -249,7 +249,7 @@ impl Padu {
         let theme = Theme::current(cx);
         let current_page = self.settings_page.unwrap_or(SettingsPage::General);
         let query = self.settings_search_query(cx);
-        let mut navigation = div().flex().flex_col().gap(px(2.0));
+        let mut navigation = div().flex().flex_col().gap(sp(2.0));
         let mut current_group: Option<SettingsGroup> = None;
         let mut is_first_group = true;
 
@@ -263,9 +263,9 @@ impl Padu {
                                 "settings-group-{}",
                                 group.id_str()
                             )))
-                            .pt(if is_first_group { px(0.0) } else { px(8.0) })
-                            .pb(px(2.0))
-                            .px(px(10.0))
+                            .pt(if is_first_group { sp(0.0) } else { sp(8.0) })
+                            .pb(sp(2.0))
+                            .px(sp(10.0))
                             .text_size(sp(11.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text_tertiary)
@@ -282,12 +282,12 @@ impl Padu {
                         "settings-tab-{}",
                         label.to_lowercase()
                     )))
-                    .h(px(36.0))
-                    .px(px(11.0))
-                    .rounded(px(8.0))
+                    .h(sp(36.0))
+                    .px(sp(11.0))
+                    .rounded(sp(8.0))
                     .flex()
                     .items_center()
-                    .gap(px(10.0))
+                    .gap(sp(10.0))
                     .cursor_pointer()
                     .text_size(sp(13.0))
                     .text_color(if selected {
@@ -324,7 +324,8 @@ impl Padu {
             .on_action(cx.listener(|this, _: &SelectPreviousEntry, _, cx| {
                 this.cycle_settings_page("up", cx);
             }))
-            .w(px(DEFAULT_SIDEBAR_WIDTH))
+            .w(sp(DEFAULT_SIDEBAR_WIDTH))
+            .max_w(gpui::relative(0.36))
             .h_full()
             .flex_none()
             .flex()
@@ -332,7 +333,7 @@ impl Padu {
             .bg(theme.frosted)
             .child(self.render_settings_sidebar_titlebar(window, cx))
             .child(
-                div().px(px(12.0)).pt(px(8.0)).child(
+                div().px(sp(12.0)).pt(sp(8.0)).child(
                     TextField::new("settings-search-field", self.settings_search.clone())
                         .icon("icons/search.svg", 13.0)
                         .suffix(kbd_badge(settings_search_shortcut(), &theme)),
@@ -344,9 +345,9 @@ impl Padu {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .pt(px(10.0))
-                    .pb(px(14.0))
-                    .px(px(12.0))
+                    .pt(sp(10.0))
+                    .pb(sp(14.0))
+                    .px(sp(12.0))
                     .child(navigation),
             )
     }
@@ -416,7 +417,7 @@ impl Padu {
         // gets from `TRAFFIC_LIGHT_CLEARANCE`.
         div()
             .id("settings-sidebar-titlebar")
-            .h(px(48.0))
+            .h(sp(48.0))
             .flex_none()
             .flex()
             .items_center()
@@ -435,12 +436,12 @@ impl Padu {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .child(self.render_settings_back_button(cx)),
             )
             .child(
                 self.render_settings_drag_region("settings-sidebar-titlebar-drag-region", cx)
-                    .h(px(48.0))
+                    .h(sp(48.0))
                     .flex_1(),
             )
     }
@@ -481,12 +482,12 @@ impl Padu {
         } else {
             let inner = div()
                 .w_full()
-                .max_w(px(match page {
+                .max_w(sp(match page {
                     SettingsPage::Usage => SETTINGS_USAGE_MAX_WIDTH,
                     _ => SETTINGS_CONTENT_MAX_WIDTH,
                 }))
                 .mx_auto()
-                .pt(px(24.0))
+                .pt(sp(24.0))
                 .when(fills_viewport, |element| {
                     element.h_full().min_h_0().flex().flex_col()
                 })
@@ -524,12 +525,12 @@ impl Padu {
                             element
                                 .overflow_y_scroll()
                                 .track_scroll(&self.settings_scroll)
-                                .pb(px(48.0))
+                                .pb(sp(48.0))
                         })
                         .when(fills_viewport, |element| {
                             element.min_h_0().flex().flex_col()
                         })
-                        .px(px(32.0))
+                        .px(sp(32.0))
                         .child(inner),
                 )
                 .when(!fills_viewport, |element| {
@@ -548,8 +549,8 @@ impl Padu {
             .breadcrumb()
             .id("settings-breadcrumb")
             .self_center()
-            .pl(px(16.0))
-            .pr(px(32.0))
+            .pl(sp(16.0))
+            .pr(sp(32.0))
             .flex_none()
             .child(
                 bezel_theme
@@ -573,7 +574,7 @@ impl Padu {
             .bg(theme.frosted)
             .child(
                 div()
-                    .h(px(48.0))
+                    .h(sp(48.0))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -587,9 +588,9 @@ impl Padu {
                     .id("settings-content-card")
                     .flex_1()
                     .min_h_0()
-                    .ml(px(2.0))
-                    .mr(px(8.0))
-                    .mb(px(8.0))
+                    .ml(sp(2.0))
+                    .mr(sp(8.0))
+                    .mb(sp(8.0))
                     .bg(theme.surface)
                     .child(card_content),
             )
@@ -606,7 +607,7 @@ impl Padu {
         let region = region.window_control_area(gpui::WindowControlArea::Drag);
 
         region
-            .h(px(48.0))
+            .h(sp(48.0))
             .flex_none()
             .on_click(|event, window, _| {
                 if event.click_count() == 2 {

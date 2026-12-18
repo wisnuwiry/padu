@@ -430,6 +430,7 @@ pub(crate) fn render_diff_code_row(
         selection.clone(),
         theme.code_wash,
         theme.selection,
+        style.text_size,
         false,
     );
     let gutter = div()
@@ -537,8 +538,10 @@ pub(crate) fn review_diff_flat_text(
     if offset < text.len() {
         push(text.len() - offset, theme.text_secondary);
     }
+    let selection_text: std::rc::Rc<str> = std::rc::Rc::from(text.as_str());
     md::render::FlatText {
         text: text.into(),
+        selection_text,
         runs,
         links: Vec::new(),
         code_ranges: Vec::new(),

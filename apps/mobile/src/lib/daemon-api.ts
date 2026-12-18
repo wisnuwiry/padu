@@ -3,6 +3,7 @@ import type {
   BranchSnapshot,
   ComposerDraftChange,
   DaemonSettings,
+  PlanUsage,
   Project,
   ProviderKind,
   ProviderProbe,
@@ -44,6 +45,8 @@ export const daemonKeys = {
     'branches',
     cwd,
   ] as const,
+  planUsage: (profileId: string, provider: ProviderKind) =>
+    ['daemon', profileId, 'plan-usage', provider] as const,
   sidebarGroups: (
     profileId: string,
     grouping: SidebarGrouping,
@@ -133,6 +136,23 @@ export async function loadDaemonSettings(client: PaduClient): Promise<DaemonSett
     ...response.settings,
     provider_binary_overrides: response.settings.provider_binary_overrides ?? {},
   };
+}
+
+export async function fetchPlanUsage(
+  client: PaduClient,
+  provider: ProviderKind,
+  settings: DaemonSettings,
+): Promise<PlanUsage | null> {
+  const response = expectResponse(
+    await client.request({
+      type: 'fetchPlanUsage',
+      provider,
+      binaryOverride: settings.provider_binary_overrides?.[provider] ?? null,
+      cliVersion: null,
+    }),
+    'planUsage',
+  );
+  return response.usage;
 }
 
 export async function probeProvider(
@@ -303,6 +323,17 @@ export async function setSessionPinned(
   return response.session;
 }
 
+export async function markSessionSeen(
+  client: PaduClient,
+  sessionId: string,
+): Promise<AgentSession> {
+  const response = expectResponse(
+    await client.request({ type: 'markSessionSeen' }, sessionId),
+    'sessionMetadataUpdated',
+  );
+  return response.session;
+}
+
 /**
  * Reads daemon blob bytes on the global path (these commands bail on the
  * session-scoped path). Returns base64, mirroring web's attachments reader.
@@ -325,6 +356,18 @@ export async function setSessionArchived(
 ): Promise<AgentSession> {
   const response = expectResponse(
     await client.request({ type: 'setSessionArchived', archived }, sessionId),
+    'sessionMetadataUpdated',
+  );
+  return response.session;
+}
+
+export async function renameDaemonSession(
+  client: PaduClient,
+  sessionId: string,
+  title: string,
+): Promise<AgentSession> {
+  const response = expectResponse(
+    await client.request({ type: 'renameSession', title }, sessionId),
     'sessionMetadataUpdated',
   );
   return response.session;

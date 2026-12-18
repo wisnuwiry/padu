@@ -35,7 +35,7 @@ pub(crate) fn discover(
         ProviderKind::Codex => discover_codex(binary, project_root),
         ProviderKind::OpenCode => discover_opencode(binary, project_root),
         ProviderKind::OhMyPi => discover_oh_my_pi(binary, project_root),
-        ProviderKind::Pi => discover_pi(binary, project_root),
+        ProviderKind::Pi | ProviderKind::PiRust => discover_pi(binary, project_root),
         // ACP advertises commands only after session/new. Harness likewise
         // requires an agent id for commands/list. Creating throwaway sessions
         // merely to seed autocomplete would pollute provider history, so their

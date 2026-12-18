@@ -18,7 +18,7 @@ session that spans the whole conversation**:
 | Codex app-server (JSON-RPC over stdio) | [driver/codex.rs](../crates/padu-core/src/driver/codex.rs) | Codex CLI |
 | Agent Client Protocol (JSON-RPC over stdio) | [driver/acp.rs](../crates/padu-core/src/driver/acp.rs) | Antigravity, Cursor CLI, Fx, Grok Build, Kimi Code |
 | OpenCode server (HTTP + server-sent events) | [driver/opencode.rs](../crates/padu-core/src/driver/opencode.rs) | OpenCode |
-| Pi RPC mode (NDJSON request/response over stdio) | [driver/pi.rs](../crates/padu-core/src/driver/pi.rs) | Pi, Oh My Pi |
+| Pi RPC mode (NDJSON request/response over stdio) | [driver/pi.rs](../crates/padu-core/src/driver/pi.rs) | Pi, Pi Rust, Oh My Pi |
 | Claude streaming-input session (NDJSON over stdio) | [driver/claude.rs](../crates/padu-core/src/driver/claude.rs) | Claude Code |
 | Amp streaming-JSON session (NDJSON over stdio) | [driver/amp.rs](../crates/padu-core/src/driver/amp.rs) | Amp |
 | Harness client API (typed HTTP + downlink streams) | [driver/deepseek.rs](../crates/padu-core/src/driver/deepseek.rs) | DeepSeek Harness |
@@ -79,7 +79,7 @@ A runtime — and with it that session's provider process — is dropped when:
 | The session is deleted | [src/app/sessions.rs:178](../src/app/sessions.rs#L178) |
 | A rewind or branch leaves the driver on a stale native session | [src/app/runtime.rs](../src/app/runtime.rs) |
 | The driver reports `ProcessExited` (the handler returns `false`, so the runtime is not reinserted) | [src/app/streaming.rs:352](../src/app/streaming.rs#L352) |
-| Nobody has touched the session for 30 minutes | `reap_idle_sessions`, [src/app/runtime.rs](../src/app/runtime.rs) |
+| Nobody has touched the session for 5 minutes | `reap_idle_sessions`, [src/app/runtime.rs](../src/app/runtime.rs) |
 | Padu quits | `cx.quit()` |
 
 Stop drops the runtime for Codex, whose app-server owns the Computer Use process
@@ -91,7 +91,7 @@ interrupt and keeps its runtime (`retain_runtime_after_cancel`).
 Option changes go through `DriverControl::apply_options`, which returns whether
 the transport absorbed the change or wants to be restarted:
 
-| Change | Codex | Pi | ACP | OpenCode | Claude | Amp |
+| Change | Codex | Pi / Pi Rust | ACP | OpenCode | Claude | Amp |
 | --- | --- | --- | --- | --- | --- | --- |
 | Model, reasoning effort, service tier | in session — they ride on every `turn/start` | in session — `set_model`, `set_thinking_level` | in session — `session/set_model`, except Fx's advertised `model` config option | in session — the model rides on each prompt | in session — a `set_model` control request | restart — all three are launch arguments |
 | Access mode, interaction mode | restart | restart | restart | restart — the agent is chosen when the session opens | restart | restart |
@@ -103,7 +103,7 @@ tightening what an already-running agent may touch deserves a fresh thread. T3
 Code draws the line in the same place — it restarts on `runtimeModeChanged` and
 keeps the session only for a model change the adapter declares it can switch.
 
-The idle sweep runs at most every 5 minutes off the existing frame tick and skips
+The idle sweep runs at most every minute off the existing frame tick and skips
 any session with an active turn, so a slow tool call or an unanswered approval is
 never reaped out from under the user.
 
@@ -149,20 +149,20 @@ OpenCode server itself, whose driver kills it explicitly on drop.
 
 ## At a glance
 
-| | Codex CLI | Pi | Oh My Pi | Claude Code | Amp | Cursor CLI | Fx | OpenCode | Grok Build | Kimi Code | Antigravity |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Binary | `codex` | `pi` | `omp` | `claude` | `amp` | `cursor-agent` | `fx` | `opencode` | `grok` | `kimi` | `agy` |
-| Wire protocol | JSON-RPC over stdio | NDJSON RPC over stdio | NDJSON RPC over stdio | stream-json over stdio | stream-json over stdio | ACP over stdio | ACP over stdio | HTTP + SSE | ACP over stdio | ACP over stdio | ACP over stdio |
-| Process spans the whole session | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| Process spawned per turn | no | no | no | no | no | no | no | no | no | no | no |
-| Bidirectional | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| Reasoning stream | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| Interactive approvals | yes | no | no (has them; Padu runs `--yolo`) | yes | no | yes | yes | yes | yes | yes | yes |
-| Mid-turn steering | yes | yes | yes | yes | yes | yes | **no** | yes | yes | yes (transport) | yes |
-| Model discovery | yes | yes | yes | no (fixed) | no (modes) | yes | yes | yes | yes | yes | yes |
-| Computer Use | yes | yes | no (ships its own) | no | no | no | no | yes | yes | no | no |
-| Restricted to Build + Full access | no | yes | yes | no | yes | no | no | no | no | no | no |
-| Rewind and branch at a turn | yes | yes | yes | yes | yes | yes | **no** | yes | yes | **no** | yes |
+| | Codex CLI | Pi | Pi Rust | Oh My Pi | Claude Code | Amp | Cursor CLI | Fx | OpenCode | Grok Build | Kimi Code | Antigravity |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Binary | `codex` | `pi` | `rpi` | `omp` | `claude` | `amp` | `cursor-agent` | `fx` | `opencode` | `grok` | `kimi` | `agy` |
+| Wire protocol | JSON-RPC over stdio | NDJSON RPC over stdio | NDJSON RPC over stdio | NDJSON RPC over stdio | stream-json over stdio | stream-json over stdio | ACP over stdio | ACP over stdio | HTTP + SSE | ACP over stdio | ACP over stdio | ACP over stdio |
+| Process spans the whole session | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| Process spawned per turn | no | no | no | no | no | no | no | no | no | no | no | no |
+| Bidirectional | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| Reasoning stream | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| Interactive approvals | yes | no | no | no (has them; Padu runs `--yolo`) | yes | no | yes | yes | yes | yes | yes | yes |
+| Mid-turn steering | yes | yes | yes | yes | yes | yes | yes | **no** | yes | yes | yes (transport) | yes |
+| Model discovery | yes | yes | yes | yes | no (fixed) | no (modes) | yes | yes | yes | yes | yes | yes |
+| Computer Use | yes | yes | yes | no (ships its own) | no | no | no | no | yes | yes | no | no |
+| Restricted to Build + Full access | no | yes | yes | yes | no | yes | no | no | no | no | no | no |
+| Rewind and branch at a turn | yes | yes | yes | yes | yes | yes | yes | **no** | yes | yes | **no** | yes |
 
 Kimi Code's steering is the transport's, not a probed policy: the ACP driver
 sends the second `session/prompt` for every agent it drives, but Kimi's
@@ -258,30 +258,30 @@ visible.
 
 ---
 
-## Pi and Oh My Pi
+## Pi, Pi Rust, and Oh My Pi
 
-Oh My Pi is a fork of Pi that kept the RPC transport and renamed part of its
-surface, so one driver serves both. `PiFlavor`
-([pi.rs:39](../crates/padu-core/src/driver/pi.rs#L39)) carries every divergence,
-which is what keeps the two from drifting into near-copies:
+Pi Rust is a Rust port of Pi and Oh My Pi is a fork of Pi; both kept the RPC
+transport and renamed part of its surface, so one driver serves all three.
+`PiFlavor` ([pi.rs](../crates/padu-core/src/driver/pi.rs)) carries every
+divergence, which keeps them from drifting into near-copies:
 
-| | Pi | Oh My Pi |
-| --- | --- | --- |
-| Binary | `pi` | `omp` |
-| Full-access flag | `--approve` | `--yolo` |
-| Update check | skipped by `PI_SKIP_VERSION_CHECK=1` | no env opt-out; gated by a setting, and off the startup path either way |
-| Oversized frames | whole | chunked, once `negotiate_protocol {protocolVersion: 2}` is accepted |
-| Run settles on | `agent_settled` | `agent_end` |
-| Title event / field | `session_info_changed` / `name` | `session_info_update` / `title` |
-| Branch commands | `get_fork_messages`, `fork` | `get_branch_messages`, `branch` |
-| Whole-session copy | in place | only at launch, so Padu shells out (see below) |
-| Computer Use | Padu's Pi extension | none — Oh My Pi ships its own `/computer` |
-| Catalog probe's context-files flag | `--no-context-files` | `--no-rules` |
+| | Pi | Pi Rust | Oh My Pi |
+| --- | --- | --- | --- |
+| Binary | `pi` (TypeScript) | `rpi` (Rust) | `omp` |
+| Full-access flag | `--approve` | `--yolo` | `--yolo` |
+| Update check | skipped by `PI_SKIP_VERSION_CHECK=1` | ignores the env opt-out | no env opt-out; gated by a setting, and off the startup path either way |
+| Oversized frames | whole | whole | chunked, once `negotiate_protocol {protocolVersion: 2}` is accepted |
+| Run settles on | `agent_settled` | `agent_end` | `agent_end` |
+| Title event / field | `session_info_changed` / `name` | none observed; falls back to the first prompt | `session_info_update` / `title` |
+| Branch commands | `get_fork_messages`, `fork` | `get_fork_messages`, `fork` | `get_branch_messages`, `branch` |
+| Whole-session copy | in place | `new_session` | only at launch, so Padu shells out (see below) |
+| Computer Use | Padu's Pi extension | Padu's Pi extension | none — Oh My Pi ships its own `/computer` |
+| Catalog probe's context-files flag | `--no-context-files` | `--no-context-files` | `--no-rules` |
 
 Everything below is shared unless noted.
 
 **Launch** — `pi --mode rpc --approve` with `PI_SKIP_VERSION_CHECK=1`;
-`omp --mode rpc --yolo`
+`rpi --mode rpc --yolo` for Pi Rust; `omp --mode rpc --yolo`
 ([pi.rs:246](../crates/padu-core/src/driver/pi.rs#L246)). Oh My Pi negotiates
 protocol v2 first, before `get_state`, so a large first response arrives chunked
 rather than shrunk to an error frame. Its opening `ready` frame is what makes
@@ -310,6 +310,12 @@ stdin EOF; nothing reaps it afterwards.
 resuming → `set_model {provider, modelId}` → `set_thinking_level {level}` →
 `get_state`. The final state supplies `/data/sessionId` and `/data/sessionFile`;
 both go into the cursor, and resume needs the **file path**, not just the id.
+Pi Rust reports `sessionFile: null` until the first turn has been persisted, so
+after `agent_end` the driver reads `get_state` again and refreshes the cursor.
+
+Pi Rust runs with `PI_CODING_AGENT_DIR` pointed at `~/.rpi/agent`; sessions keep
+their original location through `PI_SESSIONS_DIR`, and an existing
+`PI_CODING_AGENT_DIR` in the environment is left untouched.
 
 **Per turn** — `{"type": "prompt", "message": …}`.
 
@@ -322,13 +328,27 @@ both go into the cursor, and resume needs the **file path**, not just the id.
 | `message_end` | fallback text/thinking when no delta was streamed |
 | `tool_execution_start` / `_update` / `_end` | `RichActivity` |
 | `auto_retry_end` | clears or sets the failure flag |
-| `agent_settled` (Pi) / `agent_end` (Oh My Pi) | `TurnFinished`, then resets stream state |
+| `agent_settled` (Pi) / `agent_end` (Pi Rust, Oh My Pi) | `TurnFinished`, then resets stream state |
+| `provider_error` (Pi Rust) | failure flag and an `Error` event |
+| `ask_request` | `UserInputRequested` for the structured question UI |
+| `ask_request_cancelled` | clears the pending question state |
 | `extension_ui_request` | auto-cancelled — Padu has no UI for extension prompts |
+
+**Structured questions** — the built-in `ask` tool emits `ask_request` with an
+id and `questions[]` (`id`, `header`, `question`, `multi`, `options[]` with
+`label` / `description`) and waits up to five minutes for a host command.
+Padu maps the frame to `UserInputRequested` and answers with
+`{"type": "ask_response", "requestId": …, "answers": [{"questionId": …, "selected": [...]}]}`.
+Free text from the UI goes in `selected` alongside offered labels; there is no
+separate field for it. A malformed frame or an empty answer set is closed with
+`dismissed: true` so the turn cannot hang. This is a content question, not a
+permission: nothing auto-approves it.
 
 **Access modes** — Build + Full access only, enforced at driver start rather
 than degraded silently: any other combination fails with "currently supports
 Build with Full access only" ([pi.rs:209](../crates/padu-core/src/driver/pi.rs#L209)).
-Pi has no permission system at all, so `--approve` is the whole story. Oh My Pi
+Pi and Pi Rust have no permission system Padu can drive, so `--approve` /
+`--yolo` is the whole story. Oh My Pi
 *does* have one, which Padu's `--yolo` then bypasses — the restriction is Padu's
 here, not the CLI's, and lifting it is a matter of wiring Oh My Pi's permission
 requests to a `Permission` event.
@@ -339,8 +359,8 @@ requests to a `Permission` event.
 resolves to `SteerAccepted` or `SteerRejected`.
 
 **Rewind and branch** — both go through `get_fork_messages` → `fork {entryId}`
-(`get_branch_messages` → `branch` on Oh My Pi), or `clone` when nothing is
-removed, then `get_state`
+(`get_branch_messages` → `branch` on Oh My Pi), or `clone` / `new_session` when
+nothing is removed, then `get_state`
 ([pi.rs:996](../crates/padu-core/src/driver/pi.rs#L996)). Rewind adopts the fork
 as the session's new cursor. Branch additionally `switch_session`es back to the
 source file and verifies it landed on the right session; if that restore fails
@@ -348,7 +368,8 @@ the runtime is dropped, because the RPC process may still be sitting on the fork
 ([runtime.rs](../src/app/runtime.rs)).
 
 **Copying a whole session differs.** Removing no turns is a plain copy, which Pi
-performs in place. Oh My Pi only copies at launch, so Padu shells out to a
+performs in place. Pi Rust asks for `new_session`. Oh My Pi only copies at
+launch, so Padu shells out to a
 throwaway `omp --mode rpc --yolo --fork <session file>` and reads the new cursor
 off it ([pi.rs:1108](../crates/padu-core/src/driver/pi.rs#L1108)). That is the
 better shape anyway: the out-of-process copy never moves the live session, so
@@ -369,7 +390,7 @@ My Pi advertises the levels a model actually honors under `thinking.efforts`.
 yet it is always accepted, so it is added back
 ([model_catalog.rs](../crates/padu-core/src/model_catalog.rs)).
 
-**Computer Use** — Pi only: `--extension <padu pi extension>` and
+**Computer Use** — Pi and Pi Rust only: `--extension <padu pi extension>` and
 `--skill <SKILL.md>`, with the REPL and helper paths passed through the
 environment. Padu's bridge is written against Pi's extension API, and Oh My Pi
 ships its own `/computer` instead, so the flag is never passed to it.
@@ -672,6 +693,15 @@ Everything outside `session/update` on that channel is agent-private control
 traffic (Grok emits a stream of `_x.ai/*` notifications) and never reaches the
 transcript.
 
+**Cursor never emits `usage_update`.** Its checkpoints still record context
+occupancy in the private session store, so
+[cursor_session.rs](../crates/padu-core/src/cursor_session.rs) reads
+`token_details` (`used_tokens` / `max_tokens`) from
+`~/.cursor/acp-sessions/<session-id>/store.db`. The Cursor driver publishes
+`UsageUpdated` once when the session connects and polls the store while a turn
+is running; a missing or changed private layout degrades to no gauge instead of
+failing the turn.
+
 Fx emits its context-limit and skill-discovery diagnostics as ordinary
 `agent_message_chunk` updates before the model starts. Their reserved
 `[context]` and `skill discovery warning:` prefixes are provider notices rather
@@ -809,14 +839,14 @@ Plan always wins over the access mode.
 | Auto | `on-request` / `workspace-write` / `auto_review` | `auto` | auto-answered | `session/set_mode` → `code` | auto-answered (`always`) | auto-answered | auto-answered | auto-answered |
 | Full access | `never` / `danger-full-access` / `user` | `bypassPermissions` + `--dangerously-skip-permissions` | auto-answered | `session/set_mode` → `code` | auto-answered (`always`) | auto-answered | auto-answered | auto-answered |
 
-Amp, Pi, and Oh My Pi accept Build + Full access only and always run wide open
-(`--dangerously-allow-all`, `--approve`, `--yolo`).
+Amp, Pi, Pi Rust, and Oh My Pi accept Build + Full access only and always run
+wide open (`--dangerously-allow-all`, `--approve`, `--yolo`, `--yolo`).
 
-Every provider except those three distinguishes Supervised from the auto modes
+Every provider except those four distinguishes Supervised from the auto modes
 in a way the user can actually answer. They decide by launch flag, so
 "Supervised" degrades there to whatever the CLI does without a human at the
-terminal — for Amp because its stream carries no permission request, for Pi
-because it has no permission system to ask with, and for Oh My Pi because
+terminal — for Amp because its stream carries no permission request, for Pi and Pi Rust
+because they have no permission system to ask with, and for Oh My Pi because
 `--yolo` bypasses the one it has. Only the last of those is Padu's own
 limitation rather than the CLI's.
 
@@ -829,6 +859,7 @@ persisted with the session and is what makes a Padu task outlive its process:
 | --- | --- | --- |
 | Codex | `thread_id` | `thread/resume` |
 | Pi | `session_id`, `session_file` | `switch_session` needs the path |
+| Pi Rust | `session_id`, `session_file` | same path, arrived at after the first persisted turn |
 | Oh My Pi | `session_id`, `session_file` | same, plus `--fork <file>` for a whole-session copy |
 | Claude | `session_id`, `resume_at` | `resume_at` is the transcript message uuid used for forking |
 | Amp | `thread_id`, `fork_context` | `fork_context` is the seeded history for a branch |
@@ -872,12 +903,12 @@ What the long-lived session buys, and what Padu pays for not having it:
 
 | Capability | T3 Code | Padu |
 | --- | --- | --- |
-| Interactive approvals | Every provider: Claude via the SDK's `canUseTool` (including `AskUserQuestion` and `ExitPlanMode`), Cursor/Grok via ACP `session/request_permission`, Codex via `*requestApproval*` | Every provider except Amp and Pi, neither of which exposes a request to answer |
+| Interactive approvals | Every provider: Claude via the SDK's `canUseTool` (including `AskUserQuestion` and `ExitPlanMode`), Cursor/Grok via ACP `session/request_permission`, Codex via `*requestApproval*` | Every provider except Amp and the Pi family, none of which expose a permission request; the Pi family does answer structured `ask_request` questions through the choice modal |
 | Interrupt | `session/cancel`, `query.interrupt()` (plus `stopTask()` for runaway subagents) | Protocol interrupt everywhere except Amp, which has none and is stopped outright |
 | Change model mid-session | `capabilities.sessionModelSwitch: "in-session"` → `session/set_model`, `query.setModel()` | Every transport keeps the session except Amp, whose mode is a launch argument |
 | Mid-turn prompt | Queued into the live agent loop as a **steer**, same turn | Steered into the live turn on every provider (`⌘↩`); plain `Enter` queues a visible, editable follow-up instead |
 | Native rollback | `rollbackThread` on the adapter contract | Codex/Pi natively; the rest emulated out-of-band by the `*_session.rs` helpers |
-| Idle cleanup | `ProviderSessionReaper` stops sessions idle 30 min, swept every 5 min, skipping threads with an active turn | same, on the same thresholds |
+| Idle cleanup | `ProviderSessionReaper` stops sessions idle 5 min, swept every minute, skipping threads with an active turn | same, on the same thresholds |
 
 The adapter contract itself is wider than `DriverControl`:
 `startSession` / `sendTurn` / `interruptTurn` / `respondToRequest` /

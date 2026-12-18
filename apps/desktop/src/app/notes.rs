@@ -71,8 +71,8 @@ pub(super) struct NotesHeadingRail {
 
 impl NotesHeadingRail {
     pub(super) fn new() -> Self {
-        let heading_list_state = ListState::new(0, ListAlignment::Top, px(48.0))
-            .with_uniform_item_height(px(NAVIGATION_RAIL_TURN_HEIGHT));
+        let heading_list_state = ListState::new(0, ListAlignment::Top, sx(48.0))
+            .with_uniform_item_height(sx(NAVIGATION_RAIL_TURN_HEIGHT));
         heading_list_state.set_scroll_handler(|_, window, _| window.refresh());
         Self {
             padu: None,
@@ -133,7 +133,7 @@ impl NotesHeadingRail {
         if reset || heading_identity_changed {
             self.heading_list_state.reset_with_uniform_height(
                 snapshot.headings.len(),
-                px(NAVIGATION_RAIL_TURN_HEIGHT),
+                sx(NAVIGATION_RAIL_TURN_HEIGHT),
             );
             self.heading_indexes.clear();
             self.heading_indexes.extend(
@@ -237,8 +237,8 @@ impl Render for NotesHeadingRail {
             .absolute()
             .top(px(rail_top))
             .left_0()
-            .w(px(NAVIGATION_RAIL_WIDTH))
-            .max_w(px(NAVIGATION_RAIL_WIDTH))
+            .w(sx(NAVIGATION_RAIL_WIDTH))
+            .max_w(sx(NAVIGATION_RAIL_WIDTH))
             .h(px(rail_height))
             .relative()
             .overflow_hidden()
@@ -254,7 +254,7 @@ impl Render for NotesHeadingRail {
                         .top_0()
                         .left_0()
                         .w_full()
-                        .h(px(NAVIGATION_RAIL_FADE_HEIGHT))
+                        .h(sx(NAVIGATION_RAIL_FADE_HEIGHT))
                         .bg(linear_gradient(
                             180.0,
                             linear_color_stop(theme.inset, 0.0),
@@ -269,7 +269,7 @@ impl Render for NotesHeadingRail {
                         .bottom_0()
                         .left_0()
                         .w_full()
-                        .h(px(NAVIGATION_RAIL_FADE_HEIGHT))
+                        .h(sx(NAVIGATION_RAIL_FADE_HEIGHT))
                         .bg(linear_gradient(
                             180.0,
                             linear_color_stop(transparent_inset, 0.0),
@@ -281,43 +281,46 @@ impl Render for NotesHeadingRail {
         let preview = emphasized_heading_index.map(|heading_index| {
             let heading = &headings[heading_index];
             let scroll_top = -self.heading_list_state.scroll_px_offset_for_scrollbar().y;
-            let preview_height = 110.0;
-            let max_preview_top = (viewport_height - preview_height - 12.0).max(12.0);
-            let preview_top = (rail_top + heading_index as f32 * NAVIGATION_RAIL_TURN_HEIGHT
+            let scale = crate::theme::ui_scale();
+            let turn_height = NAVIGATION_RAIL_TURN_HEIGHT * scale;
+            let preview_height = 110.0 * scale;
+            let margin = 12.0 * scale;
+            let max_preview_top = (viewport_height - preview_height - margin).max(margin);
+            let preview_top = (rail_top + heading_index as f32 * turn_height
                 - f32::from(scroll_top)
-                + NAVIGATION_RAIL_TURN_HEIGHT / 2.0
+                + turn_height / 2.0
                 - preview_height / 2.0)
-                .clamp(12.0, max_preview_top);
+                .clamp(margin, max_preview_top);
 
             div()
                 .id("notes-heading-preview")
                 .absolute()
-                .right(px(NAVIGATION_RAIL_WIDTH + 8.0))
+                .right(sx(NAVIGATION_RAIL_WIDTH + 8.0))
                 .top(px(preview_top))
-                .w(px(280.0))
-                .max_w(px(320.0))
+                .w(sp(280.0))
+                .max_w(sp(320.0))
                 .max_h(px(preview_height))
                 .overflow_hidden()
-                .rounded(px(12.0))
+                .rounded(sp(12.0))
                 .border_1()
                 .border_color(theme.border_strong)
                 .bg(theme.raised)
                 .shadow_lg()
-                .px(px(14.0))
-                .py(px(10.0))
+                .px(sp(14.0))
+                .py(sp(10.0))
                 .flex()
                 .flex_col()
-                .gap(px(5.0))
+                .gap(sp(5.0))
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(6.0))
+                        .gap(sp(6.0))
                         .child(
                             div()
-                                .px(px(5.0))
-                                .py(px(1.5))
-                                .rounded(px(4.0))
+                                .px(sp(5.0))
+                                .py(sp(1.5))
+                                .rounded(sp(4.0))
                                 .bg(theme.inset)
                                 .text_size(sp(10.0))
                                 .font_weight(FontWeight::BOLD)
@@ -327,7 +330,7 @@ impl Render for NotesHeadingRail {
                         .child(
                             div()
                                 .flex_1()
-                                .max_w(px(220.0))
+                                .max_w(sp(220.0))
                                 .truncate()
                                 .text_size(sp(13.0))
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -339,7 +342,7 @@ impl Render for NotesHeadingRail {
                     preview.child(
                         div()
                             .w_full()
-                            .max_h(px(48.0))
+                            .max_h(sp(48.0))
                             .overflow_hidden()
                             .whitespace_normal()
                             .text_size(sp(12.0))
@@ -352,8 +355,8 @@ impl Render for NotesHeadingRail {
 
         div()
             .id("notes-heading-rail-column")
-            .w(px(NAVIGATION_RAIL_WIDTH))
-            .max_w(px(NAVIGATION_RAIL_WIDTH))
+            .w(sx(NAVIGATION_RAIL_WIDTH))
+            .max_w(sx(NAVIGATION_RAIL_WIDTH))
             .flex_none()
             .h_full()
             .relative()
@@ -411,27 +414,27 @@ impl NotesHeadingRail {
             "notes-heading-tick-animation-{block_index}-{animation_generation}"
         ));
         let tick = div()
-            .h(px(NAVIGATION_RAIL_TICK_HEIGHT))
+            .h(sx(NAVIGATION_RAIL_TICK_HEIGHT))
             .rounded_full()
             .bg(tick_color)
             .with_animation(
                 animation_id,
                 Animation::new(NAVIGATION_RAIL_ANIMATION_DURATION).with_easing(ease_out_quint()),
-                move |element, delta| element.w(px(from_width + (to_width - from_width) * delta)),
+                move |element, delta| element.w(sx(from_width + (to_width - from_width) * delta)),
             );
 
         div()
             .id(SharedString::from(format!(
                 "notes-heading-turn-hit-{block_index}"
             )))
-            .w(px(NAVIGATION_RAIL_WIDTH))
-            .max_w(px(NAVIGATION_RAIL_WIDTH))
-            .h(px(NAVIGATION_RAIL_TURN_HEIGHT))
+            .w(sx(NAVIGATION_RAIL_WIDTH))
+            .max_w(sx(NAVIGATION_RAIL_WIDTH))
+            .h(sx(NAVIGATION_RAIL_TURN_HEIGHT))
             .flex_none()
             .flex()
             .justify_end()
             .items_center()
-            .pr(px(6.0))
+            .pr(sp(6.0))
             .cursor_pointer()
             .on_hover(cx.listener(move |this, hovering: &bool, _, cx| {
                 if *hovering {
@@ -450,13 +453,13 @@ impl NotesHeadingRail {
                     .id(SharedString::from(format!(
                         "notes-heading-turn-focus-{block_index}"
                     )))
-                    .w(px(NAVIGATION_RAIL_TICK_WIDTH + 4.0))
-                    .h(px(8.0))
+                    .w(sx(NAVIGATION_RAIL_TICK_WIDTH + 4.0))
+                    .h(sp(8.0))
                     .flex()
                     .justify_end()
                     .items_center()
-                    .pr(px(2.0))
-                    .rounded(px(4.0))
+                    .pr(sp(2.0))
+                    .rounded(sp(4.0))
                     .track_focus(&focus_handle)
                     .tab_index(heading_index as isize)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
@@ -1646,11 +1649,11 @@ impl Padu {
                     self.add_note_to_chat(note.id, window, cx);
                 }
             }
-            "l" if modifiers.secondary() && modifiers.shift && !modifiers.alt => {
+            "l" if modifiers.secondary(cx) && modifiers.shift && !modifiers.alt => {
                 self.notes_list_collapsed = !self.notes_list_collapsed;
                 cx.notify();
             }
-            "h" if modifiers.secondary() && modifiers.shift && !modifiers.alt => {
+            "h" if modifiers.secondary(cx) && modifiers.shift && !modifiers.alt => {
                 if matches!(self.notes_layout, NotesLayout::Rich) {
                     self.toggle_notes_heading_indicator(cx);
                 }
@@ -1701,13 +1704,13 @@ impl Padu {
         }
         if old_count == 0 || count < old_count {
             self.notes_list_state
-                .reset_with_uniform_height(count, px(56.0));
+                .reset_with_uniform_height(count, sx(56.0));
         } else {
             self.notes_list_state
                 .splice(old_count..old_count, count - old_count);
             self.notes_list_state
                 .clone()
-                .with_uniform_item_height(px(56.0));
+                .with_uniform_item_height(sx(56.0));
         }
     }
 
@@ -1779,11 +1782,11 @@ impl Padu {
             .tab_index(0)
             .tab_stop(true)
             .w_full()
-            .min_h(px(48.0))
-            .px(px(9.0))
-            .py(px(4.0))
-            .mb(px(4.0))
-            .rounded(px(8.0))
+            .min_h(sp(48.0))
+            .px(sp(9.0))
+            .py(sp(4.0))
+            .mb(sp(4.0))
+            .rounded(sp(8.0))
             .cursor_pointer()
             .when(index == selected, |row| {
                 row.bg(theme.sidebar_item_background)
@@ -1791,13 +1794,13 @@ impl Padu {
             .hover(|row| row.bg(theme.overlay))
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(sp(8.0))
             .child(
                 div()
-                    .w(px(26.0))
-                    .h(px(26.0))
+                    .w(sp(26.0))
+                    .h(sp(26.0))
                     .flex_none()
-                    .rounded(px(6.0))
+                    .rounded(sp(6.0))
                     .bg(theme.overlay)
                     .flex()
                     .items_center()
@@ -1810,7 +1813,7 @@ impl Padu {
                     .flex_1()
                     .flex()
                     .flex_col()
-                    .gap(px(1.0))
+                    .gap(sp(1.0))
                     .child(
                         div()
                             .truncate()
@@ -1829,7 +1832,7 @@ impl Padu {
                     })
                     .child({
                         let mut meta_row =
-                            div().flex().items_center().gap(px(4.0)).min_w_0().child(
+                            div().flex().items_center().gap(sp(4.0)).min_w_0().child(
                                 div()
                                     .truncate()
                                     .flex_shrink_1()
@@ -1924,11 +1927,11 @@ impl Padu {
         let list: AnyElement = if filtered_empty {
             div()
                 .w_full()
-                .py(px(28.0))
+                .py(sp(28.0))
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(8.0))
+                .gap(sp(8.0))
                 .text_center()
                 .child(icon("icons/note.svg", 22.0, theme.text_tertiary))
                 .child(
@@ -1976,7 +1979,7 @@ impl Padu {
             .min_h_0()
             .flex()
             .flex_col()
-            .gap(px(10.0));
+            .gap(sp(10.0));
         if let Some(note) = selected_note {
             let note_id = note.id;
             let updated_ago = super::notes_utils::format_note_time_ago(
@@ -2000,11 +2003,11 @@ impl Padu {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(2.0))
+                        .gap(sp(2.0))
                         .child(
                             div()
                                 .w_full()
-                                .h(px(32.0))
+                                .h(sp(32.0))
                                 .flex()
                                 .items_center()
                                 .text_size(sp(18.0))
@@ -2026,12 +2029,12 @@ impl Padu {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(8.0))
+                        .gap(sp(8.0))
                         .child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(6.0))
+                                .gap(sp(6.0))
                                 .child(
                                     Button::new("note-add-to-chat", tr!("files.add_to_chat"))
                                         .button_style(ButtonStyle::Prominent)
@@ -2154,8 +2157,8 @@ impl Padu {
                         .clone()
                         .cached(
                             StyleRefinement::default()
-                                .w(px(NAVIGATION_RAIL_WIDTH))
-                                .max_w(px(NAVIGATION_RAIL_WIDTH))
+                                .w(sx(NAVIGATION_RAIL_WIDTH))
+                                .max_w(sx(NAVIGATION_RAIL_WIDTH))
                                 .flex_none()
                                 .h_full(),
                         )
@@ -2182,7 +2185,7 @@ impl Padu {
                         window,
                         cx,
                     )
-                    .rounded(px(8.0)),
+                    .rounded(sp(8.0)),
                 )
             } else {
                 None
@@ -2199,16 +2202,16 @@ impl Padu {
             .flex_1()
             .min_h_0()
             .flex()
-            .gap(px(16.0))
-            .p(px(16.0));
+            .gap(sp(16.0))
+            .p(sp(16.0));
         if !list_collapsed {
             body = body.child(
                 div()
-                    .w(px(240.0))
+                    .w(sp(240.0))
                     .flex_none()
                     .flex()
                     .flex_col()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .child(
                         Button::new("note-new", tr!("notes.new"))
                             .button_style(ButtonStyle::Ghost)
@@ -2220,9 +2223,9 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .h(px(30.0))
+                            .h(sp(30.0))
                             .flex_none()
-                            .rounded(px(6.0))
+                            .rounded(sp(6.0))
                             .bg(theme.inset)
                             .child(
                                 TextField::new("notes-search", self.notes_search.clone())
@@ -2247,17 +2250,17 @@ impl Padu {
 
         let header = div()
             .id("notes-page-header")
-            .h(px(48.0))
+            .h(sp(48.0))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(sp(6.0))
             .pl(if self.sidebar_visible {
-                px(10.0)
+                sp(10.0)
             } else {
-                px(0.0)
+                sp(0.0)
             })
-            .pr(px(14.0))
+            .pr(sp(14.0))
             .when(!self.sidebar_visible, |element| {
                 element
                     .child(
@@ -2319,12 +2322,12 @@ impl Padu {
             .flex_1()
             .min_h_0()
             .ml(if self.sidebar_visible {
-                px(2.0)
+                sp(2.0)
             } else {
-                px(8.0)
+                sp(8.0)
             })
-            .mr(px(8.0))
-            .mb(px(8.0))
+            .mr(sp(8.0))
+            .mb(sp(8.0))
             .bg(theme.surface)
             .child(body);
 

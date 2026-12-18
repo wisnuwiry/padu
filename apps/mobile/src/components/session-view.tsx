@@ -5,6 +5,7 @@ import {
 } from '@padu/client/transcript-presentation';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -30,14 +31,16 @@ import { ConversationBackgroundLayer } from '@/components/conversation-backgroun
 import { MarkdownMessage } from '@/components/markdown-message';
 import { MobileComposer } from '@/components/mobile-composer';
 import { RenameDialog } from '@/components/rename-dialog';
+import { QuotaCard } from '@/components/quota-card';
 import { navigateBack, ScreenHeader } from '@/components/screen-header';
 import { Sheet, SheetRow } from '@/components/sheet';
 import { MonoFont, Radius, Spacing } from '@/constants/theme';
 import { useSession, useTaskState } from '@/hooks/use-daemon-data';
 import { useTheme } from '@/hooks/use-theme';
 import { useDaemon } from '@/lib/daemon-context';
+import { daemonKeys, markSessionSeen, type TaskState } from '@/lib/daemon-api';
 import { sessionBusy } from '@/lib/mobile-runtime';
-import { useRuntime } from '@/lib/runtime-context';
+import { noteSelectedSession, useRuntime } from '@/lib/runtime-context';
 import {
   buildTranscriptRows,
   displaySessionTitle,
@@ -60,6 +63,7 @@ export function SessionView({
 }) {
   const theme = useTheme();
   const daemon = useDaemon();
+  const queryClient = useQueryClient();
   const runtime = useRuntime();
   const query = useSession(sessionId);
   const session = query.data;
@@ -91,6 +95,63 @@ export function SessionView({
     initialScrollPending.current = true;
     setPinnedToBottom(true);
   }, [sessionId]);
+
+  useEffect(() => {
+    noteSelectedSession(sessionId ?? null);
+    const client = daemon.client;
+    const profileId = daemon.activeProfile?.id;
+    if (
+      !sessionId ||
+      !client ||
+      !profileId ||
+      !session?.last_reply_at ||
+      session.last_seen_reply_at === session.last_reply_at
+    ) {
+      return () => noteSelectedSession(null);
+    }
+    const seen = session.last_reply_at;
+    const stateKey = daemonKeys.taskState(profileId);
+    const sessionKey = daemonKeys.session(profileId, sessionId);
+    const stamp = (item: AgentSession): AgentSession => (
+      item.id === sessionId ? { ...item, last_seen_reply_at: seen } : item
+    );
+    queryClient.setQueryData<TaskState>(stateKey, (current) => current && ({
+      ...current,
+      sessions: current.sessions.map(stamp),
+    }));
+    queryClient.setQueryData<AgentSession>(sessionKey, (current) => (
+      current ? { ...current, last_seen_reply_at: seen } : current
+    ));
+    let cancelled = false;
+    void markSessionSeen(client, sessionId).then((updated) => {
+      if (cancelled) return;
+      const confirmed = updated.last_seen_reply_at ?? seen;
+      queryClient.setQueryData<TaskState>(stateKey, (current) => current && ({
+        ...current,
+        sessions: current.sessions.map((item) => (
+          item.id === sessionId ? { ...item, last_seen_reply_at: confirmed } : item
+        )),
+      }));
+      queryClient.setQueryData<AgentSession>(sessionKey, (current) => (
+        current ? { ...current, last_seen_reply_at: confirmed } : current
+      ));
+    }).catch((cause) => {
+      if (!cancelled) {
+        Alert.alert('Couldn’t update task', cause instanceof Error ? cause.message : String(cause));
+      }
+    });
+    return () => {
+      cancelled = true;
+      noteSelectedSession(null);
+    };
+  }, [
+    daemon.activeProfile?.id,
+    daemon.client,
+    queryClient,
+    session?.last_reply_at,
+    session?.last_seen_reply_at,
+    sessionId,
+  ]);
 
   function scrollToBottom(animated: boolean) {
     if (!transcriptRows.length) return;
@@ -195,6 +256,7 @@ export function SessionView({
         subtitle={subtitleParts.length ? subtitleParts.join(' · ') : null}
         title={session ? displaySessionTitle(session) : 'Task'}
       />
+      {showBack && session ? <QuotaCard provider={session.provider} /> : null}
       <View style={[styles.listFrame, { marginBottom: listBottomInset }]}>
         <ConversationBackgroundLayer />
         <FlatList

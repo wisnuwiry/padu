@@ -5,7 +5,7 @@ use bezel::ui::widgets::Content;
 use gpui::{
     AnyElement, App, Div, ElementId, FontWeight, InteractiveElement, Interactivity, IntoElement,
     KeyDownEvent, ParentElement, RenderOnce, SharedString, Stateful, StyleRefinement, Styled,
-    Window, div, prelude::*, px,
+    Window, div, prelude::*,
 };
 
 use crate::input::TextInput;
@@ -129,20 +129,20 @@ impl RenderOnce for TagInput {
         let mut container = self
             .base
             .when(is_small && !is_transparent, |s| {
-                s.min_h(px(24.0))
-                    .py(px(1.5))
-                    .px(px(4.0))
-                    .rounded(px(5.0))
-                    .gap(px(4.0))
+                s.min_h(sp(24.0))
+                    .py(sp(1.5))
+                    .px(sp(4.0))
+                    .rounded(sp(5.0))
+                    .gap(sp(4.0))
             })
             .when(is_small && is_transparent, |s| {
-                s.min_h(px(24.0)).py(px(1.5)).px(px(0.0)).gap(px(4.0))
+                s.min_h(sp(24.0)).py(sp(1.5)).px(sp(0.0)).gap(sp(4.0))
             })
             .when(!is_small && !is_transparent, |s| {
-                s.min_h(px(34.0)).p(px(6.0)).rounded(px(6.0)).gap(px(6.0))
+                s.min_h(sp(34.0)).p(sp(6.0)).rounded(sp(6.0)).gap(sp(6.0))
             })
             .when(!is_small && is_transparent, |s| {
-                s.min_h(px(34.0)).py(px(4.0)).px(px(0.0)).gap(px(6.0))
+                s.min_h(sp(34.0)).py(sp(4.0)).px(sp(0.0)).gap(sp(6.0))
             })
             .when(!is_transparent, |s| s.bg(theme.inset))
             .when(bordered, |s| {
@@ -172,7 +172,7 @@ impl RenderOnce for TagInput {
                     .text_size(if is_small { sp(11.0) } else { sp(12.0) })
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(bezel_theme.text_muted)
-                    .mr(px(2.0))
+                    .mr(sp(2.0))
                     .child(prefix.clone()),
             );
         }
@@ -184,11 +184,11 @@ impl RenderOnce for TagInput {
 
             if is_small {
                 chip = chip
-                    .h(px(18.0))
-                    .pl(px(5.0))
-                    .pr(px(4.0))
-                    .py(px(0.0))
-                    .gap(px(3.0))
+                    .h(sp(18.0))
+                    .pl(sp(5.0))
+                    .pr(sp(4.0))
+                    .py(sp(0.0))
+                    .gap(sp(3.0))
                     .text_size(sp(10.0));
             }
 
@@ -231,8 +231,8 @@ impl RenderOnce for TagInput {
         container.child(
             div()
                 .flex_1()
-                .min_w(if is_small { px(60.0) } else { px(80.0) })
-                .h(if is_small { px(18.0) } else { px(22.0) })
+                .min_w(if is_small { sp(60.0) } else { sp(80.0) })
+                .h(if is_small { sp(18.0) } else { sp(22.0) })
                 .when(is_small, |s| s.text_size(sp(10.5)))
                 .child(self.input),
         )

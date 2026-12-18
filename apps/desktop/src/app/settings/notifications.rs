@@ -16,13 +16,13 @@ impl Padu {
         let (permission_badge, permission_action) = match permission {
             NotificationPermissionStatus::Authorized => {
                 let badge = div()
-                    .px(px(8.0))
-                    .py(px(3.0))
-                    .rounded(px(Theme::control_radius()))
+                    .px(sp(8.0))
+                    .py(sp(3.0))
+                    .rounded(sp(Theme::control_radius()))
                     .bg(theme.success.opacity(0.12))
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(sp(5.0))
                     .text_size(sp(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.success)
@@ -33,9 +33,9 @@ impl Padu {
             }
             NotificationPermissionStatus::Denied => {
                 let badge = div()
-                    .px(px(8.0))
-                    .py(px(3.0))
-                    .rounded(px(Theme::control_radius()))
+                    .px(sp(8.0))
+                    .py(sp(3.0))
+                    .rounded(sp(Theme::control_radius()))
                     .bg(theme.danger.opacity(0.12))
                     .text_size(sp(12.5))
                     .font_weight(FontWeight::MEDIUM)
@@ -55,9 +55,9 @@ impl Padu {
             }
             NotificationPermissionStatus::NotDetermined => {
                 let badge = div()
-                    .px(px(8.0))
-                    .py(px(3.0))
-                    .rounded(px(Theme::control_radius()))
+                    .px(sp(8.0))
+                    .py(sp(3.0))
+                    .rounded(sp(Theme::control_radius()))
                     .bg(theme.warning.opacity(0.12))
                     .text_size(sp(12.5))
                     .font_weight(FontWeight::MEDIUM)
@@ -77,9 +77,9 @@ impl Padu {
             }
             NotificationPermissionStatus::Unsupported => {
                 let badge = div()
-                    .px(px(8.0))
-                    .py(px(3.0))
-                    .rounded(px(Theme::control_radius()))
+                    .px(sp(8.0))
+                    .py(sp(3.0))
+                    .rounded(sp(Theme::control_radius()))
                     .bg(theme.overlay)
                     .text_size(sp(12.5))
                     .text_color(theme.text_tertiary)
@@ -122,21 +122,21 @@ impl Padu {
             }));
 
         div()
-            .pt(px(20.0))
+            .pt(sp(20.0))
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(16.0))
+            .gap(sp(16.0))
             // Permission status card
             .child(
                 bezel_theme.group_box().w_full().child(
                     div()
                         .w_full()
-                        .px(px(20.0))
-                        .py(px(15.0))
+                        .px(sp(20.0))
+                        .py(sp(15.0))
                         .flex()
                         .items_center()
-                        .gap(px(24.0))
+                        .gap(sp(24.0))
                         .child(
                             div()
                                 .flex_1()
@@ -150,7 +150,7 @@ impl Padu {
                                 )
                                 .child(
                                     div()
-                                        .mt(px(4.0))
+                                        .mt(sp(4.0))
                                         .text_size(sp(12.5))
                                         .line_height(sp(18.0))
                                         .text_color(theme.text_secondary)
@@ -162,7 +162,7 @@ impl Padu {
                                 .flex_none()
                                 .flex()
                                 .items_center()
-                                .gap(px(10.0))
+                                .gap(sp(10.0))
                                 .child(permission_badge)
                                 .children(permission_action),
                         ),
@@ -176,12 +176,12 @@ impl Padu {
                     .child(
                         div()
                             .w_full()
-                            .min_h(px(60.0))
-                            .px(px(20.0))
-                            .py(px(12.0))
+                            .min_h(sp(60.0))
+                            .px(sp(20.0))
+                            .py(sp(12.0))
                             .flex()
                             .items_center()
-                            .gap(px(24.0))
+                            .gap(sp(24.0))
                             .child(
                                 div()
                                     .flex_1()
@@ -195,7 +195,7 @@ impl Padu {
                                     )
                                     .child(
                                         div()
-                                            .mt(px(5.0))
+                                            .mt(sp(5.0))
                                             .text_size(sp(12.5))
                                             .line_height(sp(18.0))
                                             .text_color(theme.text_secondary)
@@ -204,16 +204,16 @@ impl Padu {
                             )
                             .child(notifications_toggle),
                     )
-                    .child(div().mx(px(20.0)).h(px(1.0)).bg(theme.border))
+                    .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
                     .child(
                         div()
                             .w_full()
-                            .min_h(px(60.0))
-                            .px(px(20.0))
-                            .py(px(12.0))
+                            .min_h(sp(60.0))
+                            .px(sp(20.0))
+                            .py(sp(12.0))
                             .flex()
                             .items_center()
-                            .gap(px(24.0))
+                            .gap(sp(24.0))
                             .child(
                                 div()
                                     .flex_1()
@@ -227,7 +227,7 @@ impl Padu {
                                     )
                                     .child(
                                         div()
-                                            .mt(px(5.0))
+                                            .mt(sp(5.0))
                                             .text_size(sp(12.5))
                                             .line_height(sp(18.0))
                                             .text_color(theme.text_secondary)
@@ -243,12 +243,12 @@ impl Padu {
                 bezel_theme.group_box().w_full().child(
                     div()
                         .w_full()
-                        .px(px(20.0))
-                        .py(px(15.0))
+                        .px(sp(20.0))
+                        .py(sp(15.0))
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(24.0))
+                        .gap(sp(24.0))
                         .child(
                             div()
                                 .flex_1()
@@ -262,7 +262,7 @@ impl Padu {
                                 )
                                 .child(
                                     div()
-                                        .mt(px(5.0))
+                                        .mt(sp(5.0))
                                         .text_size(sp(12.5))
                                         .line_height(sp(18.0))
                                         .text_color(theme.text_secondary)

@@ -155,5 +155,6 @@ export const PROVIDER_ICON_NAME: Record<ProviderKind, PaduIconName> = {
   kimi: "providerKimi",
   ohMyPi: "providerOhmypi",
   pi: "providerPi",
+  piRust: "providerPi",
   qoder: "providerQoder",
 };

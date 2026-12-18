@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex as StdMutex};
+use std::thread::JoinHandle;
 
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
@@ -169,6 +170,10 @@ pub fn default_sidebar_show_provider() -> bool {
     true
 }
 
+pub fn default_fold_transcript_work() -> bool {
+    true
+}
+
 fn default_code_word_wrap() -> bool {
     true
 }
@@ -189,12 +194,28 @@ fn default_code_font_size() -> f32 {
     DEFAULT_CODE_FONT_SIZE
 }
 
+fn default_chat_content_width_percent() -> f32 {
+    DEFAULT_CHAT_CONTENT_WIDTH_PERCENT
+}
+
+fn default_chat_line_height() -> f32 {
+    DEFAULT_CHAT_LINE_HEIGHT
+}
+
+fn default_chat_paragraph_spacing() -> f32 {
+    DEFAULT_CHAT_PARAGRAPH_SPACING
+}
+
 fn default_analytics_enabled() -> bool {
     true
 }
 
 fn default_provider() -> ProviderKind {
     ProviderKind::Codex
+}
+
+fn default_sidebar_preview_lines() -> u8 {
+    2
 }
 
 fn default_sidebar_width() -> f32 {
@@ -382,6 +403,18 @@ pub struct AppSettings {
     /// blocks. When off those surfaces scroll horizontally instead.
     #[serde(default = "default_code_word_wrap")]
     pub code_word_wrap: bool,
+    /// Width of the conversation column (messages and composer) as a
+    /// percentage of the available conversation area. Wider windows keep the
+    /// column centred and proportional.
+    #[serde(default = "default_chat_content_width_percent")]
+    pub chat_content_width_percent: f32,
+    /// Line height of chat prose, as a multiple of the message text size.
+    #[serde(default = "default_chat_line_height")]
+    pub chat_line_height: f32,
+    /// Vertical gap between blocks inside chat messages, as a multiple of
+    /// the default block gap.
+    #[serde(default = "default_chat_paragraph_spacing")]
+    pub chat_paragraph_spacing: f32,
     pub daemon_exposure: DaemonExposureSettings,
     /// Preferred target of the header's "open project in app" control, by
     /// catalog id. `None` — and an id no longer installed — fall back to the
@@ -399,6 +432,10 @@ pub struct AppSettings {
     pub notification_sound_enabled: bool,
     #[serde(default = "default_sidebar_show_provider")]
     pub sidebar_show_provider: bool,
+    /// Fold thoughts, commands, and interim assistant text into the turn's
+    /// "Worked for" disclosure. Off leaves that work in transcript order.
+    #[serde(default = "default_fold_transcript_work")]
+    pub fold_transcript_work: bool,
     #[serde(default)]
     pub conversation_background: ConversationBackgroundSettings,
 }
@@ -414,6 +451,9 @@ impl Default for AppSettings {
             ui_font_size: DEFAULT_UI_FONT_SIZE,
             code_font_size: DEFAULT_CODE_FONT_SIZE,
             code_word_wrap: default_code_word_wrap(),
+            chat_content_width_percent: DEFAULT_CHAT_CONTENT_WIDTH_PERCENT,
+            chat_line_height: DEFAULT_CHAT_LINE_HEIGHT,
+            chat_paragraph_spacing: DEFAULT_CHAT_PARAGRAPH_SPACING,
             daemon_exposure: DaemonExposureSettings::default(),
             open_in_app: None,
             hosts: Vec::new(),
@@ -421,6 +461,7 @@ impl Default for AppSettings {
             notifications_enabled: default_notifications_enabled(),
             notification_sound_enabled: default_notification_sound_enabled(),
             sidebar_show_provider: default_sidebar_show_provider(),
+            fold_transcript_work: default_fold_transcript_work(),
             conversation_background: ConversationBackgroundSettings::default(),
         }
     }
@@ -475,11 +516,25 @@ pub fn display_host(address: &str) -> String {
 
 pub const DEFAULT_UI_FONT_SIZE: f32 = 14.0;
 pub const DEFAULT_CODE_FONT_SIZE: f32 = 13.0;
+pub const MIN_FONT_SIZE: f32 = 9.0;
+pub const MAX_FONT_SIZE: f32 = 32.0;
+
+pub const DEFAULT_CHAT_CONTENT_WIDTH_PERCENT: f32 = 75.0;
+pub const MIN_CHAT_CONTENT_WIDTH_PERCENT: f32 = 30.0;
+pub const MAX_CHAT_CONTENT_WIDTH_PERCENT: f32 = 100.0;
+
+pub const DEFAULT_CHAT_LINE_HEIGHT: f32 = 1.5;
+pub const MIN_CHAT_LINE_HEIGHT: f32 = 1.0;
+pub const MAX_CHAT_LINE_HEIGHT: f32 = 2.5;
+
+pub const DEFAULT_CHAT_PARAGRAPH_SPACING: f32 = 1.0;
+pub const MIN_CHAT_PARAGRAPH_SPACING: f32 = 0.0;
+pub const MAX_CHAT_PARAGRAPH_SPACING: f32 = 3.0;
 
 /// Bounds a possibly hand-edited font size to something the layout survives.
 fn sanitized_font_size(size: f32, fallback: f32) -> f32 {
     if size.is_finite() {
-        size.clamp(9.0, 24.0)
+        size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)
     } else {
         fallback
     }
@@ -491,6 +546,49 @@ pub fn sanitized_ui_font_size(size: f32) -> f32 {
 
 pub fn sanitized_code_font_size(size: f32) -> f32 {
     sanitized_font_size(size, DEFAULT_CODE_FONT_SIZE)
+}
+
+/// Bounds the conversation column width percentage.
+pub fn sanitized_chat_content_width_percent(percent: f32) -> f32 {
+    if percent.is_finite() {
+        percent.round().clamp(
+            MIN_CHAT_CONTENT_WIDTH_PERCENT,
+            MAX_CHAT_CONTENT_WIDTH_PERCENT,
+        )
+    } else {
+        DEFAULT_CHAT_CONTENT_WIDTH_PERCENT
+    }
+}
+
+fn sanitized_stepped(value: f32, step: f32, min: f32, max: f32, fallback: f32) -> f32 {
+    if !value.is_finite() {
+        return fallback;
+    }
+    let steps = ((value.clamp(min, max) - min) / step).round();
+    let snapped = (min + steps * step).clamp(min, max);
+    (snapped * 1000.0).round() / 1000.0
+}
+
+/// Bounds chat line height to a readable multiplier of the message text size.
+pub fn sanitized_chat_line_height(height: f32) -> f32 {
+    sanitized_stepped(
+        height,
+        0.05,
+        MIN_CHAT_LINE_HEIGHT,
+        MAX_CHAT_LINE_HEIGHT,
+        DEFAULT_CHAT_LINE_HEIGHT,
+    )
+}
+
+/// Bounds the multiplier applied to the default chat paragraph gap.
+pub fn sanitized_chat_paragraph_spacing(spacing: f32) -> f32 {
+    sanitized_stepped(
+        spacing,
+        0.1,
+        MIN_CHAT_PARAGRAPH_SPACING,
+        MAX_CHAT_PARAGRAPH_SPACING,
+        DEFAULT_CHAT_PARAGRAPH_SPACING,
+    )
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -526,6 +624,8 @@ struct AppState {
     sidebar_grouping: SidebarGrouping,
     #[serde(default)]
     sidebar_ordering: SidebarOrdering,
+    #[serde(default = "default_sidebar_preview_lines")]
+    sidebar_preview_lines: u8,
     #[serde(default = "default_right_panel_width")]
     right_panel_width: f32,
     /// Whether markdown files in the right panel open as a rendered preview
@@ -583,6 +683,12 @@ pub struct PersistedState {
     /// blocks. When off those surfaces scroll horizontally instead.
     #[serde(default = "default_code_word_wrap")]
     pub code_word_wrap: bool,
+    #[serde(default = "default_chat_content_width_percent")]
+    pub chat_content_width_percent: f32,
+    #[serde(default = "default_chat_line_height")]
+    pub chat_line_height: f32,
+    #[serde(default = "default_chat_paragraph_spacing")]
+    pub chat_paragraph_spacing: f32,
     #[serde(default)]
     pub daemon_exposure: DaemonExposureSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -597,8 +703,14 @@ pub struct PersistedState {
     pub sidebar_grouping: SidebarGrouping,
     #[serde(default)]
     pub sidebar_ordering: SidebarOrdering,
+    /// Shared line count for both status-sidebar excerpts. 1, 2, or 3.
+    #[serde(default = "default_sidebar_preview_lines")]
+    pub sidebar_preview_lines: u8,
     #[serde(default = "default_sidebar_show_provider")]
     pub sidebar_show_provider: bool,
+    /// See [`AppSettings::fold_transcript_work`].
+    #[serde(default = "default_fold_transcript_work")]
+    pub fold_transcript_work: bool,
     #[serde(default = "default_right_panel_width")]
     pub right_panel_width: f32,
     /// Whether markdown files in the right panel open as a rendered preview
@@ -661,14 +773,35 @@ impl PersistedState {
         should_show_whats_new(self.last_seen_version.as_deref(), current_version)
     }
 
+    /// Returns a mutable reference to a hydrated session and marks it dirty.
+    ///
+    /// List skeletons (`!detail_loaded`) have empty transcripts because their
+    /// history has not been fetched, not because they are empty. Refusing to
+    /// borrow or dirty a skeleton here prevents stale callers from uploading
+    /// an incomplete snapshot through `SaveTaskState`. Metadata-only updates
+    /// on unloaded sessions must use explicit daemon commands (`RenameSession`,
+    /// `SetSessionPinned`, `SetSessionArchived`).
     pub fn session_mut(&mut self, id: Uuid) -> Option<&mut AgentSession> {
         let session = self.sessions.iter_mut().find(|session| session.id == id)?;
+        if !session.detail_loaded {
+            return None;
+        }
         self.dirty_sessions.insert(id);
         Some(session)
     }
 
     pub fn mark_session_dirty(&mut self, id: Uuid) {
-        self.dirty_sessions.insert(id);
+        if self
+            .sessions
+            .iter()
+            .any(|session| session.id == id && session.detail_loaded)
+        {
+            self.dirty_sessions.insert(id);
+        }
+    }
+
+    pub fn is_session_dirty(&self, id: Uuid) -> bool {
+        self.dirty_sessions.contains(&id)
     }
 
     pub fn push_session(&mut self, session: AgentSession) {
@@ -699,6 +832,9 @@ impl PersistedState {
             ui_font_size: DEFAULT_UI_FONT_SIZE,
             code_font_size: DEFAULT_CODE_FONT_SIZE,
             code_word_wrap: default_code_word_wrap(),
+            chat_content_width_percent: DEFAULT_CHAT_CONTENT_WIDTH_PERCENT,
+            chat_line_height: DEFAULT_CHAT_LINE_HEIGHT,
+            chat_paragraph_spacing: DEFAULT_CHAT_PARAGRAPH_SPACING,
             daemon_exposure: DaemonExposureSettings::default(),
             open_in_app: None,
             hosts: Vec::new(),
@@ -712,7 +848,9 @@ impl PersistedState {
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             sidebar_grouping: SidebarGrouping::Project,
             sidebar_ordering: SidebarOrdering::Newest,
+            sidebar_preview_lines: default_sidebar_preview_lines(),
             sidebar_show_provider: default_sidebar_show_provider(),
+            fold_transcript_work: default_fold_transcript_work(),
             right_panel_width: DEFAULT_RIGHT_PANEL_WIDTH,
             markdown_preview: false,
             window_state: None,
@@ -833,6 +971,9 @@ impl PersistedState {
             ui_font_size: self.ui_font_size,
             code_font_size: self.code_font_size,
             code_word_wrap: self.code_word_wrap,
+            chat_content_width_percent: self.chat_content_width_percent,
+            chat_line_height: self.chat_line_height,
+            chat_paragraph_spacing: self.chat_paragraph_spacing,
             daemon_exposure: self.daemon_exposure.clone(),
             open_in_app: self.open_in_app.clone(),
             hosts: self.hosts.clone(),
@@ -840,6 +981,7 @@ impl PersistedState {
             notifications_enabled: self.notifications_enabled,
             notification_sound_enabled: self.notification_sound_enabled,
             sidebar_show_provider: self.sidebar_show_provider,
+            fold_transcript_work: self.fold_transcript_work,
             conversation_background: self.conversation_background.clone(),
         }
     }
@@ -862,6 +1004,7 @@ impl PersistedState {
             sidebar_width: self.sidebar_width,
             sidebar_grouping: self.sidebar_grouping,
             sidebar_ordering: self.sidebar_ordering,
+            sidebar_preview_lines: self.sidebar_preview_lines,
             right_panel_width: self.right_panel_width,
             markdown_preview: self.markdown_preview,
             window_state: self.window_state,
@@ -879,6 +1022,11 @@ impl PersistedState {
         self.ui_font_size = sanitized_ui_font_size(settings.ui_font_size);
         self.code_font_size = sanitized_code_font_size(settings.code_font_size);
         self.code_word_wrap = settings.code_word_wrap;
+        self.chat_content_width_percent =
+            sanitized_chat_content_width_percent(settings.chat_content_width_percent);
+        self.chat_line_height = sanitized_chat_line_height(settings.chat_line_height);
+        self.chat_paragraph_spacing =
+            sanitized_chat_paragraph_spacing(settings.chat_paragraph_spacing);
         self.daemon_exposure = settings.daemon_exposure;
         self.open_in_app = settings.open_in_app;
         self.hosts = settings.hosts;
@@ -886,6 +1034,7 @@ impl PersistedState {
         self.notifications_enabled = settings.notifications_enabled;
         self.notification_sound_enabled = settings.notification_sound_enabled;
         self.sidebar_show_provider = settings.sidebar_show_provider;
+        self.fold_transcript_work = settings.fold_transcript_work;
         self.conversation_background = settings.conversation_background.sanitized();
     }
 
@@ -951,6 +1100,7 @@ impl PersistedState {
         self.sidebar_width = app_state.sidebar_width;
         self.sidebar_grouping = app_state.sidebar_grouping;
         self.sidebar_ordering = app_state.sidebar_ordering;
+        self.sidebar_preview_lines = app_state.sidebar_preview_lines.clamp(1, 3);
         self.right_panel_width = app_state.right_panel_width;
         self.markdown_preview = app_state.markdown_preview;
         self.window_state = app_state.window_state;
@@ -987,6 +1137,11 @@ impl PersistedState {
 
     fn migrate_loaded(&mut self) {
         for session in &mut self.sessions {
+            // Startup loads list skeletons whose transcripts have not been
+            // fetched yet; never migrate or dirty skeletons on load.
+            if !session.detail_loaded {
+                continue;
+            }
             let checkpoint_totals_current = session.turns.iter().all(|turn| {
                 turn.checkpoint
                     .as_ref()
@@ -1125,6 +1280,122 @@ pub fn load_or_create_app_settings() -> io::Result<AppSettings> {
     Ok(settings)
 }
 
+struct PendingLocalWrites {
+    app_settings: Option<(PathBuf, Vec<u8>)>,
+    app_state: Option<(PathBuf, Vec<u8>)>,
+    closed: bool,
+}
+
+/// Single background thread that coalesces local JSON file writes off the UI thread.
+struct LocalFileWriter {
+    shared: Arc<(StdMutex<PendingLocalWrites>, Condvar)>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl LocalFileWriter {
+    fn new() -> Self {
+        let shared = Arc::new((
+            StdMutex::new(PendingLocalWrites {
+                app_settings: None,
+                app_state: None,
+                closed: false,
+            }),
+            Condvar::new(),
+        ));
+        Self {
+            shared,
+            thread: Mutex::new(None),
+        }
+    }
+
+    fn ensure_started(&self) {
+        let mut handle = self.thread.lock();
+        if handle.is_some() {
+            return;
+        }
+        let shared = self.shared.clone();
+        if let Ok(join) = std::thread::Builder::new()
+            .name("padu-local-state-writer".into())
+            .spawn(move || run_local_file_writer(shared))
+        {
+            *handle = Some(join);
+        }
+    }
+
+    fn enqueue_app_settings(&self, path: PathBuf, data: Vec<u8>) {
+        self.ensure_started();
+        let (lock, condvar) = &*self.shared;
+        if let Ok(mut pending) = lock.lock() {
+            pending.app_settings = Some((path, data));
+            condvar.notify_one();
+        }
+    }
+
+    fn enqueue_app_state(&self, path: PathBuf, data: Vec<u8>) {
+        self.ensure_started();
+        let (lock, condvar) = &*self.shared;
+        if let Ok(mut pending) = lock.lock() {
+            pending.app_state = Some((path, data));
+            condvar.notify_one();
+        }
+    }
+
+    fn flush_and_stop(&self) {
+        let (lock, condvar) = &*self.shared;
+        if let Ok(mut pending) = lock.lock() {
+            pending.closed = true;
+            condvar.notify_one();
+        }
+        if let Some(join) = self.thread.lock().take() {
+            let _ = join.join();
+        }
+    }
+}
+
+impl Drop for LocalFileWriter {
+    fn drop(&mut self) {
+        self.flush_and_stop();
+    }
+}
+
+fn run_local_file_writer(shared: Arc<(StdMutex<PendingLocalWrites>, Condvar)>) {
+    let (lock, condvar) = &*shared;
+    loop {
+        let (settings, state, closed) = {
+            let Ok(mut pending) = lock.lock() else {
+                return;
+            };
+            while pending.app_settings.is_none() && pending.app_state.is_none() && !pending.closed {
+                pending = match condvar.wait(pending) {
+                    Ok(guard) => guard,
+                    Err(_) => return,
+                };
+            }
+            (
+                pending.app_settings.take(),
+                pending.app_state.take(),
+                pending.closed,
+            )
+        };
+        if let Some((path, data)) = settings {
+            let _ = write_bytes_atomically(&path, &data, true);
+        }
+        if let Some((path, data)) = state {
+            // UI layout state uses atomic temp-file + rename without F_FULLFSYNC
+            // to avoid stalling SSD write caches on routine state updates.
+            let _ = write_bytes_atomically(&path, &data, false);
+        }
+        if closed {
+            let Ok(pending) = lock.lock() else {
+                return;
+            };
+            if pending.app_settings.is_none() && pending.app_state.is_none() {
+                return;
+            }
+        }
+    }
+}
+
 /// Desktop state store: app files stay local, task data crosses RPC.
 pub struct StateStore {
     path: PathBuf,
@@ -1138,6 +1409,10 @@ pub struct StateStore {
     /// after a transient RPC failure must never turn the next ordinary save
     /// into a destructive replacement of the daemon database.
     task_state_loaded: AtomicBool,
+    saved_app_settings: Mutex<Option<Vec<u8>>>,
+    saved_app_state: Mutex<Option<Vec<u8>>>,
+    saved_projects_and_ids: Mutex<Option<(Vec<u8>, Vec<Uuid>)>>,
+    local_writer: LocalFileWriter,
 }
 
 impl StateStore {
@@ -1166,6 +1441,10 @@ impl StateStore {
             daemon,
             remote_default_cwd: Mutex::new(None),
             task_state_loaded: AtomicBool::new(false),
+            saved_app_settings: Mutex::new(None),
+            saved_app_state: Mutex::new(None),
+            saved_projects_and_ids: Mutex::new(None),
+            local_writer: LocalFileWriter::new(),
         }
     }
 
@@ -1295,20 +1574,33 @@ impl StateStore {
         state.projects = projects;
         state.sessions = sessions;
         let app_settings_missing = !self.app_settings_path.is_file();
-        if let Some(settings) = self.read_app_settings()? {
+        let loaded_app_settings = self.read_app_settings()?;
+        if let Some(settings) = loaded_app_settings.clone() {
             state.apply_app_settings(settings);
         }
         let app_state = read_app_state_file(&self.app_state_path);
         let app_state_missing = app_state.is_none();
-        if let Some(app_state) = app_state {
+        if let Some(app_state) = app_state.clone() {
             state.apply_app_state(app_state);
         }
         state.migrate_loaded();
         if app_settings_missing {
             let _ = self.write_app_settings(&state.app_settings());
+        } else if let Some(loaded) = loaded_app_settings
+            && let Ok(bytes) = serde_json::to_vec_pretty(&loaded)
+        {
+            *self.saved_app_settings.lock() = Some(bytes);
         }
         if app_state_missing {
             let _ = self.write_app_state(&state.app_state());
+        } else if let Some(loaded) = app_state
+            && let Ok(bytes) = serde_json::to_vec_pretty(&loaded)
+        {
+            *self.saved_app_state.lock() = Some(bytes);
+        }
+        let live_session_ids = state.sessions.iter().map(|session| session.id).collect();
+        if let Ok(projects_bytes) = serde_json::to_vec(&state.projects) {
+            *self.saved_projects_and_ids.lock() = Some((projects_bytes, live_session_ids));
         }
         Ok(state)
     }
@@ -1330,8 +1622,25 @@ impl StateStore {
     }
 
     pub fn save(&self, state: &mut PersistedState) -> io::Result<()> {
-        self.write_app_settings(&state.app_settings())?;
-        self.write_app_state(&state.app_state())?;
+        let settings_bytes =
+            serde_json::to_vec_pretty(&state.app_settings()).map_err(to_io_error)?;
+        {
+            let mut cached = self.saved_app_settings.lock();
+            if cached.as_deref() != Some(settings_bytes.as_slice()) {
+                self.local_writer
+                    .enqueue_app_settings(self.app_settings_path.clone(), settings_bytes.clone());
+                *cached = Some(settings_bytes);
+            }
+        }
+        let app_state_bytes = serde_json::to_vec_pretty(&state.app_state()).map_err(to_io_error)?;
+        {
+            let mut cached = self.saved_app_state.lock();
+            if cached.as_deref() != Some(app_state_bytes.as_slice()) {
+                self.local_writer
+                    .enqueue_app_state(self.app_state_path.clone(), app_state_bytes.clone());
+                *cached = Some(app_state_bytes);
+            }
+        }
         if !self.task_state_loaded.load(Ordering::Acquire) {
             return Err(io::Error::new(
                 io::ErrorKind::NotConnected,
@@ -1339,13 +1648,26 @@ impl StateStore {
             ));
         }
         let dirty_ids = state.dirty_sessions.clone();
-        let sessions = state
+        // Never transmit list skeletons (`!detail_loaded`): `detail_loaded` is
+        // not serialized, so an unloaded skeleton would arrive at the daemon
+        // looking like a hydrated empty transcript.
+        let sessions: Vec<AgentSession> = state
             .sessions
             .iter()
-            .filter(|session| dirty_ids.contains(&session.id))
+            .filter(|session| dirty_ids.contains(&session.id) && session.detail_loaded)
             .cloned()
             .collect();
-        let live_session_ids = state.sessions.iter().map(|session| session.id).collect();
+        let live_session_ids: Vec<Uuid> = state.sessions.iter().map(|session| session.id).collect();
+        let projects_bytes = serde_json::to_vec(&state.projects).map_err(to_io_error)?;
+        let projects_or_ids_changed = {
+            let cached = self.saved_projects_and_ids.lock();
+            cached.as_ref().is_none_or(|(prev_projects, prev_ids)| {
+                prev_projects != &projects_bytes || prev_ids != &live_session_ids
+            })
+        };
+        if sessions.is_empty() && !projects_or_ids_changed {
+            return Ok(());
+        }
         self.daemon
             .client()
             .notify(
@@ -1353,11 +1675,12 @@ impl StateStore {
                 Uuid::nil(),
                 Command::SaveTaskState {
                     projects: state.projects.clone(),
-                    live_session_ids,
+                    live_session_ids: live_session_ids.clone(),
                     sessions,
                 },
             )
             .map_err(to_io_error)?;
+        *self.saved_projects_and_ids.lock() = Some((projects_bytes, live_session_ids));
         state.dirty_sessions.clear();
         Ok(())
     }
@@ -1391,11 +1714,17 @@ impl StateStore {
     }
 
     pub fn write_app_settings(&self, settings: &AppSettings) -> io::Result<()> {
-        write_json_atomically(&self.app_settings_path, settings)
+        let data = serde_json::to_vec_pretty(settings).map_err(to_io_error)?;
+        write_bytes_atomically(&self.app_settings_path, &data, true)?;
+        *self.saved_app_settings.lock() = Some(data);
+        Ok(())
     }
 
     fn write_app_state(&self, state: &AppState) -> io::Result<()> {
-        write_json_atomically(&self.app_state_path, state)
+        let data = serde_json::to_vec_pretty(state).map_err(to_io_error)?;
+        write_bytes_atomically(&self.app_state_path, &data, false)?;
+        *self.saved_app_state.lock() = Some(data);
+        Ok(())
     }
 }
 
@@ -1466,18 +1795,24 @@ pub fn sidebar_groups(
 }
 
 fn write_json_atomically(path: &Path, value: &impl Serialize) -> io::Result<()> {
+    let data = serde_json::to_vec_pretty(value).map_err(to_io_error)?;
+    write_bytes_atomically(path, &data, true)
+}
+
+fn write_bytes_atomically(path: &Path, data: &[u8], durable: bool) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let data = serde_json::to_vec_pretty(value).map_err(to_io_error)?;
     let temporary = path.with_extension("json.tmp");
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     options.mode(0o600);
     let mut file = options.open(&temporary)?;
-    file.write_all(&data)?;
-    file.sync_all()?;
+    file.write_all(data)?;
+    if durable {
+        file.sync_all()?;
+    }
     fs::rename(&temporary, path)?;
     #[cfg(unix)]
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
@@ -1683,6 +2018,47 @@ mod tests {
     }
 
     #[test]
+    fn font_sizes_and_chat_width_clamp_to_supported_ranges() {
+        assert_eq!(sanitized_ui_font_size(64.0), MAX_FONT_SIZE);
+        assert_eq!(sanitized_code_font_size(32.0), 32.0);
+        assert_eq!(sanitized_ui_font_size(1.0), MIN_FONT_SIZE);
+        assert_eq!(sanitized_code_font_size(f32::NAN), DEFAULT_CODE_FONT_SIZE);
+        assert_eq!(
+            sanitized_chat_content_width_percent(10.0),
+            MIN_CHAT_CONTENT_WIDTH_PERCENT
+        );
+        assert_eq!(
+            sanitized_chat_content_width_percent(500.0),
+            MAX_CHAT_CONTENT_WIDTH_PERCENT
+        );
+        assert_eq!(sanitized_chat_content_width_percent(72.4), 72.0);
+        assert_eq!(
+            sanitized_chat_content_width_percent(f32::INFINITY),
+            DEFAULT_CHAT_CONTENT_WIDTH_PERCENT
+        );
+        assert_eq!(sanitized_chat_line_height(0.2), MIN_CHAT_LINE_HEIGHT);
+        assert_eq!(sanitized_chat_line_height(9.0), MAX_CHAT_LINE_HEIGHT);
+        assert_eq!(sanitized_chat_line_height(1.62), 1.6);
+        assert_eq!(
+            sanitized_chat_line_height(f32::NAN),
+            DEFAULT_CHAT_LINE_HEIGHT
+        );
+        assert_eq!(
+            sanitized_chat_paragraph_spacing(0.04),
+            MIN_CHAT_PARAGRAPH_SPACING
+        );
+        assert_eq!(
+            sanitized_chat_paragraph_spacing(9.0),
+            MAX_CHAT_PARAGRAPH_SPACING
+        );
+        assert_eq!(sanitized_chat_paragraph_spacing(1.24), 1.2);
+        assert_eq!(
+            sanitized_chat_paragraph_spacing(f32::INFINITY),
+            DEFAULT_CHAT_PARAGRAPH_SPACING
+        );
+    }
+
+    #[test]
     fn sidebar_show_provider_round_trips_and_defaults() {
         let default_state = PersistedState::empty();
         assert!(default_state.sidebar_show_provider);
@@ -1707,6 +2083,20 @@ mod tests {
         let mut applied_state = PersistedState::empty();
         applied_state.apply_app_settings(settings);
         assert!(!applied_state.sidebar_show_provider);
+    }
+
+    #[test]
+    fn fold_transcript_work_defaults_on_and_round_trips() {
+        assert!(PersistedState::empty().fold_transcript_work);
+        assert!(AppSettings::default().fold_transcript_work);
+        let missing: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(missing.fold_transcript_work);
+
+        let mut state = PersistedState::empty();
+        state.fold_transcript_work = false;
+        let mut applied = PersistedState::empty();
+        applied.apply_app_settings(state.app_settings());
+        assert!(!applied.fold_transcript_work);
     }
 
     #[test]
@@ -1741,6 +2131,39 @@ mod tests {
         assert_eq!(config.ascii.color_step, 32.0);
         assert_eq!(config.ascii.spread, 40.0);
         assert_eq!(config.ascii.bg_dim, 0.18);
+    }
+
+    #[test]
+    fn skeleton_session_mut_refuses_borrow_and_never_marks_dirty() {
+        let project_id = Uuid::new_v4();
+        let mut hydrated = AgentSession::new(project_id, ProviderKind::Codex);
+        hydrated.begin_turn("Hello");
+        let skeleton = hydrated.list_projection();
+        let id = skeleton.id;
+        assert!(!skeleton.detail_loaded);
+
+        let mut state = PersistedState::empty();
+        state.sessions.push(skeleton);
+        assert!(state.session_mut(id).is_none());
+        assert!(!state.is_session_dirty(id));
+
+        state.mark_session_dirty(id);
+        assert!(!state.is_session_dirty(id));
+    }
+
+    #[test]
+    fn migrate_loaded_skips_skeleton_sessions() {
+        let project_id = Uuid::new_v4();
+        let mut skeleton = AgentSession::new(project_id, ProviderKind::Codex).list_projection();
+        skeleton.provider_session_id = Some("legacy-id".into());
+        let id = skeleton.id;
+        assert!(!skeleton.detail_loaded);
+
+        let mut state = PersistedState::empty();
+        state.sessions.push(skeleton);
+        state.migrate_loaded();
+
+        assert!(!state.is_session_dirty(id));
     }
 }
 

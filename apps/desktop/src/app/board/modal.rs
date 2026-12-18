@@ -1,7 +1,7 @@
 use uuid::Uuid;
 
 use super::super::*;
-use crate::theme::{Theme, sp};
+use crate::theme::{Theme, sp, sx};
 use crate::ui::MenuChip;
 use crate::ui::button::{Button, ButtonStyle};
 use crate::ui::editor::{EditorExt as _, EditorSelectionToolbar, RichEditor};
@@ -50,7 +50,7 @@ impl Padu {
                 .label(current_modal_project_name)
                 .outlined()
                 .background(theme.inset)
-                .height(px(28.0))
+                .height(28.0)
                 .selected(project_modal_handle.is_open())
                 .w_full()
                 .justify_between(),
@@ -79,7 +79,7 @@ impl Padu {
 
         let bezel_theme = bezel::theme::Theme::of(cx);
         let viewport = window.viewport_size();
-        let extent = px(440.0).min(viewport.width * 0.9);
+        let extent = sx(440.0).min(viewport.width * 0.9);
 
         let mut panel = sheet_panel(bezel_theme, Side::Right)
             .id("new-task-sheet-panel")
@@ -96,8 +96,8 @@ impl Padu {
         let header = div()
             .id("new-task-sheet-header")
             .flex_none()
-            .px(px(16.0))
-            .py(px(12.0))
+            .px(sp(16.0))
+            .py(sp(12.0))
             .border_b_1()
             .border_color(theme.border)
             .flex()
@@ -113,9 +113,9 @@ impl Padu {
             .child(
                 div()
                     .id("new-task-sheet-close")
-                    .w(px(24.0))
-                    .h(px(24.0))
-                    .rounded(px(4.0))
+                    .w(sp(24.0))
+                    .h(sp(24.0))
+                    .rounded(sp(4.0))
                     .cursor_pointer()
                     .flex()
                     .items_center()
@@ -146,16 +146,16 @@ impl Padu {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .p(px(16.0))
+            .p(sp(16.0))
             .flex()
             .flex_col()
-            .gap(px(14.0))
+            .gap(sp(14.0))
             // Project selector
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(sp(4.0))
                     .child(
                         div()
                             .text_size(sp(12.0))
@@ -170,7 +170,7 @@ impl Padu {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(sp(4.0))
                     .child(
                         div()
                             .text_size(sp(12.0))
@@ -180,8 +180,8 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .h(px(32.0))
-                            .rounded(px(6.0))
+                            .h(sp(32.0))
+                            .rounded(sp(6.0))
                             .bg(theme.inset)
                             .child(TextField::new("new-task-title", title_input.clone())),
                     ),
@@ -191,7 +191,7 @@ impl Padu {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(sp(4.0))
                     .child(
                         div()
                             .text_size(sp(12.0))
@@ -201,8 +201,8 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .h(px(180.0))
-                            .rounded(px(6.0))
+                            .h(sp(180.0))
+                            .rounded(sp(6.0))
                             .border_1()
                             .border_color(theme.border)
                             .overflow_hidden()
@@ -219,7 +219,7 @@ impl Padu {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(sp(4.0))
                     .child(
                         div()
                             .text_size(sp(12.0))
@@ -244,15 +244,15 @@ impl Padu {
                 }
                 let current_model = self.board_new_task_model.clone();
                 let default_selected = current_model.is_none();
-                let mut model_chips = div().flex().flex_wrap().gap(px(6.0));
+                let mut model_chips = div().flex().flex_wrap().gap(sp(6.0));
 
                 // Default model chip
                 model_chips = model_chips.child(
                     div()
                         .id("board-new-task-model-default")
-                        .h(px(24.0))
-                        .px(px(8.0))
-                        .rounded(px(4.0))
+                        .h(sp(24.0))
+                        .px(sp(8.0))
+                        .rounded(sp(4.0))
                         .cursor_pointer()
                         .flex()
                         .items_center()
@@ -283,9 +283,9 @@ impl Padu {
                     model_chips = model_chips.child(
                         div()
                             .id(SharedString::from(format!("board-new-task-model-{}", m_id)))
-                            .h(px(24.0))
-                            .px(px(8.0))
-                            .rounded(px(4.0))
+                            .h(sp(24.0))
+                            .px(sp(8.0))
+                            .rounded(sp(4.0))
                             .cursor_pointer()
                             .flex()
                             .items_center()
@@ -315,7 +315,7 @@ impl Padu {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(4.0))
+                        .gap(sp(4.0))
                         .child(
                             div()
                                 .text_size(sp(12.0))
@@ -337,8 +337,8 @@ impl Padu {
         let footer = div()
             .id("new-task-sheet-footer")
             .flex_none()
-            .px(px(16.0))
-            .py(px(12.0))
+            .px(sp(16.0))
+            .py(sp(12.0))
             .border_t_1()
             .border_color(theme.border)
             .bg(theme.raised)

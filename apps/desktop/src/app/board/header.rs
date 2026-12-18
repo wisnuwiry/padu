@@ -90,9 +90,9 @@ impl Padu {
 
         let filter_trigger = div()
             .id("board-filter-button")
-            .h(px(28.0))
-            .px(px(8.0))
-            .rounded(px(bezel::theme::Theme::button_radius()))
+            .h(sp(28.0))
+            .px(sp(8.0))
+            .rounded(sp(bezel::theme::Theme::button_radius()))
             .border_1()
             .border_color(if is_filtered {
                 theme.accent.opacity(0.6)
@@ -111,7 +111,7 @@ impl Padu {
             .cursor_pointer()
             .flex()
             .items_center()
-            .gap(px(5.0))
+            .gap(sp(5.0))
             .child(icon(
                 "icons/list-filter.svg",
                 13.0,
@@ -307,17 +307,17 @@ impl Padu {
 
         let header = div()
             .id("board-header")
-            .h(px(48.0))
+            .h(sp(48.0))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(sp(6.0))
             .pl(if self.sidebar_visible {
-                px(10.0)
+                sp(10.0)
             } else {
-                px(0.0)
+                sp(0.0)
             })
-            .pr(px(14.0))
+            .pr(sp(14.0))
             .when(!self.sidebar_visible, |element| {
                 element
                     .child(
@@ -337,7 +337,7 @@ impl Padu {
                     .id("board-header-filters")
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .min_w_0()
                     .child(icon("icons/list-checks.svg", 16.0, theme.text_secondary))
                     .child(
@@ -348,12 +348,12 @@ impl Padu {
                             .child(tr!("board.title")),
                     )
                     .child(bezel_theme.badge(filtered_count.to_string()))
-                    .child(div().w(px(1.0)).h(px(16.0)).flex_none().bg(theme.border))
+                    .child(div().w(sp(1.0)).h(sp(16.0)).flex_none().bg(theme.border))
                     // Search field
                     .child(
                         TextField::new("board-search", self.board_search.clone())
                             .icon("icons/search.svg", 12.0)
-                            .w(px(160.0))
+                            .w(sp(160.0))
                             .flex_shrink_0(),
                     )
                     // Filter dropdown menu
@@ -368,7 +368,7 @@ impl Padu {
                     .id("board-header-actions")
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .flex_none()
                     // Refresh button
                     .child(

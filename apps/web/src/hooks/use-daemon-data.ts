@@ -74,6 +74,27 @@ export function useWorkspaceBranches(cwd: string | undefined) {
   })
 }
 
+/** Current branch for each local project path, sharing the composer cache. */
+export function useProjectBranchLabels(paths: readonly string[]) {
+  const { client, config, phase } = useDaemon()
+  const address = config?.address ?? 'disconnected'
+  const queries = useQueries({
+    queries: paths.map((cwd) => ({
+      queryKey: daemonKeys.workspace(address, cwd),
+      queryFn: () => inspectWorkspaceBranches(requireClient(client), cwd),
+      enabled: phase === 'connected' && Boolean(client && config && cwd),
+      staleTime: 30_000,
+    })),
+  })
+  const labels = new Map<string, string>()
+  paths.forEach((cwd, index) => {
+    const snapshot = queries[index]?.data
+    const branch = snapshot?.current || snapshot?.detached_head
+    if (branch) labels.set(cwd, branch)
+  })
+  return labels
+}
+
 export function useSessionTurnRefs(
   cwd: string | undefined,
   sessionId: string | undefined,

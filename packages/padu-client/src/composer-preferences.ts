@@ -41,6 +41,7 @@ const PROVIDERS = new Set<ProviderKind>([
   'kimi',
   'ohMyPi',
   'pi',
+  'piRust',
 ])
 
 export function browserComposerPreferenceStorage(): StorageLike | null {

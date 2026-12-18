@@ -93,6 +93,7 @@ Padu works with:
 - [Kimi Code](https://kimi.ai/)
 - [OpenCode](https://opencode.ai/)
 - [Pi](https://github.com/badlogic/pi-mono)
+- [Pi Rust](https://github.com/Dicklesworthstone/pi_agent_rust)
 - and [more...](https://padu.dev/agents)
 
 Install and authenticate at least one supported agent CLI before starting Padu.

@@ -13,15 +13,15 @@ use crate::ui::tooltip::Tooltip;
 use gpui::{
     App, BorderStyle, Bounds, ClipboardEntry, ClipboardItem, Context, CursorStyle, DispatchPhase,
     Element, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle,
-    Focusable, FontWeight, GlobalElementId, Hsla, InspectorElementId, IntoElement, KeyBinding,
-    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
+    Focusable, FontWeight, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
     ScrollHandle, SharedString, StyledText, Subscription, Task, TextLayout, TextRun,
     TransformationMatrix, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point,
     prelude::*, px, quad, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::theme::{Theme, sp};
+use crate::theme::{Theme, sp, sx};
 
 actions!(
     composer,
@@ -66,77 +66,92 @@ const CURSOR_BLINK_PAUSE: Duration = Duration::from_millis(300);
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("backspace", Backspace, Some("TextInput")),
-        KeyBinding::new("delete", Delete, Some("TextInput")),
-        KeyBinding::new("alt-backspace", DeleteToPreviousWord, Some("TextInput")),
-        KeyBinding::new("alt-delete", DeleteToNextWord, Some("TextInput")),
-        KeyBinding::new("left", Left, Some("TextInput")),
-        KeyBinding::new("right", Right, Some("TextInput")),
-        KeyBinding::new("up", Up, Some("TextInput")),
-        KeyBinding::new("down", Down, Some("TextInput")),
-        KeyBinding::new("shift-up", SelectUp, Some("TextInput")),
-        KeyBinding::new("shift-down", SelectDown, Some("TextInput")),
-        KeyBinding::new("shift-left", SelectLeft, Some("TextInput")),
-        KeyBinding::new("shift-right", SelectRight, Some("TextInput")),
-        KeyBinding::new("home", Home, Some("TextInput")),
-        KeyBinding::new("end", End, Some("TextInput")),
-        KeyBinding::new("shift-home", SelectToStart, Some("TextInput")),
-        KeyBinding::new("shift-end", SelectToEnd, Some("TextInput")),
-        KeyBinding::new("alt-left", MoveToPreviousWord, Some("TextInput")),
-        KeyBinding::new("alt-right", MoveToNextWord, Some("TextInput")),
-        KeyBinding::new("alt-shift-left", SelectToPreviousWord, Some("TextInput")),
-        KeyBinding::new("alt-shift-right", SelectToNextWord, Some("TextInput")),
-        KeyBinding::new("secondary-a", SelectAll, Some("TextInput")),
-        KeyBinding::new("secondary-v", Paste, Some("TextInput")),
-        KeyBinding::new("secondary-c", Copy, Some("TextInput")),
-        KeyBinding::new("secondary-x", Cut, Some("TextInput")),
-        KeyBinding::new("secondary-z", Undo, Some("TextInput")),
-        KeyBinding::new("secondary-shift-z", Redo, Some("TextInput")),
-        KeyBinding::new("enter", Enter, Some("TextInput")),
-        KeyBinding::new("shift-enter", Newline, Some("TextInput")),
+        crate::key_binding(cx, "backspace", Backspace, Some("TextInput")),
+        crate::key_binding(cx, "delete", Delete, Some("TextInput")),
+        crate::key_binding(cx, "alt-backspace", DeleteToPreviousWord, Some("TextInput")),
+        crate::key_binding(cx, "alt-delete", DeleteToNextWord, Some("TextInput")),
+        crate::key_binding(cx, "left", Left, Some("TextInput")),
+        crate::key_binding(cx, "right", Right, Some("TextInput")),
+        crate::key_binding(cx, "up", Up, Some("TextInput")),
+        crate::key_binding(cx, "down", Down, Some("TextInput")),
+        crate::key_binding(cx, "shift-up", SelectUp, Some("TextInput")),
+        crate::key_binding(cx, "shift-down", SelectDown, Some("TextInput")),
+        crate::key_binding(cx, "shift-left", SelectLeft, Some("TextInput")),
+        crate::key_binding(cx, "shift-right", SelectRight, Some("TextInput")),
+        crate::key_binding(cx, "home", Home, Some("TextInput")),
+        crate::key_binding(cx, "end", End, Some("TextInput")),
+        crate::key_binding(cx, "shift-home", SelectToStart, Some("TextInput")),
+        crate::key_binding(cx, "shift-end", SelectToEnd, Some("TextInput")),
+        crate::key_binding(cx, "alt-left", MoveToPreviousWord, Some("TextInput")),
+        crate::key_binding(cx, "alt-right", MoveToNextWord, Some("TextInput")),
+        crate::key_binding(
+            cx,
+            "alt-shift-left",
+            SelectToPreviousWord,
+            Some("TextInput"),
+        ),
+        crate::key_binding(cx, "alt-shift-right", SelectToNextWord, Some("TextInput")),
+        crate::key_binding(cx, "secondary-a", SelectAll, Some("TextInput")),
+        crate::key_binding(cx, "secondary-v", Paste, Some("TextInput")),
+        crate::key_binding(cx, "secondary-c", Copy, Some("TextInput")),
+        crate::key_binding(cx, "secondary-x", Cut, Some("TextInput")),
+        crate::key_binding(cx, "secondary-z", Undo, Some("TextInput")),
+        crate::key_binding(cx, "secondary-shift-z", Redo, Some("TextInput")),
+        crate::key_binding(cx, "enter", Enter, Some("TextInput")),
+        crate::key_binding(cx, "shift-enter", Newline, Some("TextInput")),
         // While a turn is running, Enter queues a follow-up; the platform's
         // primary modifier + Enter injects it when the provider supports it.
-        KeyBinding::new("secondary-enter", SubmitSteer, Some("TextInput")),
+        crate::key_binding(cx, "secondary-enter", SubmitSteer, Some("TextInput")),
         // Two-stage escape for fields that opt in via `clear_on_escape`:
         // the handler propagates when the field is empty (or not opted in),
         // and the keystroke falls through to the surface's own escape —
         // dismiss a popover, close the palette, cancel the turn.
-        KeyBinding::new("escape", Clear, Some("TextInput")),
+        crate::key_binding(cx, "escape", Clear, Some("TextInput")),
     ]);
 
     #[cfg(target_os = "macos")]
     cx.bind_keys([
-        KeyBinding::new("cmd-backspace", DeleteToStart, Some("TextInput")),
-        KeyBinding::new("cmd-delete", DeleteToEnd, Some("TextInput")),
-        KeyBinding::new("ctrl-h", Backspace, Some("TextInput")),
-        KeyBinding::new("ctrl-d", Delete, Some("TextInput")),
-        KeyBinding::new("ctrl-u", DeleteToStart, Some("TextInput")),
-        KeyBinding::new("ctrl-k", DeleteToEnd, Some("TextInput")),
-        KeyBinding::new("ctrl-b", Left, Some("TextInput")),
-        KeyBinding::new("ctrl-f", Right, Some("TextInput")),
-        KeyBinding::new("cmd-left", Home, Some("TextInput")),
-        KeyBinding::new("cmd-right", End, Some("TextInput")),
-        KeyBinding::new("cmd-up", Home, Some("TextInput")),
-        KeyBinding::new("cmd-down", End, Some("TextInput")),
-        KeyBinding::new("ctrl-a", Home, Some("TextInput")),
-        KeyBinding::new("ctrl-e", End, Some("TextInput")),
-        KeyBinding::new("shift-cmd-left", SelectToStart, Some("TextInput")),
-        KeyBinding::new("shift-cmd-right", SelectToEnd, Some("TextInput")),
-        KeyBinding::new("cmd-shift-up", SelectToStart, Some("TextInput")),
-        KeyBinding::new("cmd-shift-down", SelectToEnd, Some("TextInput")),
-        KeyBinding::new("ctrl-shift-a", SelectToStart, Some("TextInput")),
-        KeyBinding::new("ctrl-shift-e", SelectToEnd, Some("TextInput")),
+        crate::key_binding(cx, "cmd-backspace", DeleteToStart, Some("TextInput")),
+        crate::key_binding(cx, "cmd-delete", DeleteToEnd, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-h", Backspace, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-d", Delete, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-u", DeleteToStart, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-k", DeleteToEnd, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-b", Left, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-f", Right, Some("TextInput")),
+        crate::key_binding(cx, "cmd-left", Home, Some("TextInput")),
+        crate::key_binding(cx, "cmd-right", End, Some("TextInput")),
+        crate::key_binding(cx, "cmd-up", Home, Some("TextInput")),
+        crate::key_binding(cx, "cmd-down", End, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-a", Home, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-e", End, Some("TextInput")),
+        crate::key_binding(cx, "shift-cmd-left", SelectToStart, Some("TextInput")),
+        crate::key_binding(cx, "shift-cmd-right", SelectToEnd, Some("TextInput")),
+        crate::key_binding(cx, "cmd-shift-up", SelectToStart, Some("TextInput")),
+        crate::key_binding(cx, "cmd-shift-down", SelectToEnd, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-shift-a", SelectToStart, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-shift-e", SelectToEnd, Some("TextInput")),
     ]);
 
     // The word-motion chords Windows and the Linux desktops share.
     #[cfg(not(target_os = "macos"))]
     cx.bind_keys([
-        KeyBinding::new("ctrl-backspace", DeleteToPreviousWord, Some("TextInput")),
-        KeyBinding::new("ctrl-delete", DeleteToNextWord, Some("TextInput")),
-        KeyBinding::new("ctrl-left", MoveToPreviousWord, Some("TextInput")),
-        KeyBinding::new("ctrl-right", MoveToNextWord, Some("TextInput")),
-        KeyBinding::new("ctrl-shift-left", SelectToPreviousWord, Some("TextInput")),
-        KeyBinding::new("ctrl-shift-right", SelectToNextWord, Some("TextInput")),
+        crate::key_binding(
+            cx,
+            "ctrl-backspace",
+            DeleteToPreviousWord,
+            Some("TextInput"),
+        ),
+        crate::key_binding(cx, "ctrl-delete", DeleteToNextWord, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-left", MoveToPreviousWord, Some("TextInput")),
+        crate::key_binding(cx, "ctrl-right", MoveToNextWord, Some("TextInput")),
+        crate::key_binding(
+            cx,
+            "ctrl-shift-left",
+            SelectToPreviousWord,
+            Some("TextInput"),
+        ),
+        crate::key_binding(cx, "ctrl-shift-right", SelectToNextWord, Some("TextInput")),
     ]);
 }
 
@@ -543,7 +558,7 @@ fn pasted_text_for_mode(mode: FieldMode, text: &str) -> String {
 
 /// Tallest an [`auto_height`](TextInput::auto_height) field grows before
 /// its text scrolls under an overlay scrollbar instead of growing the card.
-const AUTO_HEIGHT_MAX: Pixels = px(300.);
+const AUTO_HEIGHT_MAX: f32 = 300.0;
 
 /// The shared text engine under every box that takes typing — search inputs,
 /// the address bar, file editors, and the composer wrapper: native macOS
@@ -565,6 +580,8 @@ pub struct TextInput {
     /// up to [`AUTO_HEIGHT_MAX`] before it scrolls; otherwise a
     /// multi-line field inherits the embedding view's metrics.
     auto_height: bool,
+    /// Authored-pixel growth cap, adjustable per embedded field.
+    auto_height_max: f32,
     /// Image and file pastes surface as [`MediaPaste`] instead of being
     /// swallowed by the text path.
     accepts_media_paste: bool,
@@ -612,7 +629,7 @@ pub struct TextInput {
     /// Horizontal inset an auto-height embedder moves inside the field, so
     /// the scroll viewport — and the overlay scrollbar pinned to its edge —
     /// runs to the card's edge while the text keeps the inset.
-    padding_x: Pixels,
+    padding_x: f32,
     /// The `(caret, content length, wrap width)` the capped viewport last
     /// followed. Prepaint scrolls the caret back into view only when this
     /// changes, so a manual wheel scroll away from the caret holds until the
@@ -682,6 +699,7 @@ impl TextInput {
             read_only: false,
             submit_on_enter: false,
             auto_height: false,
+            auto_height_max: AUTO_HEIGHT_MAX,
             accepts_media_paste: false,
             clear_on_escape: false,
             select_all_on_focus_click: false,
@@ -700,7 +718,7 @@ impl TextInput {
             scroll_offset: px(0.),
             scroll_handle: ScrollHandle::new(),
             scrollbar_state: ScrollbarState::new(),
-            padding_x: px(0.),
+            padding_x: 0.0,
             caret_reconciled: None,
             h_caret_reconciled: None,
             last_layout: None,
@@ -853,6 +871,10 @@ impl TextInput {
         self
     }
 
+    pub fn set_auto_height_max(&mut self, max: f32) {
+        self.auto_height_max = max;
+    }
+
     /// Surface image and file pastes as a [`MediaPaste`] event instead of
     /// swallowing them; text-first clipboards still paste as text.
     pub fn media_paste(mut self) -> Self {
@@ -871,7 +893,7 @@ impl TextInput {
     /// Horizontal inset kept inside the field's scroll viewport rather than
     /// on the embedding card, so the overlay scrollbar sits at the card's
     /// edge instead of floating next to the text.
-    pub fn set_padding_x(&mut self, padding: Pixels) {
+    pub fn set_padding_x(&mut self, padding: f32) {
         self.padding_x = padding;
     }
 
@@ -1508,16 +1530,39 @@ impl TextInput {
         self.replace_text_in_range(None, "", window, cx);
     }
 
+    /// Delete back to the beginning of the *current line*, the macOS
+    /// `cmd-backspace` / readline `ctrl-u` behavior. Deleting the whole field
+    /// from here made one chord wipe an entire multi-line draft.
     fn delete_to_start(&mut self, _: &DeleteToStart, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.select_to(0, cx);
+            let cursor = self.cursor_offset();
+            let start = line_start(&self.content, cursor);
+            // Already at the line start: take the preceding newline so
+            // repeating the chord keeps consuming lines upward.
+            let start = if start == cursor && start > 0 {
+                start - 1
+            } else {
+                start
+            };
+            self.select_to(start, cx);
         }
         self.replace_text_in_range(None, "", window, cx);
     }
 
+    /// Delete forward to the end of the *current line*; the counterpart to
+    /// [`Self::delete_to_start`] for `cmd-delete` and `ctrl-k`.
     fn delete_to_end(&mut self, _: &DeleteToEnd, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.select_to(self.content.len(), cx);
+            let cursor = self.cursor_offset();
+            let end = line_end(&self.content, cursor);
+            // At the line end, consume the trailing newline so repeating the
+            // chord joins (and then deletes) the following line.
+            let end = if end == cursor && end < self.content.len() {
+                end + 1
+            } else {
+                end
+            };
+            self.select_to(end, cx);
         }
         self.replace_text_in_range(None, "", window, cx);
     }
@@ -1909,6 +1954,20 @@ impl TextInput {
             .find_map(|(index, _)| (index > offset).then_some(index))
             .unwrap_or(self.content.len())
     }
+}
+
+/// Start of the source line containing `offset` (just after the preceding
+/// newline). Used by line-scoped deletion, which works on the source text —
+/// not the painted display string — so inline-file chips stay atomic.
+fn line_start(content: &str, offset: usize) -> usize {
+    content[..offset].rfind('\n').map_or(0, |index| index + 1)
+}
+
+/// End of the source line containing `offset`, before its trailing newline.
+fn line_end(content: &str, offset: usize) -> usize {
+    content[offset..]
+        .find('\n')
+        .map_or(content.len(), |index| offset + index)
 }
 
 fn previous_word_boundary(content: &str, offset: usize) -> usize {
@@ -2510,14 +2569,6 @@ fn input_text_runs(
         .collect()
 }
 
-impl IntoElement for InputElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for InputElement {
     type RequestLayoutState = InputLayoutState;
     type PrepaintState = PrepaintState;
@@ -2756,11 +2807,17 @@ impl Element for InputElement {
         let layout = layout_state.text.layout().clone();
         let theme = Theme::current(cx);
         for file in &layout_state.projection.files {
-            let rects = crate::md::render::range_rects(&layout, &file.chip_range, 7.0, -3.0);
+            let scale = crate::theme::ui_scale();
+            let rects = crate::md::render::range_rects(
+                &layout,
+                &file.chip_range,
+                7.0 * scale,
+                -3.0 * scale,
+            );
             for rect in &rects {
                 window.paint_quad(quad(
                     *rect,
-                    px(7.0),
+                    sx(7.0),
                     theme.inset,
                     px(1.0),
                     theme.border,
@@ -2773,10 +2830,10 @@ impl Element for InputElement {
                 } else {
                     crate::app::right_panel::file_icon_for_path(&file.basename)
                 };
-                let icon_size = 14.0;
+                let icon_size = 14.0 * scale;
                 let icon_bounds = Bounds::new(
                     point(
-                        first_rect.left() + px(4.0),
+                        first_rect.left() + sx(4.0),
                         first_rect.top() + (first_rect.size.height - px(icon_size)) / 2.0,
                     ),
                     size(px(icon_size), px(icon_size)),
@@ -2795,11 +2852,12 @@ impl Element for InputElement {
             if *class != TokenClass::Mention {
                 continue;
             }
-            let rects = crate::md::render::range_rects(&layout, range, 6.0, 1.5);
+            let scale = crate::theme::ui_scale();
+            let rects = crate::md::render::range_rects(&layout, range, 6.0 * scale, 1.5 * scale);
             for rect in &rects {
                 window.paint_quad(quad(
                     *rect,
-                    px(7.0),
+                    sx(7.0),
                     theme.inset,
                     px(1.0),
                     theme.border,
@@ -2815,10 +2873,10 @@ impl Element for InputElement {
                 } else {
                     crate::app::right_panel::file_icon_for_path(file_name)
                 };
-                let icon_size = 14.0;
+                let icon_size = 14.0 * scale;
                 let icon_bounds = Bounds::new(
                     point(
-                        first_rect.left() + px(2.0),
+                        first_rect.left() + sx(2.0),
                         first_rect.top() + (first_rect.size.height - px(icon_size)) / 2.0,
                     ),
                     size(px(icon_size), px(icon_size)),
@@ -2916,11 +2974,11 @@ impl Render for TextInput {
             // rely on the same line height.
             .when(self.auto_height, |field| {
                 field
-                    .min_h(px(24.0))
-                    .max_h(AUTO_HEIGHT_MAX)
+                    .min_h(sp(24.0))
+                    .max_h(sp(self.auto_height_max))
                     .overflow_y_scroll()
                     .track_scroll(&scroll_handle)
-                    .px(padding_x)
+                    .px(sp(padding_x))
                     .line_height(sp(22.0))
                     .text_size(sp(13.5))
             })
@@ -3094,7 +3152,7 @@ impl ComposerInput {
 
     /// Forwarded [`TextInput::set_padding_x`], for the embedded field the
     /// constructor already created.
-    pub fn padding_x(self, padding: Pixels, cx: &mut Context<Self>) -> Self {
+    pub fn padding_x(self, padding: f32, cx: &mut Context<Self>) -> Self {
         self.input
             .update(cx, |input, _| input.set_padding_x(padding));
         self
@@ -3129,6 +3187,14 @@ impl ComposerInput {
     ) {
         self.input
             .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
+    }
+
+    /// Grow the field up to a user-chosen cap without changing its contents.
+    pub fn set_auto_height_max(&mut self, max: f32, cx: &mut Context<Self>) {
+        self.input.update(cx, |input, cx| {
+            input.set_auto_height_max(max);
+            cx.notify();
+        });
     }
 
     /// Splice `text` over `range`, as the `@`/`/` autocomplete accepts a row.

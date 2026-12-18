@@ -221,7 +221,7 @@ impl Padu {
             }))
             .flex()
             .flex_col()
-            .py(px(6.0));
+            .py(sp(6.0));
 
         if is_root_create {
             if let Some((is_dir, _, depth, ref input)) = inline_create {
@@ -246,16 +246,16 @@ impl Padu {
 
             let row = div()
                 .id(index)
-                .h(px(30.0))
-                .min_h(px(30.0))
+                .h(sp(30.0))
+                .min_h(sp(30.0))
                 .flex_none()
-                .mx(px(8.0))
-                .pl(px(8.0 + entry.depth as f32 * 16.0))
-                .pr(px(8.0))
-                .rounded(px(6.0))
+                .mx(sp(8.0))
+                .pl(sp(8.0 + entry.depth as f32 * 16.0))
+                .pr(sp(8.0))
+                .rounded(sp(6.0))
                 .flex()
                 .items_center()
-                .gap(px(6.0))
+                .gap(sp(6.0))
                 .cursor_pointer()
                 .when(selected && is_cursor, |element| {
                     element.bg(theme.overlay_strong)
@@ -277,7 +277,7 @@ impl Padu {
                     )
                     .into_any_element()
                 } else {
-                    div().w(px(10.0)).h(px(10.0)).flex_none().into_any_element()
+                    div().w(sp(10.0)).h(sp(10.0)).flex_none().into_any_element()
                 })
                 .child(if is_dir {
                     icon(
@@ -293,7 +293,7 @@ impl Padu {
                 } else if let Some(file_icon_path) = entry.file_icon {
                     file_icon(file_icon_path, 14.0).into_any_element()
                 } else {
-                    div().w(px(14.0)).h(px(14.0)).flex_none().into_any_element()
+                    div().w(sp(14.0)).h(sp(14.0)).flex_none().into_any_element()
                 })
                 .child(if let Some(input) = rename_input {
                     self.render_inline_rename_widget(input, cx)
@@ -410,13 +410,13 @@ impl Padu {
             .flex_col()
             .child(
                 div()
-                    .h(px(42.0))
+                    .h(sp(42.0))
                     .flex_none()
-                    .px(px(16.0))
+                    .px(sp(16.0))
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .border_b_1()
                     .border_color(theme.border)
                     .when(show_project_name, |header| {
@@ -426,7 +426,7 @@ impl Padu {
                                 .min_w_0()
                                 .flex()
                                 .items_center()
-                                .gap(px(8.0))
+                                .gap(sp(8.0))
                                 .child(icon("icons/folder.svg", 13.0, theme.text_tertiary))
                                 .child(
                                     div()
@@ -443,7 +443,7 @@ impl Padu {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(4.0))
+                            .gap(sp(4.0))
                             .flex_none()
                             .child({
                                 let focus =
@@ -452,8 +452,8 @@ impl Padu {
                                     .id("right-panel-find-file")
                                     .track_focus(&focus)
                                     .tab_index(0)
-                                    .size(px(26.0))
-                                    .rounded(px(7.0))
+                                    .size(sp(26.0))
+                                    .rounded(sp(7.0))
                                     .flex_none()
                                     .flex()
                                     .items_center()
@@ -534,8 +534,8 @@ impl Padu {
                                     .id("right-panel-hidden-files")
                                     .track_focus(&focus)
                                     .tab_index(0)
-                                    .size(px(26.0))
-                                    .rounded(px(7.0))
+                                    .size(sp(26.0))
+                                    .rounded(sp(7.0))
                                     .flex_none()
                                     .flex()
                                     .items_center()
@@ -685,7 +685,7 @@ impl Padu {
         let selected = selection.selection.borrow().selected_text();
         let mut copy_item = Item::action(tr!("menu.copy"));
         if selected.is_none() {
-            copy_item = copy_item.disabled();
+            copy_item = copy_item.disabled(true);
         }
         items.push(copy_item);
         actions.push(RightPanelFilesMenuAction::PreviewCopy(selection.clone()));
@@ -938,8 +938,8 @@ impl Padu {
                 .id("file-markdown-preview-toggle")
                 .track_focus(&focus)
                 .tab_index(0)
-                .size(px(26.0))
-                .rounded(px(7.0))
+                .size(sp(26.0))
+                .rounded(sp(7.0))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -969,8 +969,8 @@ impl Padu {
             .id("right-panel-copy-path")
             .track_focus(&copy_focus)
             .tab_index(0)
-            .size(px(26.0))
-            .rounded(px(7.0))
+            .size(sp(26.0))
+            .rounded(sp(7.0))
             .flex_none()
             .flex()
             .items_center()
@@ -1010,13 +1010,13 @@ impl Padu {
             .flex_1()
             .flex()
             .items_center()
-            .gap(px(4.0))
+            .gap(sp(4.0))
             .overflow_hidden()
             .children(dir_segments.iter().map(|segment| {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(sp(4.0))
                     .flex_none()
                     .child(
                         div()
@@ -1043,7 +1043,7 @@ impl Padu {
                 trail.child(
                     div()
                         .id("right-panel-file-breadcrumb-dirty")
-                        .size(px(6.0))
+                        .size(sp(6.0))
                         .rounded_full()
                         .bg(theme.warning)
                         .flex_none()
@@ -1065,12 +1065,12 @@ impl Padu {
             .flex_col()
             .child(
                 div()
-                    .h(px(42.0))
+                    .h(sp(42.0))
                     .flex_none()
-                    .px(px(14.0))
+                    .px(sp(14.0))
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .border_b_1()
                     .border_color(theme.border)
                     .child(file_icon(file_icon_for_path(&relative_path), 14.0))
@@ -1451,7 +1451,7 @@ impl Padu {
                                             div()
                                                 .flex_1()
                                                 .min_w_0()
-                                                .pr(px(10.0))
+                                                .pr(sp(10.0))
                                                 .child(editor_state.clone())
                                                 .into_any_element()
                                         } else {
@@ -1463,7 +1463,7 @@ impl Padu {
                                                 )))
                                                 .flex_1()
                                                 .min_w_0()
-                                                .pr(px(10.0))
+                                                .pr(sp(10.0))
                                                 .flex()
                                                 .overflow_x_scroll()
                                                 .track_scroll(&pan)
@@ -1544,8 +1544,8 @@ impl Padu {
                 move |_, _, window, _| md::render::install_selection_input(window, &selection),
             )
             .absolute()
-            .w(px(0.0))
-            .h(px(0.0))
+            .w(sp(0.0))
+            .h(sp(0.0))
         };
 
         let menu_selection = preview_selection.clone();
@@ -1560,9 +1560,9 @@ impl Padu {
             .child(md::render::frame_reset(self.file_preview_selection.clone()))
             .child(
                 div()
-                    .px(px(16.0))
-                    .pt(px(14.0))
-                    .pb(px(24.0))
+                    .px(sp(16.0))
+                    .pt(sp(14.0))
+                    .pb(sp(24.0))
                     .text_color(theme.text)
                     .children(document),
             )
@@ -1757,16 +1757,16 @@ impl Padu {
             .on_action(cx.listener(|this, _: &crate::input::Clear, window, cx| {
                 this.cancel_inline_file_operation(window, cx);
             }))
-            .h(px(30.0))
-            .min_h(px(30.0))
+            .h(sp(30.0))
+            .min_h(sp(30.0))
             .flex_none()
-            .mx(px(8.0))
-            .pl(px(8.0 + depth as f32 * 16.0))
-            .pr(px(8.0))
-            .rounded(px(6.0))
+            .mx(sp(8.0))
+            .pl(sp(8.0 + depth as f32 * 16.0))
+            .pr(sp(8.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(sp(6.0))
             .bg(theme.overlay)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -1782,7 +1782,7 @@ impl Padu {
                     _ => {}
                 }
             }))
-            .child(div().w(px(10.0)).h(px(10.0)).flex_none())
+            .child(div().w(sp(10.0)).h(sp(10.0)).flex_none())
             .child(if is_dir {
                 icon("icons/folder-new.svg", 14.0, theme.text_tertiary).into_any_element()
             } else {
@@ -1792,9 +1792,9 @@ impl Padu {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .h(px(24.0))
-                    .px(px(6.0))
-                    .rounded(px(5.0))
+                    .h(sp(24.0))
+                    .px(sp(6.0))
+                    .rounded(sp(5.0))
                     .border_1()
                     .border_color(theme.accent)
                     .bg(theme.surface)
@@ -1806,13 +1806,13 @@ impl Padu {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(2.0))
+                    .gap(sp(2.0))
                     .flex_none()
                     .child(
                         div()
                             .id("inline-confirm-btn")
-                            .size(px(20.0))
-                            .rounded(px(4.0))
+                            .size(sp(20.0))
+                            .rounded(sp(4.0))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1826,8 +1826,8 @@ impl Padu {
                     .child(
                         div()
                             .id("inline-cancel-btn")
-                            .size(px(20.0))
-                            .rounded(px(4.0))
+                            .size(sp(20.0))
+                            .rounded(sp(4.0))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1862,7 +1862,7 @@ impl Padu {
             .min_w_0()
             .flex()
             .items_center()
-            .gap(px(4.0))
+            .gap(sp(4.0))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
@@ -1881,9 +1881,9 @@ impl Padu {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .h(px(24.0))
-                    .px(px(6.0))
-                    .rounded(px(5.0))
+                    .h(sp(24.0))
+                    .px(sp(6.0))
+                    .rounded(sp(5.0))
                     .border_1()
                     .border_color(theme.accent)
                     .bg(theme.surface)
@@ -1894,8 +1894,8 @@ impl Padu {
             .child(
                 div()
                     .id("inline-rename-confirm-btn")
-                    .size(px(20.0))
-                    .rounded(px(4.0))
+                    .size(sp(20.0))
+                    .rounded(sp(4.0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1909,8 +1909,8 @@ impl Padu {
             .child(
                 div()
                     .id("inline-rename-cancel-btn")
-                    .size(px(20.0))
-                    .rounded(px(4.0))
+                    .size(sp(20.0))
+                    .rounded(sp(4.0))
                     .flex()
                     .items_center()
                     .justify_center()

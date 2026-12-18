@@ -2,7 +2,7 @@
 
 **Product:** Padu (padu.dev) · **Doc version:** 3.0 (Final) · **Date:** 25 September 2026 · **Status:** Final — scope locked, ready for implementation
 
-**Supersedes:** v2.0 (19 Sep 2026, Indonesian draft). This v3.0 grounds the same four-feature system in the actual Padu codebase (daemon–client, `padu-protocol` v8, 14 providers, `AgentSession`/`Project`/`DaemonSettings` as they exist today) and resolves the two remaining open questions.
+**Supersedes:** v2.0 (19 Sep 2026, Indonesian draft). This v3.0 grounds the same four-feature system in the actual Padu codebase (daemon–client, `padu-protocol` v8, 15 providers, `AgentSession`/`Project`/`DaemonSettings` as they exist today) and resolves the two remaining open questions.
 
 ---
 
@@ -13,7 +13,7 @@ Padu is a native desktop orchestrator (Rust/GPUI, daemon–client over versioned
 This PRD defines four connected features as **one system**:
 
 1. **Kanban Board** — one global board (filter per project/agent/status) bound to the real `AgentSession` lifecycle.
-2. **Agent Profile** — registry over all 14 `ProviderKind`s with role tags, cost tier, priority — the decision base for automation, replacing per-rule hardcoded agent names.
+2. **Agent Profile** — registry over all 15 `ProviderKind`s with role tags, cost tier, priority — the decision base for automation, replacing per-rule hardcoded agent names.
 3. **Automation** — local event-driven rule engine running as a daemon background job (no third-party cloud dependency).
 4. **GitHub/GitLab Integration** — two-way sync: import issues, and **create issues and PRs/MRs** from Padu (manual or via automation).
 
@@ -138,7 +138,7 @@ Terminology lock: **project** = repo/codebase unit mapped to one `linked_repo`. 
 
 ### 6.1 Description
 
-Central registry over **all 14 providers Padu supports** — `agy` (Antigravity), `amp`, `claude` (Claude Code), `codex` (Codex CLI), `cursor` (Cursor CLI), `deepseek`, `fx`, `opencode`, `grok` (Grok Build), `kimi`, `commandcode`, `ohmypi`, `pi`, `qoder` — with role tags, cost tier, and priority. Single place to reorder/disable agents; kanban assignment and automation resolution both read from here. Display names MUST match `ProviderKind::display_name()`.
+Central registry over **all 15 providers Padu supports** — `agy` (Antigravity), `amp`, `claude` (Claude Code), `codex` (Codex CLI), `cursor` (Cursor CLI), `deepseek`, `fx`, `opencode`, `grok` (Grok Build), `kimi`, `commandcode`, `ohmypi`, `pi`, `pirust`, `qoder` — with role tags, cost tier, and priority. Single place to reorder/disable agents; kanban assignment and automation resolution both read from here. Display names MUST match `ProviderKind::display_name()`.
 
 ### 6.2 Data Model (new daemon table, seeded from `ProviderKind::ALL`)
 

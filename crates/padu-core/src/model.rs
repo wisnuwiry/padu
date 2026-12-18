@@ -4,6 +4,34 @@ use std::path::Path;
 
 pub use padu_protocol::model::*;
 
+/// Resolves the native session location that Padu shows as a task link.
+/// Cursor and Grok expose only a session ID over ACP, so their paths are
+/// looked up on the daemon host instead of on the UI thread.
+pub fn resolve_cursor_session_file(cursor: &mut ProviderResumeCursor) {
+    match cursor {
+        ProviderResumeCursor::Cursor {
+            session_id,
+            session_file,
+            ..
+        } if session_file.is_none() => {
+            *session_file = crate::cursor_session::session_directory(session_id);
+        }
+        ProviderResumeCursor::Grok {
+            session_id,
+            session_file,
+        } if session_file.is_none() => {
+            *session_file = crate::grok_session::session_directory(session_id);
+        }
+        _ => {}
+    }
+}
+
+pub fn resume_cursor(provider: ProviderKind, session_id: String) -> ProviderResumeCursor {
+    let mut cursor = ProviderResumeCursor::from_session_id(provider, session_id);
+    resolve_cursor_session_file(&mut cursor);
+    cursor
+}
+
 pub fn provider_probe(provider: ProviderKind, binary_override: Option<&str>) -> ProviderProbe {
     let path = match binary_override {
         Some(binary) => crate::command_env::resolve_binary_override(binary),

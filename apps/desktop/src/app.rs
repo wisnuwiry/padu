@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bezel::theme::AppExt as _;
 use chrono::{DateTime, Local, Utc};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use gpui::{
@@ -59,7 +60,7 @@ use crate::persistence::{
 use crate::query::{Query, QueryCache};
 use crate::review_diff::{Snapshot as ReviewDiffSnapshot, Source as ReviewDiffSource};
 use crate::terminal::TerminalView;
-use crate::theme::{ColorScheme, Theme, ThemePreference, sp};
+use crate::theme::{ColorScheme, Theme, ThemePreference, sp, sx};
 pub(crate) use crate::ui::RestrictScrollExt;
 use crate::ui::text_field::TextField;
 use crate::ui::{
@@ -83,7 +84,6 @@ use crate::{
 const TRAFFIC_LIGHT_CLEARANCE: f32 = 86.0;
 #[cfg(not(target_os = "macos"))]
 const TRAFFIC_LIGHT_CLEARANCE: f32 = 8.0;
-const CONTENT_MAX_WIDTH: f32 = 720.0;
 pub const DEFAULT_WINDOW_WIDTH: f32 = 1120.0;
 pub const DEFAULT_WINDOW_HEIGHT: f32 = 700.0;
 pub const MIN_WINDOW_WIDTH: f32 = 840.0;
@@ -94,7 +94,7 @@ const MODEL_PICKER_MENU_ID: &str = "provider-model-picker";
 const BRANCH_PICKER_MENU_ID: &str = "workspace-branch-picker";
 const BRANCH_PICKER_ROW_HEIGHT: f32 = 26.0;
 const SIDEBAR_MIN_WIDTH: f32 = 180.0;
-const SIDEBAR_MAX_WIDTH: f32 = 420.0;
+const SIDEBAR_MAX_WIDTH: f32 = 560.0;
 const UPDATER_BUTTON_COLLAPSED_WIDTH: f32 = 20.0;
 const UPDATER_BUTTON_EXPANDED_WIDTH: f32 = 58.0;
 const RIGHT_PANEL_MIN_WIDTH: f32 = 280.0;
@@ -127,15 +127,28 @@ const ESCAPE_STOP_CONFIRMATION_TIMEOUT: Duration = Duration::from_secs(3);
 /// provider's chunk rate, and the veil dissolve spans the gap so streamed
 /// text still reads as continuous.
 const STREAM_FRAME_INTERVAL: Duration = Duration::from_millis(120);
+/// Minimum interval between recomputing a working session's status-sidebar
+/// thinking excerpt during reasoning streams (~1 Hz).
+const SIDEBAR_THINKING_PREVIEW_INTERVAL: Duration = Duration::from_secs(1);
 /// How long a session may sit untouched before its provider process is released.
 /// Codex and Pi stay resident between turns, so without this an afternoon of
 /// abandoned tasks is an afternoon of idle agent processes.
-const IDLE_SESSION_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-const IDLE_SESSION_SWEEP_INTERVAL: Duration = Duration::from_secs(5 * 60);
+const IDLE_SESSION_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+const IDLE_SESSION_SWEEP_INTERVAL: Duration = Duration::from_secs(60);
 const BACKGROUND_WORK_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 const BACKGROUND_WORK_TICK_INTERVAL: Duration = Duration::from_secs(1);
 const PLAN_USAGE_MAINTENANCE_INTERVAL: Duration = Duration::from_secs(30);
-const STREAM_SAVE_INTERVAL: Duration = Duration::from_secs(1);
+/// Cadence for mid-stream state snapshots. Settled turns, cancellations, and
+/// session switches still force an immediate save; 4 s cuts full-session
+/// serialization and SQLite WAL traffic during active streaming by 75%.
+const STREAM_SAVE_INTERVAL: Duration = Duration::from_secs(4);
+/// Maximum number of sessions whose full transcript detail stays hydrated in
+/// desktop memory; colder idle sessions dehydrate back to list skeletons and
+/// re-hydrate asynchronously from the local daemon on demand.
+const MAX_HYDRATED_SESSIONS: usize = 4;
+/// Maximum number of stashed right-panel session states allowed to retain clean
+/// file editor entities; dirty editors are never evicted.
+const MAX_CACHED_RIGHT_PANEL_EDITOR_SESSIONS: usize = 3;
 /// Zed keeps status toasts on screen for ten seconds, pausing the countdown
 /// while the pointer is over the toast so a long message remains readable.
 const DEFAULT_TOAST_DURATION: Duration = Duration::from_secs(5);
@@ -346,6 +359,12 @@ struct PanelResizeDrag {
     target: PanelResizeTarget,
     start_mouse_x: f32,
     start_width: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct ComposerResizeDrag {
+    start_mouse_y: f32,
+    start_height: f32,
 }
 
 #[derive(Debug)]
@@ -866,14 +885,15 @@ enum EventPumpSchedule {
 /// One cached island of the root view: a region rendered by delegating back
 /// into [`Padu`] under its own view identity.
 ///
-/// All state stays on the root entity; what the island buys is scope for
-/// gpui's cached-view machinery. The pulse clock and the streaming veil lease
-/// `window.current_view()`, so their ~30 fps ticks dirty only the island
-/// hosting the animation while every sibling island replays its cached
-/// subtree instead of rebuilding. Observing the root preserves the old
-/// invalidation semantics exactly — any root notify still re-renders every
-/// island — so caching cannot show state the single-view architecture would
-/// have repainted.
+/// All state stays on the root entity. A notify dirties that entity and its
+/// ancestors, not its siblings, so a nested island stays cached when only its
+/// sibling was notified. The transcript uses that split: `transcript_body`
+/// holds the rows and [`WorkingIndicator`] holds the pulsing dots. The body's
+/// `size_full` flex column has to be part of the body render. A cached view
+/// lays its contents out as a root, so a flex parent wrapped around the
+/// cached slot does not stretch `flex_1` children inside it. Observing the
+/// root preserves content invalidation — a root notify still re-renders every
+/// island.
 struct PaduPane {
     padu: Option<WeakEntity<Padu>>,
     content: fn(&mut Padu, &mut Window, &mut Context<Padu>) -> AnyElement,
@@ -995,11 +1015,11 @@ impl RightPanelSessionState {
 fn traits_choice(theme: Theme, label: String, is_default: bool, selected: bool) -> MenuItem {
     MenuItem::custom(move |_, _| {
         div()
-            .w(px(190.0))
-            .py(px(2.0))
+            .w(sp(190.0))
+            .py(sp(2.0))
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .gap(sp(10.0))
             .child(
                 div()
                     .min_w_0()
@@ -1011,10 +1031,10 @@ fn traits_choice(theme: Theme, label: String, is_default: bool, selected: bool) 
             .when(is_default, |element| {
                 element.child(
                     div()
-                        .h(px(18.0))
-                        .px(px(5.0))
+                        .h(sp(18.0))
+                        .px(sp(5.0))
                         .flex_none()
-                        .rounded(px(4.0))
+                        .rounded(sp(4.0))
                         .border_1()
                         .border_color(theme.border_strong)
                         .bg(theme.overlay)
@@ -1356,6 +1376,10 @@ pub struct Padu {
     updater_button_animation_from_width: f32,
     updater_button_animation_from_reveal: f32,
     updater_button_animation_generation: u64,
+    /// Live output-token rate samples for the selected running turn, fed by
+    /// streamed deltas. Render only reads the precomputed rate; no frame ever
+    /// touches the transcript or the clock beyond this store.
+    token_speed: token_speed::TokenSpeedMeter,
     probes: Vec<ProviderProbe>,
     provider_probe_tx: Sender<ProviderProbe>,
     provider_probe_events: Receiver<ProviderProbe>,
@@ -1634,6 +1658,9 @@ pub struct Padu {
     pending_queue_drains: Vec<Uuid>,
     stream_state_dirty: bool,
     last_stream_save: Instant,
+    /// Monotonic access recency per hydrated session for LRU detail eviction.
+    session_detail_lru: HashMap<Uuid, u64>,
+    session_detail_tick: u64,
     /// User expansion overrides keyed by persisted transcript block index.
     activities_expanded: HashMap<usize, bool>,
     /// Activity groups the user has reopened past the four-row preview. Runtime
@@ -1665,6 +1692,9 @@ pub struct Padu {
     sidebar_project_reveal_counts: HashMap<SidebarGroup, usize>,
     /// Stable keyboard focus for each virtualized sidebar group header.
     sidebar_group_header_focuses: RefCell<HashMap<SidebarGroup, FocusHandle>>,
+    /// Stable keyboard focus for each project's "new task" action in the
+    /// sidebar header.
+    sidebar_project_new_task_focuses: RefCell<HashMap<Uuid, FocusHandle>>,
     /// Stable keyboard focus for each virtualized project-history reveal row.
     sidebar_show_more_focuses: RefCell<HashMap<SidebarGroup, FocusHandle>>,
     /// Stable keyboard focus for each virtualized sidebar session row.
@@ -1692,6 +1722,10 @@ pub struct Padu {
     right_panel_rendered_width: f32,
     fps_counter_visible: bool,
     panel_resize_drag: Option<PanelResizeDrag>,
+    /// User-adjustable cap for the auto-growing composer, in authored pixels.
+    composer_max_height: f32,
+    composer_resize_drag: Option<ComposerResizeDrag>,
+    composer_resize_focus: FocusHandle,
     right_panel_session_states: HashMap<Uuid, RightPanelSessionState>,
     right_panel_surfaces: Vec<RightPanelSurface>,
     right_panel_active_surface: Option<usize>,
@@ -2054,14 +2088,23 @@ pub struct Padu {
     navigation_rail: Entity<ConversationNavigationRail>,
     navigation_rail_reset_generation: Cell<u64>,
     /// Cached islands of the root view; see [`PaduPane`].
+    header_pane: Entity<PaduPane>,
+    composer_pane: Entity<PaduPane>,
     sidebar_pane: Entity<PaduPane>,
+    /// Throttled live thinking excerpts for status-grouped sidebar rows, keyed
+    /// by session id. Updated off the render path on a ~1 Hz cadence.
+    sidebar_thinking_previews: RefCell<HashMap<Uuid, (Instant, Option<String>)>>,
     transcript_pane: Entity<PaduPane>,
+    /// Virtualized transcript rows. Notified by root observation, not by the
+    /// working-indicator pulse.
+    transcript_body: Entity<PaduPane>,
+    working_indicator: Entity<WorkingIndicator>,
     right_panel_pane: Entity<PaduPane>,
     notes_pane: Entity<PaduPane>,
     board_pane: Entity<PaduPane>,
-    /// The unix second the pending time-label wake-up targets, or `None` when
-    /// none is armed. See `schedule_time_label_wake`.
-    time_label_wake: Cell<Option<u64>>,
+    /// The unix second and target panes the pending time-label wake-up aims at,
+    /// or `None` when none is armed. See `schedule_time_label_wake`.
+    time_label_wake: Cell<Option<(u64, TimeLabelWakeTargets)>>,
     /// Bumped per (re)arm so a superseded wake-up discards itself.
     time_label_wake_generation: Cell<u64>,
     /// Live frames-per-second measurement for the header counter.
@@ -2091,11 +2134,13 @@ pub(crate) mod project_actions;
 mod render;
 pub(crate) mod right_panel;
 mod runtime;
+mod selection_toolbar;
 mod sessions;
 mod settings;
 mod sidebar;
 mod streaming;
 mod task_switcher;
+mod token_speed;
 mod transcript;
 mod transcript_search;
 mod transcript_view;
@@ -2122,7 +2167,7 @@ pub use sidebar::init as init_sidebar_keys;
 use sidebar::{SidebarGroup, SidebarRow};
 use streaming::*;
 use transcript::*;
-use transcript_view::ConversationNavigationRail;
+use transcript_view::{ConversationNavigationRail, WorkingIndicator};
 pub use whats_new::init as init_whats_new_keys;
 
 /// Collapse provider- or page-supplied text into a label that cannot contain
@@ -2132,21 +2177,30 @@ fn single_line_label(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Seconds until any session's time label next changes value, or `None` when
-/// no label is on the clock at all. A running turn's elapsed counter moves
-/// every second; a settled reply's "5m"/"3h"/"2d" moves only at its unit
-/// boundary, so the wake-up this feeds gets rarer as the history ages.
-pub(super) fn next_time_label_change(sessions: &[AgentSession], now: u64) -> Option<u64> {
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct TimeLabelWakeTargets {
+    working_indicator: bool,
+    sidebar: bool,
+    board: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct TimeLabelWakePlan {
+    delay_secs: u64,
+    targets: TimeLabelWakeTargets,
+}
+
+fn session_has_running_turn(session: &AgentSession) -> bool {
+    session.is_busy()
+        && session
+            .turns
+            .last()
+            .is_some_and(|turn| turn.status == TurnStatus::Running)
+}
+
+fn next_settled_time_label_change(sessions: &[AgentSession], now: u64) -> Option<u64> {
     let mut next: Option<u64> = None;
     for session in sessions {
-        if session.is_busy()
-            && session
-                .turns
-                .last()
-                .is_some_and(|turn| turn.status == TurnStatus::Running)
-        {
-            return Some(1);
-        }
         if let Some(last_reply_at) = session.last_reply_at {
             let elapsed = now.saturating_sub(last_reply_at);
             let step = match elapsed {
@@ -2159,6 +2213,63 @@ pub(super) fn next_time_label_change(sessions: &[AgentSession], now: u64) -> Opt
         }
     }
     next
+}
+
+/// Seconds until any session's time label next changes value, or `None` when
+/// no label is on the clock at all. A running turn's elapsed counter moves
+/// every second; a settled reply's "5m"/"3h"/"2d" moves only at its unit
+/// boundary, so the wake-up this feeds gets rarer as the history ages.
+#[cfg(test)]
+fn next_time_label_change(sessions: &[AgentSession], now: u64) -> Option<u64> {
+    if sessions.iter().any(session_has_running_turn) {
+        return Some(1);
+    }
+    next_settled_time_label_change(sessions, now)
+}
+
+/// Plan the next time-label wake-up and which panes actually display a label
+/// that rolls over at that boundary.
+///
+/// Running-turn elapsed counters only appear in the selected conversation's
+/// `working_indicator` (or `board_pane` on the Board page); sidebar rows hide
+/// the time label while working. Targeting only those panes avoids fanning a
+/// full-window root redraw out at 1 Hz during streaming or background runs.
+fn next_time_label_wake(
+    sessions: &[AgentSession],
+    selected_session: Option<Uuid>,
+    workspace_page: WorkspacePage,
+    now: u64,
+) -> Option<TimeLabelWakePlan> {
+    let settled_delay = next_settled_time_label_change(sessions, now);
+    let selected_running = selected_session.is_some_and(|selected_id| {
+        sessions
+            .iter()
+            .find(|session| session.id == selected_id)
+            .is_some_and(session_has_running_turn)
+    });
+    let working_1s = workspace_page == WorkspacePage::Conversation && selected_running;
+    let board_1s =
+        workspace_page == WorkspacePage::Board && sessions.iter().any(session_has_running_turn);
+
+    if working_1s || board_1s {
+        return Some(TimeLabelWakePlan {
+            delay_secs: 1,
+            targets: TimeLabelWakeTargets {
+                working_indicator: working_1s,
+                sidebar: settled_delay == Some(1),
+                board: board_1s,
+            },
+        });
+    }
+
+    settled_delay.map(|delay_secs| TimeLabelWakePlan {
+        delay_secs,
+        targets: TimeLabelWakeTargets {
+            working_indicator: false,
+            sidebar: true,
+            board: workspace_page == WorkspacePage::Board,
+        },
+    })
 }
 
 fn migrate_legacy_projectless_projects(
@@ -2538,6 +2649,9 @@ impl Padu {
         new_state.ui_font_size = self.state.ui_font_size;
         new_state.code_font_size = self.state.code_font_size;
         new_state.code_word_wrap = self.state.code_word_wrap;
+        new_state.chat_content_width_percent = self.state.chat_content_width_percent;
+        new_state.chat_line_height = self.state.chat_line_height;
+        new_state.chat_paragraph_spacing = self.state.chat_paragraph_spacing;
         new_state.daemon_exposure = self.state.daemon_exposure.clone();
         new_state.open_in_app = self.state.open_in_app.clone();
         new_state.sidebar_visible = self.state.sidebar_visible;
@@ -2653,14 +2767,20 @@ impl Padu {
     /// stream events.
     fn schedule_time_label_wake(&self, cx: &mut Context<Self>) {
         let now = unix_time();
-        let target = next_time_label_change(&self.state.sessions, now).map(|seconds| now + seconds);
-        if self.time_label_wake.get() == target {
+        let next = next_time_label_wake(
+            &self.state.sessions,
+            self.state.selected_session,
+            self.workspace_page,
+            now,
+        )
+        .map(|plan| (now + plan.delay_secs, plan.targets));
+        if self.time_label_wake.get() == next {
             return;
         }
-        self.time_label_wake.set(target);
+        self.time_label_wake.set(next);
         let generation = self.time_label_wake_generation.get().wrapping_add(1);
         self.time_label_wake_generation.set(generation);
-        let Some(target) = target else {
+        let Some((target, targets)) = next else {
             return;
         };
         cx.spawn(async move |this, cx| {
@@ -2674,7 +2794,18 @@ impl Padu {
                 }
                 // Consumed: the notified frame re-arms the next boundary.
                 this.time_label_wake.set(None);
-                cx.notify();
+                // Notify only the panes that render the rolling time label so
+                // 1 Hz working-duration updates do not fan a root redraw out
+                // to the transcript list, sidebar, header, and right panel.
+                if targets.working_indicator {
+                    this.working_indicator.update(cx, |_, cx| cx.notify());
+                }
+                if targets.sidebar {
+                    this.sidebar_pane.update(cx, |_, cx| cx.notify());
+                }
+                if targets.board {
+                    this.board_pane.update(cx, |_, cx| cx.notify());
+                }
             });
         })
         .detach();
@@ -2761,9 +2892,13 @@ impl Padu {
         crate::i18n::set_language(state.language);
         // Chrome text is authored in `sp` rems against the default UI font
         // size, so the window's rem size *is* the UI font size setting.
-        window.set_rem_size(px(padu_client::persistence::sanitized_ui_font_size(
-            state.ui_font_size,
-        )));
+        let ui_font_size = padu_client::persistence::sanitized_ui_font_size(state.ui_font_size);
+        crate::theme::set_ui_font_size(ui_font_size);
+        window.set_rem_size(px(ui_font_size));
+        cx.set_base_text_size(
+            ui_font_size * bezel::theme::TextStyle::Body.size()
+                / padu_client::persistence::DEFAULT_UI_FONT_SIZE,
+        );
         let analytics = crate::analytics::Analytics::new(
             state.language.locale(),
             state.analytics_id,
@@ -2782,7 +2917,7 @@ impl Padu {
                 .count(),
         });
 
-        let composer = cx.new(|cx| ComposerInput::new(window, cx).padding_x(px(14.0), cx));
+        let composer = cx.new(|cx| ComposerInput::new(window, cx).padding_x(14.0, cx));
         let user_input_answer = cx
             .new(|cx| TextInput::new(window, cx).placeholder(tr!("user_input.other_placeholder")));
         let command_palette_search = cx.new(|cx| {
@@ -2915,8 +3050,12 @@ impl Padu {
             cx.new(|cx| TextInput::new(window, cx).placeholder(tr!("diff.filter_files")));
         let navigation_rail = cx.new(|_| ConversationNavigationRail::new());
         let notes_heading_rail = cx.new(|_| notes::NotesHeadingRail::new());
+        let header_pane = PaduPane::new(Padu::header_pane_content, cx);
+        let composer_pane = PaduPane::new(Padu::composer_pane_content, cx);
         let sidebar_pane = PaduPane::new(Padu::sidebar_pane_content, cx);
         let transcript_pane = PaduPane::new(Padu::transcript_pane_content, cx);
+        let transcript_body = PaduPane::new(Padu::transcript_body_content, cx);
+        let working_indicator = cx.new(|_| WorkingIndicator::new());
         let right_panel_pane = PaduPane::new(Padu::right_panel_pane_content, cx);
         let notes_pane = PaduPane::new(Padu::notes_pane_content, cx);
         let board_pane = PaduPane::new(Padu::board_pane_content, cx);
@@ -3287,6 +3426,8 @@ impl Padu {
                     if this.settings_page == Some(SettingsPage::Notifications) {
                         this.check_and_update_notification_permission(cx);
                     }
+                } else {
+                    this.trim_cold_memory_on_deactivate();
                 }
             })
             .detach();
@@ -3347,13 +3488,15 @@ impl Padu {
                     }
                     ComposerEvent::Edited => {
                         this.schedule_composer_draft_save(cx);
-                        cx.notify();
+                        // Notify only the composer dock so typing does not fan a
+                        // root redraw out to the transcript list, sidebar, and right panel.
+                        this.composer_pane.update(cx, |_, cx| cx.notify());
                     }
                     ComposerEvent::Focus => {}
                     ComposerEvent::BackspaceOnEmpty => {
                         if this.composer_attachments.pop().is_some() {
                             this.schedule_composer_draft_save(cx);
-                            cx.notify();
+                            this.composer_pane.update(cx, |_, cx| cx.notify());
                         }
                     }
                 },
@@ -3838,6 +3981,7 @@ impl Padu {
                 updater_button_animation_from_width: UPDATER_BUTTON_COLLAPSED_WIDTH,
                 updater_button_animation_from_reveal: 0.0,
                 updater_button_animation_generation: 0,
+                token_speed: token_speed::TokenSpeedMeter::default(),
                 probes,
                 provider_probe_tx,
                 provider_probe_events,
@@ -3966,6 +4110,8 @@ impl Padu {
                 pending_queue_drains: Vec::new(),
                 stream_state_dirty: false,
                 last_stream_save: Instant::now(),
+                session_detail_lru: HashMap::new(),
+                session_detail_tick: 0,
                 activities_expanded: HashMap::new(),
                 activities_show_all: HashSet::new(),
                 expanded_activity_items: HashMap::new(),
@@ -3978,6 +4124,7 @@ impl Padu {
                 sidebar_collapsed_groups: HashSet::new(),
                 sidebar_project_reveal_counts: HashMap::new(),
                 sidebar_group_header_focuses: RefCell::new(HashMap::new()),
+                sidebar_project_new_task_focuses: RefCell::new(HashMap::new()),
                 sidebar_show_more_focuses: RefCell::new(HashMap::new()),
                 sidebar_session_focuses: RefCell::new(HashMap::new()),
                 sidebar_visible,
@@ -3996,6 +4143,9 @@ impl Padu {
                 },
                 fps_counter_visible: false,
                 panel_resize_drag: None,
+                composer_max_height: selection_toolbar::COMPOSER_DEFAULT_MAX_HEIGHT,
+                composer_resize_drag: None,
+                composer_resize_focus: cx.focus_handle(),
                 right_panel_session_states: HashMap::new(),
                 right_panel_surfaces: Vec::new(),
                 right_panel_active_surface: None,
@@ -4209,8 +4359,13 @@ impl Padu {
                 notes_heading_rail_reset_generation: Cell::new(0),
                 notes_headings_cache: RefCell::new(Rc::new(Vec::new())),
                 notes_headings_fingerprint: Cell::new(None),
+                header_pane: header_pane.clone(),
+                composer_pane: composer_pane.clone(),
                 sidebar_pane: sidebar_pane.clone(),
+                sidebar_thinking_previews: RefCell::new(HashMap::new()),
                 transcript_pane: transcript_pane.clone(),
+                transcript_body: transcript_body.clone(),
+                working_indicator: working_indicator.clone(),
                 right_panel_pane: right_panel_pane.clone(),
                 notes_pane: notes_pane.clone(),
                 board_pane: board_pane.clone(),
@@ -4224,9 +4379,13 @@ impl Padu {
         });
         navigation_rail.update(cx, |rail, _| rail.set_padu(entity.downgrade()));
         notes_heading_rail.update(cx, |rail, _| rail.set_padu(entity.downgrade()));
+        working_indicator.update(cx, |indicator, _| indicator.set_padu(entity.downgrade()));
         for pane in [
+            &header_pane,
+            &composer_pane,
             &sidebar_pane,
             &transcript_pane,
+            &transcript_body,
             &right_panel_pane,
             &notes_pane,
             &board_pane,

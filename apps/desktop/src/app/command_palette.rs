@@ -6,7 +6,6 @@
 //! SQLite scan. Caret blinks therefore repaint one in-memory snapshot instead
 //! of re-fuzzy-matching history or touching storage every frame.
 
-use bezel::ui::surface::Surfaced as _;
 use gpui::{KeyBinding, StyledText, TextRun, actions};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Matcher, Utf32Str};
@@ -2125,10 +2124,13 @@ impl Padu {
         let theme = Theme::current(cx);
         let bezel_theme = bezel::theme::Theme::of(cx);
         let viewport_height = f32::from(window.viewport_size().height);
-        let top = (viewport_height * 0.09).clamp(48.0, 72.0);
-        let card_max_height = (viewport_height - top - 36.0)
-            .max(SEARCH_ROW_HEIGHT)
-            .min(MAX_CARD_HEIGHT);
+        let scale = crate::theme::ui_scale();
+        let top = (viewport_height * 0.09).clamp(48.0 * scale, 72.0 * scale);
+        let search_height = SEARCH_ROW_HEIGHT * scale;
+        let footer_height = FOOTER_HEIGHT * scale;
+        let card_max_height = (viewport_height - top - 36.0 * scale)
+            .max(search_height)
+            .min(MAX_CARD_HEIGHT * scale);
         let selected = self
             .command_palette
             .selected
@@ -2164,9 +2166,10 @@ impl Padu {
                 && self.mention_file_index_loading);
         let show_placeholder_state = show_empty_state || show_loading_state;
         let results_height =
-            command_palette_results_height(&self.command_palette.results, show_placeholder_state)
-                .min((card_max_height - SEARCH_ROW_HEIGHT - FOOTER_HEIGHT).max(0.0));
-        let card_height = SEARCH_ROW_HEIGHT + results_height + FOOTER_HEIGHT;
+            (command_palette_results_height(&self.command_palette.results, show_placeholder_state)
+                * scale)
+                .min((card_max_height - search_height - footer_height).max(0.0));
+        let card_height = search_height + results_height + footer_height;
 
         let mut results = div()
             .id("command-palette-results")
@@ -2175,8 +2178,8 @@ impl Padu {
             .flex_none()
             .overflow_y_scroll()
             .track_scroll(&self.command_palette.scroll)
-            .px(px(6.0))
-            .pb(px(6.0));
+            .px(sp(6.0))
+            .pb(sp(6.0));
 
         if show_placeholder_state {
             let error = resume_view
@@ -2226,7 +2229,7 @@ impl Padu {
             results = results.child(
                 div()
                     .w_full()
-                    .h(px(EMPTY_RESULTS_HEIGHT))
+                    .h(sp(EMPTY_RESULTS_HEIGHT))
                     .flex()
                     .flex_col()
                     .items_center()
@@ -2238,7 +2241,7 @@ impl Padu {
                     })
                     .child(
                         div()
-                            .mt(px(10.0))
+                            .mt(sp(10.0))
                             .text_size(sp(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.text_secondary)
@@ -2247,8 +2250,8 @@ impl Padu {
                     .when_some(hint, |empty, hint| {
                         empty.child(
                             div()
-                                .max_w(px(520.0))
-                                .mt(px(4.0))
+                                .max_w(sp(520.0))
+                                .mt(sp(4.0))
                                 .text_size(sp(12.0))
                                 .text_color(theme.text_tertiary)
                                 .child(hint),
@@ -2258,10 +2261,10 @@ impl Padu {
                         let provider = self.command_palette.resume_provider;
                         empty.child(
                             div()
-                                .mt(px(12.0))
+                                .mt(sp(12.0))
                                 .flex()
                                 .items_center()
-                                .gap(px(7.0))
+                                .gap(sp(7.0))
                                 .child(icon(
                                     provider_icon(provider),
                                     13.0,
@@ -2280,16 +2283,16 @@ impl Padu {
                         empty.child(
                             div()
                                 .id("command-palette-resume-provider")
-                                .mt(px(12.0))
-                                .h(px(28.0))
-                                .px(px(9.0))
-                                .rounded(px(bezel::theme::Theme::control_radius()))
+                                .mt(sp(12.0))
+                                .h(sp(28.0))
+                                .px(sp(9.0))
+                                .rounded(sp(bezel::theme::Theme::control_radius()))
                                 .border_1()
                                 .border_color(theme.border)
                                 .bg(theme.overlay_strong)
                                 .flex()
                                 .items_center()
-                                .gap(px(7.0))
+                                .gap(sp(7.0))
                                 .cursor_pointer()
                                 .hover(|button| button.bg(theme.overlay))
                                 .active(|button| button.opacity(0.82))
@@ -2320,9 +2323,9 @@ impl Padu {
                     if item.section != PaletteSection::Providers {
                         results = results.child(
                             div()
-                                .h(px(SECTION_HEADER_HEIGHT))
-                                .px(px(8.0))
-                                .pt(px(8.0))
+                                .h(sp(SECTION_HEADER_HEIGHT))
+                                .px(sp(8.0))
+                                .pt(sp(8.0))
                                 .flex()
                                 .items_center()
                                 .text_size(sp(11.0))
@@ -2368,12 +2371,12 @@ impl Padu {
                         .id(SharedString::from(format!("command-palette-row-{index}")))
                         .when(
                             starts_section && item.section == PaletteSection::Providers,
-                            |row| row.mt(px(PROVIDER_SECTION_TOP_MARGIN)),
+                            |row| row.mt(sp(PROVIDER_SECTION_TOP_MARGIN)),
                         )
                         .w_full()
-                        .h(px(command_palette_row_height(item)))
-                        .px(px(10.0))
-                        .rounded(px(bezel::theme::Theme::inset_radius(
+                        .h(sx(command_palette_row_height(item)))
+                        .px(sp(10.0))
+                        .rounded(sp(bezel::theme::Theme::inset_radius(
                             bezel::theme::Theme::surface_radius(),
                             4.0,
                         )))
@@ -2385,7 +2388,7 @@ impl Padu {
                         })
                         .flex()
                         .items_center()
-                        .gap(px(8.0))
+                        .gap(sp(8.0))
                         .cursor_pointer()
                         .when(highlighted, |row| row.bg(theme.overlay_strong))
                         .hover(|row| row.bg(theme.overlay))
@@ -2401,7 +2404,7 @@ impl Padu {
                         }))
                         .child(
                             div()
-                                .size(px(if file_result { 20.0 } else { 18.0 }))
+                                .size(sp(if file_result { 20.0 } else { 18.0 }))
                                 .flex_none()
                                 .flex()
                                 .items_center()
@@ -2421,7 +2424,7 @@ impl Padu {
                                 .flex()
                                 .flex_col()
                                 .justify_center()
-                                .when(!file_result, |column| column.gap(px(2.0)))
+                                .when(!file_result, |column| column.gap(sp(2.0)))
                                 .child(if file_result {
                                     div()
                                         .min_w_0()
@@ -2429,7 +2432,7 @@ impl Padu {
                                         .flex()
                                         .flex_col()
                                         .justify_center()
-                                        .gap(px(2.0))
+                                        .gap(sp(2.0))
                                         .child(
                                             div()
                                                 .min_w_0()
@@ -2466,7 +2469,7 @@ impl Padu {
                                         .flex_1()
                                         .flex()
                                         .items_baseline()
-                                        .gap(px(7.0))
+                                        .gap(sp(7.0))
                                         .child(
                                             div()
                                                 .min_w_0()
@@ -2516,10 +2519,10 @@ impl Padu {
                         .when_some(shortcut, |row, shortcut| {
                             row.child(
                                 div()
-                                    .h(px(20.0))
-                                    .min_w(px(20.0))
-                                    .px(px(5.0))
-                                    .rounded(px(bezel::theme::Theme::control_radius()))
+                                    .h(sp(20.0))
+                                    .min_w(sp(20.0))
+                                    .px(sp(5.0))
+                                    .rounded(sp(bezel::theme::Theme::control_radius()))
                                     .flex_none()
                                     .flex()
                                     .items_center()
@@ -2569,11 +2572,11 @@ impl Padu {
                     this.dismiss_command_palette(window, cx)
                 }),
             )
-            .w(px(PALETTE_WIDTH))
+            .w(sp(PALETTE_WIDTH))
             .max_w_full()
             .h(px(card_height))
             .overflow_hidden()
-            .rounded(px(bezel::theme::Theme::surface_radius()))
+            .rounded(sp(bezel::theme::Theme::surface_radius()))
             .when(!bezel_theme.glass, |card| {
                 card.bg(theme.raised)
                     .border_1()
@@ -2586,12 +2589,12 @@ impl Padu {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .h(px(SEARCH_ROW_HEIGHT))
-                    .px(px(16.0))
+                    .h(sp(SEARCH_ROW_HEIGHT))
+                    .px(sp(16.0))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(10.0))
+                    .gap(sp(10.0))
                     .border_b_1()
                     .border_color(theme.border)
                     .text_size(sp(14.0))
@@ -2600,9 +2603,9 @@ impl Padu {
                     .when(file_view, |header| {
                         header.child(
                             div()
-                                .px(px(6.0))
-                                .py(px(2.0))
-                                .rounded(px(bezel::theme::Theme::control_radius()))
+                                .px(sp(6.0))
+                                .py(sp(2.0))
+                                .rounded(sp(bezel::theme::Theme::control_radius()))
                                 .bg(theme.overlay_strong)
                                 .border_1()
                                 .border_color(theme.border)
@@ -2625,13 +2628,13 @@ impl Padu {
             .child(results)
             .child(
                 div()
-                    .h(px(FOOTER_HEIGHT))
-                    .px(px(16.0))
-                    .py(px(6.0))
+                    .h(sp(FOOTER_HEIGHT))
+                    .px(sp(16.0))
+                    .py(sp(6.0))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(16.0))
+                    .gap(sp(16.0))
                     .border_t_1()
                     .border_color(theme.border)
                     .bg(bezel::ui::popover::band())
@@ -2641,20 +2644,20 @@ impl Padu {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(6.0))
+                            .gap(sp(6.0))
                             .child(
                                 div()
-                                    .h(px(20.0))
-                                    .px(px(5.0))
-                                    .rounded(px(bezel::theme::Theme::control_radius()))
+                                    .h(sp(20.0))
+                                    .px(sp(5.0))
+                                    .rounded(sp(bezel::theme::Theme::control_radius()))
                                     .flex()
                                     .items_center()
-                                    .gap(px(3.0))
+                                    .gap(sp(3.0))
                                     .bg(theme.overlay_strong)
                                     .border_1()
                                     .border_color(theme.border)
                                     .child(icon("icons/arrow-up.svg", 10.0, theme.text_secondary))
-                                    .child(div().h(px(10.0)).w(px(1.0)).bg(theme.border))
+                                    .child(div().h(sp(10.0)).w(sp(1.0)).bg(theme.border))
                                     .child(icon(
                                         "icons/arrow-down.svg",
                                         10.0,
@@ -2672,12 +2675,12 @@ impl Padu {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(6.0))
+                            .gap(sp(6.0))
                             .child(
                                 div()
-                                    .h(px(20.0))
-                                    .px(px(6.0))
-                                    .rounded(px(bezel::theme::Theme::control_radius()))
+                                    .h(sp(20.0))
+                                    .px(sp(6.0))
+                                    .rounded(sp(bezel::theme::Theme::control_radius()))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -2701,13 +2704,13 @@ impl Padu {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(6.0))
+                            .gap(sp(6.0))
                             .child(
                                 div()
-                                    .h(px(20.0))
-                                    .min_w(px(24.0))
-                                    .px(px(6.0))
-                                    .rounded(px(bezel::theme::Theme::control_radius()))
+                                    .h(sp(20.0))
+                                    .min_w(sp(24.0))
+                                    .px(sp(6.0))
+                                    .rounded(sp(bezel::theme::Theme::control_radius()))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -2728,7 +2731,11 @@ impl Padu {
                     ),
             );
 
-        let surfaced_card = card.surface(bezel_theme, bezel_theme.popover_surface);
+        let surfaced_card = bezel::ui::surface::of(
+            "command-palette-surface",
+            bezel_theme.popover_surface,
+            |_, _, _| card,
+        );
 
         let scrim = if theme.is_dark {
             gpui::hsla(0.0, 0.0, 0.0, 0.35)
@@ -2741,7 +2748,7 @@ impl Padu {
             .inset_0()
             .occlude()
             .bg(scrim)
-            .px(px(24.0))
+            .px(sp(24.0))
             .pt(px(top))
             .flex()
             .items_start()
@@ -2754,7 +2761,7 @@ impl Padu {
                 "command-palette-motion",
                 div()
                     .occlude()
-                    .w(px(PALETTE_WIDTH))
+                    .w(sp(PALETTE_WIDTH))
                     .max_w_full()
                     .flex()
                     .flex_col()

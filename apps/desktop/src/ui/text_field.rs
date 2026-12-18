@@ -1,6 +1,6 @@
 use gpui::{
     AnyElement, App, Div, ElementId, InteractiveElement, Interactivity, ParentElement, RenderOnce,
-    Stateful, StyleRefinement, Styled, Window, div, prelude::*, px,
+    Stateful, StyleRefinement, Styled, Window, div, prelude::*,
 };
 
 use crate::input::TextInput;
@@ -71,9 +71,9 @@ impl RenderOnce for TextField {
         let theme = Theme::current(cx);
         let focused = self.input.read(cx).is_visually_focused(window);
         self.base
-            .h(px(28.0))
-            .px(px(8.0))
-            .rounded(px(6.0))
+            .h(sp(28.0))
+            .px(sp(8.0))
+            .rounded(sp(6.0))
             .border_1()
             .border_color(if focused {
                 theme.accent
@@ -83,7 +83,7 @@ impl RenderOnce for TextField {
             .bg(theme.inset)
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(sp(6.0))
             .text_size(sp(12.5))
             .line_height(sp(16.0))
             .when_some(self.icon, |element, (path, size)| {

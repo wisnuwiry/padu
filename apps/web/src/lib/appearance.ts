@@ -23,6 +23,12 @@ export const COLOR_SCHEME_IDS: ColorSchemeId[] = [
  */
 export const CODE_WORD_WRAP_KEY = 'padu.code-word-wrap'
 
+/**
+ * Whether a settled turn folds thoughts, commands, and interim text into
+ * "Worked for". Off leaves that work in transcript order.
+ */
+export const FOLD_TRANSCRIPT_WORK_KEY = 'padu.fold-transcript-work'
+
 /** `overflow` value for a `@pierre/diffs` surface under the word-wrap setting. */
 export function codeOverflow(wordWrap: boolean): 'wrap' | 'scroll' {
   return wordWrap ? 'wrap' : 'scroll'

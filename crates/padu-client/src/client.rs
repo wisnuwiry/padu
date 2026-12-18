@@ -1,6 +1,8 @@
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::TcpStream;
+#[cfg(unix)]
+use std::os::fd::{AsRawFd as _, RawFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -19,9 +21,73 @@ use padu_protocol::{
     ResponsePayload, RpcError, SequencedEvent, ServerMessage,
 };
 
+#[cfg(not(unix))]
 const READ_POLL_INTERVAL: Duration = Duration::from_millis(25);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_BUFFERED_EVENTS_PER_RUNTIME: usize = 4096;
+
+#[cfg(unix)]
+struct WakePipe {
+    read_fd: RawFd,
+    write_fd: RawFd,
+}
+
+#[cfg(unix)]
+impl WakePipe {
+    fn new() -> io::Result<Self> {
+        let mut fds = [0 as libc::c_int; 2];
+        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let pipe = Self {
+            read_fd: fds[0],
+            write_fd: fds[1],
+        };
+        configure_nonblocking_cloexec(pipe.read_fd)?;
+        configure_nonblocking_cloexec(pipe.write_fd)?;
+        Ok(pipe)
+    }
+
+    fn wake(&self) {
+        let byte = 1u8;
+        let _ = unsafe { libc::write(self.write_fd, (&byte as *const u8).cast(), 1) };
+    }
+
+    fn drain(&self) {
+        let mut buf = [0u8; 64];
+        loop {
+            let n = unsafe { libc::read(self.read_fd, buf.as_mut_ptr().cast(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for WakePipe {
+    fn drop(&mut self) {
+        unsafe {
+            libc::close(self.read_fd);
+            libc::close(self.write_fd);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn configure_nonblocking_cloexec(fd: RawFd) -> io::Result<()> {
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        if flags < 0 || libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let fd_flags = libc::fcntl(fd, libc::F_GETFD);
+        if fd_flags < 0 || libc::fcntl(fd, libc::F_SETFD, fd_flags | libc::FD_CLOEXEC) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
 
 enum Outgoing {
     Message(ClientMessage),
@@ -30,6 +96,8 @@ enum Outgoing {
 
 struct ClientInner {
     outgoing: Sender<Outgoing>,
+    #[cfg(unix)]
+    wake: WakePipe,
     pending: Mutex<HashMap<Uuid, Sender<Result<ResponsePayload, RpcError>>>>,
     sessions: Mutex<HashMap<(Uuid, Uuid), Sender<SequencedEvent>>>,
     pending_events: Mutex<HashMap<(Uuid, Uuid), VecDeque<SequencedEvent>>>,
@@ -105,11 +173,21 @@ impl DaemonClient {
             ServerMessage::Rejected { message } => bail!("daemon rejected connection: {message}"),
             other => bail!("daemon sent an invalid handshake response: {other:?}"),
         }
+        #[cfg(unix)]
+        {
+            set_client_read_timeout(&mut socket, None)?;
+            set_client_nonblocking(&mut socket, true)?;
+        }
+        #[cfg(not(unix))]
         set_client_read_timeout(&mut socket, Some(READ_POLL_INTERVAL))?;
 
         let (outgoing, outgoing_rx) = unbounded();
+        #[cfg(unix)]
+        let wake = WakePipe::new().context("could not create daemon client wake pipe")?;
         let inner = Arc::new(ClientInner {
             outgoing,
+            #[cfg(unix)]
+            wake,
             pending: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             pending_events: Mutex::new(HashMap::new()),
@@ -229,6 +307,8 @@ impl DaemonClient {
             self.inner.pending.lock().remove(&request_id);
             bail!("Padu daemon connection is closed");
         }
+        #[cfg(unix)]
+        self.inner.wake.wake();
         match response_rx.recv_timeout(timeout) {
             Ok(Ok(payload)) => Ok(payload),
             Ok(Err(error)) => Err(anyhow!(error.message)),
@@ -259,7 +339,10 @@ impl DaemonClient {
                 runtime_id,
                 command,
             })))
-            .map_err(|_| anyhow!("Padu daemon connection is closed"))
+            .map_err(|_| anyhow!("Padu daemon connection is closed"))?;
+        #[cfg(unix)]
+        self.inner.wake.wake();
+        Ok(())
     }
 
     pub fn last_sequences(&self) -> Vec<ReplayCursor> {
@@ -278,6 +361,8 @@ impl DaemonClient {
 
     pub fn shutdown(&self) {
         let _ = self.inner.outgoing.send(Outgoing::Shutdown);
+        #[cfg(unix)]
+        self.inner.wake.wake();
     }
 }
 
@@ -299,128 +384,10 @@ fn run_client(
     outgoing: Receiver<Outgoing>,
     inner: Arc<ClientInner>,
 ) {
-    'connection: loop {
-        while let Ok(message) = outgoing.try_recv() {
-            match message {
-                Outgoing::Message(message) => {
-                    if write_json(&mut socket, &message).is_err() {
-                        break 'connection;
-                    }
-                }
-                Outgoing::Shutdown => {
-                    let _ = write_json(&mut socket, &ClientMessage::Shutdown);
-                    let _ = socket.flush();
-                    break 'connection;
-                }
-            }
-        }
-
-        match socket.read() {
-            Ok(Message::Text(text)) => {
-                let Ok(message) = serde_json::from_str::<ServerMessage>(text.as_ref()) else {
-                    continue;
-                };
-                match message {
-                    ServerMessage::Response {
-                        request_id,
-                        outcome,
-                    } => {
-                        if let Some(pending) = inner.pending.lock().remove(&request_id) {
-                            let result = match outcome {
-                                ResponseOutcome::Ok { payload } => Ok(payload),
-                                ResponseOutcome::Error { error } => Err(error),
-                            };
-                            let _ = pending.send(result);
-                        }
-                    }
-                    ServerMessage::Event(event) => {
-                        let should_deliver = {
-                            let mut sequences = inner.last_sequences.lock();
-                            let previous = sequences
-                                .entry((event.session_id, event.runtime_id))
-                                .or_insert(LastSequence {
-                                    epoch: event.epoch,
-                                    sequence: 0,
-                                });
-                            if previous.epoch == event.epoch && event.sequence <= previous.sequence
-                            {
-                                false
-                            } else {
-                                previous.epoch = event.epoch;
-                                previous.sequence = event.sequence;
-                                true
-                            }
-                        };
-                        if should_deliver {
-                            let key = (event.session_id, event.runtime_id);
-                            let sessions = inner.sessions.lock();
-                            if let Some(events) = sessions.get(&key) {
-                                let _ = events.send(event);
-                            } else {
-                                let mut pending = inner.pending_events.lock();
-                                let buffered = pending.entry(key).or_default();
-                                buffered.push_back(event);
-                                while buffered.len() > MAX_BUFFERED_EVENTS_PER_RUNTIME {
-                                    buffered.pop_front();
-                                }
-                            }
-                        }
-                    }
-                    ServerMessage::TaskStateChanged { revision } => {
-                        inner
-                            .task_state_subscribers
-                            .lock()
-                            .retain(|subscriber| subscriber.send(revision).is_ok());
-                    }
-                    ServerMessage::ProviderInstallProgress {
-                        provider,
-                        phase,
-                        percent,
-                    } => {
-                        inner
-                            .provider_install_subscribers
-                            .lock()
-                            .retain(|subscriber| {
-                                subscriber.send((provider, phase.clone(), percent)).is_ok()
-                            });
-                    }
-                    ServerMessage::ProviderAuthUrl { provider, url } => {
-                        inner
-                            .provider_auth_url_subscribers
-                            .lock()
-                            .retain(|subscriber| subscriber.send((provider, url.clone())).is_ok());
-                    }
-                    ServerMessage::ShuttingDown => break,
-                    ServerMessage::Hello { .. } | ServerMessage::Rejected { .. } => {}
-                    ServerMessage::TaskQueued { task_id, .. }
-                    | ServerMessage::WorkspaceStarted { task_id, .. }
-                    | ServerMessage::AgentCompleted { task_id, .. }
-                    | ServerMessage::CheckpointFailed { task_id, .. }
-                    | ServerMessage::CardUpdated { task_id, .. } => {
-                        inner
-                            .card_updated_subscribers
-                            .lock()
-                            .retain(|subscriber| subscriber.send(task_id).is_ok());
-                    }
-                    ServerMessage::RuleTriggered { .. }
-                    | ServerMessage::ApprovalRequested { .. }
-                    | ServerMessage::IssueCreated { .. }
-                    | ServerMessage::PrOpened { .. }
-                    | ServerMessage::PrMerged { .. }
-                    | ServerMessage::MrMerged { .. }
-                    | ServerMessage::IssueClosed { .. } => {}
-                }
-            }
-            Ok(Message::Close(_)) => break,
-            Ok(Message::Ping(_)) => {
-                let _ = socket.flush();
-            }
-            Ok(_) => {}
-            Err(tungstenite::Error::Io(error)) if retryable_io(&error) => {}
-            Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => break,
-            Err(_) => break,
-        }
-    }
+    #[cfg(unix)]
+    run_client_unix(&mut socket, &outgoing, &inner);
+    #[cfg(not(unix))]
+    run_client_polling(&mut socket, &outgoing, &inner);
 
     inner.disconnected.store(true, Ordering::Release);
     let pending = std::mem::take(&mut *inner.pending.lock());
@@ -437,6 +404,315 @@ fn run_client(
     drop(std::mem::take(&mut *inner.sessions.lock()));
     inner.task_state_subscribers.lock().clear();
     inner.card_updated_subscribers.lock().clear();
+}
+
+#[cfg(unix)]
+fn run_client_unix(
+    socket: &mut WebSocket<MaybeTlsStream<TcpStream>>,
+    outgoing: &Receiver<Outgoing>,
+    inner: &Arc<ClientInner>,
+) {
+    let Some(socket_fd) = client_raw_fd(socket) else {
+        return;
+    };
+    let mut pending_frame: Option<Message> = None;
+    let mut needs_flush = false;
+
+    'connection: loop {
+        // Drain wake signals before inspecting `outgoing` so any send occurring
+        // after our check leaves a fresh byte in the pipe and wakes `poll`.
+        inner.wake.drain();
+
+        if needs_flush {
+            match socket.flush() {
+                Ok(()) => needs_flush = false,
+                Err(tungstenite::Error::Io(error)) if retryable_io(&error) => {}
+                Err(_) => break 'connection,
+            }
+        }
+
+        if !needs_flush {
+            loop {
+                let next_frame = if let Some(frame) = pending_frame.take() {
+                    Some(frame)
+                } else {
+                    match outgoing.try_recv() {
+                        Ok(Outgoing::Message(message)) => {
+                            let Ok(payload) = serde_json::to_string(&message) else {
+                                break 'connection;
+                            };
+                            Some(Message::Text(payload.into()))
+                        }
+                        Ok(Outgoing::Shutdown) => {
+                            if let Ok(payload) = serde_json::to_string(&ClientMessage::Shutdown) {
+                                let _ = socket.write(Message::Text(payload.into()));
+                                flush_for_shutdown(socket, socket_fd);
+                            }
+                            break 'connection;
+                        }
+                        Err(_) => None,
+                    }
+                };
+                let Some(frame) = next_frame else {
+                    break;
+                };
+                match socket.write(frame) {
+                    Ok(()) => {
+                        needs_flush = true;
+                        match socket.flush() {
+                            Ok(()) => needs_flush = false,
+                            Err(tungstenite::Error::Io(error)) if retryable_io(&error) => break,
+                            Err(_) => break 'connection,
+                        }
+                    }
+                    Err(tungstenite::Error::WriteBufferFull(frame)) => {
+                        pending_frame = Some(*frame);
+                        needs_flush = true;
+                        break;
+                    }
+                    Err(tungstenite::Error::Io(error)) if retryable_io(&error) => {
+                        needs_flush = true;
+                        break;
+                    }
+                    Err(_) => break 'connection,
+                }
+            }
+        }
+
+        loop {
+            match socket.read() {
+                Ok(Message::Text(text)) => {
+                    if !dispatch_server_text(text.as_ref(), inner) {
+                        break 'connection;
+                    }
+                }
+                Ok(Message::Close(_)) => break 'connection,
+                Ok(Message::Ping(_)) => {
+                    needs_flush = true;
+                    match socket.flush() {
+                        Ok(()) => needs_flush = false,
+                        Err(tungstenite::Error::Io(error)) if retryable_io(&error) => {}
+                        Err(_) => break 'connection,
+                    }
+                }
+                Ok(_) => {}
+                Err(tungstenite::Error::Io(error)) if retryable_io(&error) => break,
+                Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
+                    break 'connection;
+                }
+                Err(_) => break 'connection,
+            }
+        }
+
+        if !needs_flush && (pending_frame.is_some() || !outgoing.is_empty()) {
+            continue 'connection;
+        }
+
+        let mut poll_fds = [
+            libc::pollfd {
+                fd: socket_fd,
+                events: libc::POLLIN | if needs_flush { libc::POLLOUT } else { 0 },
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: inner.wake.read_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        let ready =
+            unsafe { libc::poll(poll_fds.as_mut_ptr(), poll_fds.len() as libc::nfds_t, -1) };
+        if ready < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue 'connection;
+            }
+            break 'connection;
+        }
+        if (poll_fds[0].revents & (libc::POLLERR | libc::POLLNVAL)) != 0
+            && (poll_fds[0].revents & libc::POLLIN) == 0
+        {
+            break 'connection;
+        }
+    }
+}
+
+#[cfg(unix)]
+fn flush_for_shutdown(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>, socket_fd: RawFd) {
+    for _ in 0..20 {
+        match socket.flush() {
+            Ok(()) => return,
+            Err(tungstenite::Error::Io(error)) if retryable_io(&error) => {
+                let mut pfd = libc::pollfd {
+                    fd: socket_fd,
+                    events: libc::POLLOUT,
+                    revents: 0,
+                };
+                let ready = unsafe { libc::poll(&mut pfd, 1, 50) };
+                if ready <= 0 {
+                    return;
+                }
+            }
+            Err(_) => return,
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn run_client_polling(
+    socket: &mut WebSocket<MaybeTlsStream<TcpStream>>,
+    outgoing: &Receiver<Outgoing>,
+    inner: &Arc<ClientInner>,
+) {
+    'connection: loop {
+        while let Ok(message) = outgoing.try_recv() {
+            match message {
+                Outgoing::Message(message) => {
+                    if write_json(socket, &message).is_err() {
+                        break 'connection;
+                    }
+                }
+                Outgoing::Shutdown => {
+                    let _ = write_json(socket, &ClientMessage::Shutdown);
+                    let _ = socket.flush();
+                    break 'connection;
+                }
+            }
+        }
+
+        match socket.read() {
+            Ok(Message::Text(text)) => {
+                if !dispatch_server_text(text.as_ref(), inner) {
+                    break 'connection;
+                }
+            }
+            Ok(Message::Close(_)) => break,
+            Ok(Message::Ping(_)) => {
+                let _ = socket.flush();
+            }
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(error)) if retryable_io(&error) => {}
+            Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => break,
+            Err(_) => break,
+        }
+    }
+}
+
+fn dispatch_server_text(text: &str, inner: &Arc<ClientInner>) -> bool {
+    let Ok(message) = serde_json::from_str::<ServerMessage>(text) else {
+        return true;
+    };
+    match message {
+        ServerMessage::Response {
+            request_id,
+            outcome,
+        } => {
+            if let Some(pending) = inner.pending.lock().remove(&request_id) {
+                let result = match outcome {
+                    ResponseOutcome::Ok { payload } => Ok(payload),
+                    ResponseOutcome::Error { error } => Err(error),
+                };
+                let _ = pending.send(result);
+            }
+        }
+        ServerMessage::Event(event) => {
+            let should_deliver = {
+                let mut sequences = inner.last_sequences.lock();
+                let previous = sequences
+                    .entry((event.session_id, event.runtime_id))
+                    .or_insert(LastSequence {
+                        epoch: event.epoch,
+                        sequence: 0,
+                    });
+                if previous.epoch == event.epoch && event.sequence <= previous.sequence {
+                    false
+                } else {
+                    previous.epoch = event.epoch;
+                    previous.sequence = event.sequence;
+                    true
+                }
+            };
+            if should_deliver {
+                let key = (event.session_id, event.runtime_id);
+                let sessions = inner.sessions.lock();
+                if let Some(events) = sessions.get(&key) {
+                    let _ = events.send(event);
+                } else {
+                    let mut pending = inner.pending_events.lock();
+                    let buffered = pending.entry(key).or_default();
+                    buffered.push_back(event);
+                    while buffered.len() > MAX_BUFFERED_EVENTS_PER_RUNTIME {
+                        buffered.pop_front();
+                    }
+                }
+            }
+        }
+        ServerMessage::TaskStateChanged { revision } => {
+            inner
+                .task_state_subscribers
+                .lock()
+                .retain(|subscriber| subscriber.send(revision).is_ok());
+        }
+        ServerMessage::ProviderInstallProgress {
+            provider,
+            phase,
+            percent,
+        } => {
+            inner
+                .provider_install_subscribers
+                .lock()
+                .retain(|subscriber| subscriber.send((provider, phase.clone(), percent)).is_ok());
+        }
+        ServerMessage::ProviderAuthUrl { provider, url } => {
+            inner
+                .provider_auth_url_subscribers
+                .lock()
+                .retain(|subscriber| subscriber.send((provider, url.clone())).is_ok());
+        }
+        ServerMessage::ShuttingDown => return false,
+        ServerMessage::Hello { .. } | ServerMessage::Rejected { .. } => {}
+        ServerMessage::TaskQueued { task_id, .. }
+        | ServerMessage::WorkspaceStarted { task_id, .. }
+        | ServerMessage::AgentCompleted { task_id, .. }
+        | ServerMessage::CheckpointFailed { task_id, .. }
+        | ServerMessage::CardUpdated { task_id, .. } => {
+            inner
+                .card_updated_subscribers
+                .lock()
+                .retain(|subscriber| subscriber.send(task_id).is_ok());
+        }
+        ServerMessage::RuleTriggered { .. }
+        | ServerMessage::ApprovalRequested { .. }
+        | ServerMessage::IssueCreated { .. }
+        | ServerMessage::PrOpened { .. }
+        | ServerMessage::PrMerged { .. }
+        | ServerMessage::MrMerged { .. }
+        | ServerMessage::IssueClosed { .. } => {}
+    }
+    true
+}
+
+#[cfg(unix)]
+fn set_client_nonblocking(
+    socket: &mut WebSocket<MaybeTlsStream<TcpStream>>,
+    nonblocking: bool,
+) -> io::Result<()> {
+    match socket.get_mut() {
+        MaybeTlsStream::Plain(stream) => stream.set_nonblocking(nonblocking),
+        MaybeTlsStream::Rustls(stream) => stream.sock.set_nonblocking(nonblocking),
+        #[allow(unreachable_patterns)]
+        _ => Ok(()),
+    }
+}
+
+#[cfg(unix)]
+fn client_raw_fd(socket: &WebSocket<MaybeTlsStream<TcpStream>>) -> Option<RawFd> {
+    match socket.get_ref() {
+        MaybeTlsStream::Plain(stream) => Some(stream.as_raw_fd()),
+        MaybeTlsStream::Rustls(stream) => Some(stream.sock.as_raw_fd()),
+        #[allow(unreachable_patterns)]
+        _ => None,
+    }
 }
 
 fn set_client_read_timeout(

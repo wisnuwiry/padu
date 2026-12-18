@@ -9,11 +9,19 @@ import type {
   SidebarGroupView,
   TranscriptBlock,
 } from '@padu/client';
-import { turnAnswerStart, turnFoldLabel } from '@padu/client/transcript-presentation';
+import { turnFoldLabel, turnFoldPlan } from '@padu/client/transcript-presentation';
 
 export type SessionGroupId = 'pinned' | 'today' | 'yesterday' | 'week' | 'older';
 
-export type SessionGroupKind = 'pinned' | 'updated' | 'project' | 'projectless';
+export type SessionGroupKind =
+  | 'pinned'
+  | 'updated'
+  | 'project'
+  | 'projectless'
+  | 'needsYou'
+  | 'running'
+  | 'unread'
+  | 'reviewed';
 
 export interface SessionListItem {
   session: AgentSession;
@@ -35,6 +43,13 @@ export type TranscriptRow =
   | { kind: 'activities'; key: string; block: TranscriptBlock; live: boolean }
   | { kind: 'fold'; key: string; turn: AgentTurn; label: string; expanded: boolean }
   | { kind: 'changed'; key: string; checkpoint: Checkpoint };
+
+const STATUS_SECTION_TITLES = {
+  needsYou: 'Needs you',
+  running: 'In progress',
+  unread: 'To review',
+  reviewed: 'Reviewed',
+} as const;
 
 const DATE_SECTION_TITLES: Record<SessionGroupId, string> = {
   pinned: 'Pinned',
@@ -106,6 +121,21 @@ export function daemonGroupsToSessionSections(
         title: DATE_SECTION_TITLES.pinned,
         data: items,
         hasMore: false,
+      });
+      continue;
+    }
+    if (
+      view.kind === 'needsYou' ||
+      view.kind === 'running' ||
+      view.kind === 'unread' ||
+      view.kind === 'reviewed'
+    ) {
+      sections.push({
+        id: view.id,
+        kind: view.kind,
+        title: STATUS_SECTION_TITLES[view.kind],
+        data: items,
+        hasMore: view.hasMore,
       });
       continue;
     }
@@ -216,6 +246,7 @@ export function providerLabel(provider: ProviderKind): string {
     kimi: 'Kimi',
     ohMyPi: 'Oh My Pi',
     pi: 'Pi',
+    piRust: 'Pi Rust',
     qoder: 'Qoder',
   };
   return labels[provider];
@@ -247,11 +278,10 @@ interface TaggedRow {
 
 /**
  * Interleaves messages with activity blocks and, for every settled turn,
- * hides everything before the terminal answer — thoughts, tool work, and
- * intermediate text parts alike — behind a "Worked for X" fold anchored where
- * the hidden work began. This mirrors the desktop transcript's turnFolds:
- * only the trailing run of answer text stays visible. Hidden rows are
- * re-emitted for turn ids present in `expandedFolds`.
+ * hides everything before the trailing answer — thoughts, commands, and
+ * interim text — behind a "Worked for X" fold. The fold anchors on the first
+ * hidden row. This mirrors the desktop transcript with folding on. Hidden
+ * rows are re-emitted for turn ids present in `expandedFolds`.
  */
 export function buildTranscriptRows(
   session: AgentSession,
@@ -306,11 +336,10 @@ export function buildTranscriptRows(
   for (const turn of session.turns) {
     if (turn.status === 'running') continue;
     const turnRows = tagged.filter((item) => item.turnId === turn.id && item.foldable);
-    const answerStart = turnAnswerStart(turnRows, (item) => item.answerText);
-    const work = turnRows.slice(0, answerStart);
-    if (!work.length) continue;
-    anchors.set(work[0]!, turn);
-    for (const item of work) hidden.add(item);
+    const plan = turnFoldPlan(turnRows, (item) => item.answerText);
+    if (!plan) continue;
+    anchors.set(turnRows[plan.anchorIndex]!, turn);
+    for (const index of plan.hiddenIndexes) hidden.add(turnRows[index]!);
   }
 
   const turnsById = new Map(session.turns.map((turn) => [turn.id, turn]));

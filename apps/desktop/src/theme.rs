@@ -1,4 +1,6 @@
-use gpui::{App, Global, Hsla, Rems, Window, WindowAppearance, hsla, rems, rgb};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use gpui::{App, Global, Hsla, Pixels, Rems, Window, WindowAppearance, hsla, px, rems, rgb};
 
 pub use crate::theme_palette::ColorScheme;
 pub use padu_client::theme::ThemePreference;
@@ -14,6 +16,28 @@ pub use padu_client::theme::ThemePreference;
 /// twice.
 pub fn sp(value: f32) -> Rems {
     rems(value / padu_client::persistence::DEFAULT_UI_FONT_SIZE)
+}
+
+static UI_SCALE_BITS: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
+
+/// Publish the active UI font size so layout geometry that must be computed in
+/// pixels (virtualized row heights, popover offsets, hit regions) scales in
+/// lockstep with `sp()`.
+pub fn set_ui_font_size(ui_font_size: f32) {
+    let scale = padu_client::persistence::sanitized_ui_font_size(ui_font_size)
+        / padu_client::persistence::DEFAULT_UI_FONT_SIZE;
+    UI_SCALE_BITS.store(scale.to_bits(), Ordering::Relaxed);
+}
+
+/// Current scale relative to the default 14px UI font size.
+pub fn ui_scale() -> f32 {
+    f32::from_bits(UI_SCALE_BITS.load(Ordering::Relaxed))
+}
+
+/// A pixel dimension authored at the default UI font size, scaled to the
+/// active UI font size.
+pub fn sx(value: f32) -> Pixels {
+    px(value * ui_scale())
 }
 
 fn resolves_to_dark(preference: ThemePreference, system_appearance: WindowAppearance) -> bool {
@@ -92,6 +116,9 @@ pub struct Theme {
 
     pub warning: Hsla,
     pub success: Hsla,
+    /// Sidebar status dots: brighter than the muted success/warning text tones.
+    pub session_dot_unread: Hsla,
+    pub session_dot_approval: Hsla,
     pub favorite: Hsla,
     pub danger: Hsla,
     pub danger_soft: Hsla,
@@ -184,6 +211,8 @@ impl Theme {
 
             warning: rgb(0xE0B36A).into(),
             success: rgb(0x62C987).into(),
+            session_dot_unread: rgb(0x4ADE80).into(),
+            session_dot_approval: rgb(0xFB923C).into(),
             favorite: rgb(0xEAB308).into(),
             danger: rgb(0xE2726A).into(),
             danger_soft: hsla(4.0 / 360.0, 0.55, 0.63, 0.10),
@@ -229,6 +258,8 @@ impl Theme {
 
             warning: rgb(0xA66B20).into(),
             success: rgb(0x2F8F52).into(),
+            session_dot_unread: rgb(0x16A34A).into(),
+            session_dot_approval: rgb(0xEA580C).into(),
             favorite: rgb(0xCA8A04).into(),
             danger: rgb(0xC64A42).into(),
             danger_soft: hsla(4.0 / 360.0, 0.55, 0.52, 0.10),

@@ -20,6 +20,7 @@ describe('mobile runtime projection', () => {
       randomUUID: () => `id-${++id}`,
     });
     expect(started.status).toBe('connecting');
+    expect(started.last_user_preview).toBe('Fix the mobile reconnect race');
     expect(started.auto_title).toBe('Fix the mobile reconnect race');
     expect(started.messages.at(-1)).toMatchObject({
       id: 'id-2',

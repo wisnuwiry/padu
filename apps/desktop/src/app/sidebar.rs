@@ -1,6 +1,6 @@
-use bezel::ui::{context_menu::Place, icons::Icon, menu::Item, surface::Surfaced as _};
+use bezel::ui::{context_menu::Place, icons::Icon, menu::Item};
 use chrono::{Datelike as _, Local, NaiveDate};
-use gpui::{KeyBinding, Point, actions};
+use gpui::{BoxShadow, KeyBinding, Point, actions};
 
 use super::*;
 use crate::app::right_panel::EmptyStateCardAction;
@@ -13,12 +13,31 @@ pub(crate) enum SidebarSessionMenuAction {
     TogglePin(bool),
     Archive,
     Rename,
+    CopyTaskLink,
     Remove,
+}
+
+fn session_task_link(cursor: Option<&ProviderResumeCursor>) -> Option<String> {
+    cursor
+        .and_then(ProviderResumeCursor::session_file)
+        .map(|path| path.display().to_string())
+}
+
+fn provider_supports_task_link(provider: ProviderKind) -> bool {
+    matches!(
+        provider,
+        ProviderKind::Cursor
+            | ProviderKind::Grok
+            | ProviderKind::OhMyPi
+            | ProviderKind::Pi
+            | ProviderKind::PiRust
+    )
 }
 
 pub(crate) fn sidebar_session_context_menu_items(
     is_pinned: bool,
     is_busy: bool,
+    has_session_file: bool,
 ) -> (Vec<Item>, Vec<Option<SidebarSessionMenuAction>>) {
     let mut items = Vec::new();
     let mut actions = Vec::new();
@@ -35,11 +54,7 @@ pub(crate) fn sidebar_session_context_menu_items(
 
     let archive_item =
         Item::action(tr!("session.archive")).with_icon(Icon::asset("icons/archive.svg"));
-    let archive_item = if is_busy {
-        archive_item.disabled()
-    } else {
-        archive_item
-    };
+    let archive_item = archive_item.disabled(is_busy);
     items.push(archive_item);
     actions.push(Some(SidebarSessionMenuAction::Archive));
 
@@ -48,6 +63,12 @@ pub(crate) fn sidebar_session_context_menu_items(
 
     items.push(Item::action(tr!("common.rename")).with_icon(Icon::asset("icons/pencil.svg")));
     actions.push(Some(SidebarSessionMenuAction::Rename));
+
+    let copy_link_item = Item::action(tr!("session.copy_task_link"))
+        .with_icon(Icon::asset("icons/external-link.svg"));
+    let copy_link_item = copy_link_item.disabled(!has_session_file);
+    items.push(copy_link_item);
+    actions.push(Some(SidebarSessionMenuAction::CopyTaskLink));
 
     items.push(Item::Separator);
     actions.push(None);
@@ -128,6 +149,7 @@ pub(super) enum SidebarGroup {
     Updated(SessionDateGroup),
     Project(Uuid),
     Projectless,
+    Status(daemon_sidebar::SidebarGroupKind),
 }
 
 impl SidebarGroup {
@@ -137,6 +159,7 @@ impl SidebarGroup {
             Self::Updated(group) => format!("updated-{}", group.index()).into(),
             Self::Project(project_id) => format!("project-{project_id}").into(),
             Self::Projectless => "projectless".into(),
+            Self::Status(kind) => format!("status-{}", status_group_key(kind)).into(),
         }
     }
 
@@ -146,7 +169,31 @@ impl SidebarGroup {
             Self::Updated(group) => mix(fingerprint, group.index() as u64 + 1),
             Self::Project(project_id) => mix_uuid(mix(fingerprint, 0x100), project_id),
             Self::Projectless => mix(fingerprint, 0x200),
+            Self::Status(kind) => mix(fingerprint, 0x300 + status_group_key(kind) as u64),
         }
+    }
+}
+
+fn session_status_fingerprint(status: SessionStatus) -> u64 {
+    match status {
+        SessionStatus::Idle => 1,
+        SessionStatus::Connecting => 2,
+        SessionStatus::Working => 3,
+        SessionStatus::Waiting => 4,
+        SessionStatus::Failed => 5,
+    }
+}
+
+fn status_group_key(kind: daemon_sidebar::SidebarGroupKind) -> u8 {
+    match kind {
+        daemon_sidebar::SidebarGroupKind::NeedsYou => 1,
+        daemon_sidebar::SidebarGroupKind::Running => 2,
+        daemon_sidebar::SidebarGroupKind::Unread => 3,
+        daemon_sidebar::SidebarGroupKind::Reviewed => 4,
+        daemon_sidebar::SidebarGroupKind::Pinned
+        | daemon_sidebar::SidebarGroupKind::Updated
+        | daemon_sidebar::SidebarGroupKind::Project
+        | daemon_sidebar::SidebarGroupKind::Projectless => 0,
     }
 }
 
@@ -154,6 +201,20 @@ fn sidebar_grouping_label(grouping: SidebarGrouping) -> String {
     match grouping {
         SidebarGrouping::Project => tr!("sidebar.grouping_project"),
         SidebarGrouping::Updated => tr!("sidebar.grouping_updated"),
+        SidebarGrouping::Status => tr!("sidebar.grouping_status"),
+    }
+}
+
+fn status_group_label(kind: daemon_sidebar::SidebarGroupKind) -> String {
+    match kind {
+        daemon_sidebar::SidebarGroupKind::NeedsYou => tr!("sidebar.status_needs_you"),
+        daemon_sidebar::SidebarGroupKind::Running => tr!("sidebar.status_running"),
+        daemon_sidebar::SidebarGroupKind::Unread => tr!("sidebar.status_unread"),
+        daemon_sidebar::SidebarGroupKind::Reviewed => tr!("sidebar.status_reviewed"),
+        daemon_sidebar::SidebarGroupKind::Pinned => tr!("sidebar.pinned"),
+        daemon_sidebar::SidebarGroupKind::Updated => tr!("sidebar.today"),
+        daemon_sidebar::SidebarGroupKind::Project
+        | daemon_sidebar::SidebarGroupKind::Projectless => tr!("project.no_project_name"),
     }
 }
 
@@ -166,8 +227,8 @@ fn sidebar_ordering_label(ordering: SidebarOrdering) -> String {
 
 fn session_group_header(theme: &Theme) -> Div {
     div()
-        .h(px(SIDEBAR_GROUP_HEADER_HEIGHT))
-        .px(px(6.0))
+        .h(sp(SIDEBAR_GROUP_HEADER_HEIGHT))
+        .px(sp(6.0))
         .flex()
         .items_center()
         .text_size(sp(13.0))
@@ -235,6 +296,45 @@ fn updater_button_available_content(
 /// virtualized sidebar list. Keep the gap inside the list row so measured and
 /// estimated heights stay identical for off-screen sessions.
 const SIDEBAR_SESSION_CARD_HEIGHT: f32 = 51.0;
+
+/// Status rows add two excerpts under the title. Each excerpt is `lines`
+/// high at the sidebar's 15px meta line.
+fn status_session_card_height(lines: u8) -> f32 {
+    60.0 + 30.0 * f32::from(lines.clamp(1, 3))
+}
+
+fn sidebar_preview_line(
+    label: SharedString,
+    text: String,
+    lines: u8,
+    text_color: gpui::Hsla,
+    label_color: gpui::Hsla,
+) -> Div {
+    div()
+        .min_w_0()
+        .flex()
+        .items_start()
+        .gap(sp(4.0))
+        .child(
+            div()
+                .flex_none()
+                .text_size(sp(12.5))
+                .line_height(sp(15.0))
+                .text_color(label_color)
+                .line_clamp(1)
+                .child(label),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(sp(12.5))
+                .line_height(sp(15.0))
+                .text_color(text_color)
+                .line_clamp(usize::from(lines))
+                .child(text),
+        )
+}
 const SIDEBAR_PROJECT_SESSION_CARD_HEIGHT: f32 = 34.0;
 const SIDEBAR_SESSION_ROW_GAP: f32 = 1.0;
 const SIDEBAR_SESSION_ROW_HEIGHT: f32 = SIDEBAR_SESSION_CARD_HEIGHT + SIDEBAR_SESSION_ROW_GAP;
@@ -251,6 +351,30 @@ const SIDEBAR_GROUP_CHILD_PADDING: f32 = 25.0;
 /// Recent-window and reveal batch come from the daemon-owned engine so every
 /// client paginates project history identically.
 use daemon_sidebar::{SIDEBAR_PROJECT_RECENT_WINDOW_SECONDS, SIDEBAR_PROJECT_REVEAL_BATCH};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum SidebarSessionDotKind {
+    Selected,
+    NeedsApproval,
+    UnreadComplete,
+    Default,
+}
+
+pub(super) fn sidebar_session_dot_kind(
+    selected: bool,
+    status: SessionStatus,
+    unread: bool,
+) -> SidebarSessionDotKind {
+    if selected {
+        SidebarSessionDotKind::Selected
+    } else if status == SessionStatus::Waiting {
+        SidebarSessionDotKind::NeedsApproval
+    } else if unread && matches!(status, SessionStatus::Idle | SessionStatus::Failed) {
+        SidebarSessionDotKind::UnreadComplete
+    } else {
+        SidebarSessionDotKind::Default
+    }
+}
 
 /// The session row's trailing time: how long the live turn has been working,
 /// or how long ago the agent last replied. A session that has never replied
@@ -305,210 +429,205 @@ impl Render for SessionTooltip {
         let is_remote_host =
             self.host.as_ref() != "Local" && self.host.as_ref() != tr!("host.local").as_str();
 
-        div().pt(px(4.0)).pl(px(2.0)).child(
-            div()
-                .min_w(px(240.0))
-                .max_w(px(320.0))
-                .px(px(12.0))
-                .py(px(10.0))
-                .rounded(px(surface_radius))
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                // Prominent title with increased font size
-                .child(
-                    div()
-                        .text_size(sp(14.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .line_height(sp(18.0))
-                        .text_color(theme.text)
-                        .whitespace_normal()
-                        .child(self.title.clone()),
-                )
-                // Optional goal / pursuit
-                .when_some(self.goal.clone(), |el, goal| {
-                    el.child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(px(5.0))
-                            .text_size(sp(12.0))
-                            .line_height(sp(15.0))
-                            .text_color(theme.text_secondary)
-                            .child(icon("icons/target.svg", 13.0, theme.accent))
-                            .child(div().flex_1().min_w_0().whitespace_normal().child(goal)),
-                    )
-                })
-                // Primary metadata chips
-                .child(
+        let card = div()
+            .min_w(sp(240.0))
+            .max_w(sp(320.0))
+            .px(sp(12.0))
+            .py(sp(10.0))
+            .rounded(sp(surface_radius))
+            .flex()
+            .flex_col()
+            .gap(sp(8.0))
+            // Prominent title with increased font size
+            .child(
+                div()
+                    .text_size(sp(14.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .line_height(sp(18.0))
+                    .text_color(theme.text)
+                    .whitespace_normal()
+                    .child(self.title.clone()),
+            )
+            // Optional goal / pursuit
+            .when_some(self.goal.clone(), |el, goal| {
+                el.child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap(px(5.0))
-                        .flex_wrap()
-                        .when_some(self.model.clone(), |row, model| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.0))
-                                    .px(px(6.0))
-                                    .py(px(2.5))
-                                    .rounded(px(control_radius))
-                                    .bg(theme.overlay)
-                                    .text_size(sp(11.0))
-                                    .text_color(theme.text_secondary)
-                                    .child(icon(
-                                        provider_icon(self.provider_kind),
-                                        11.0,
-                                        provider_color(&theme, self.provider_kind),
-                                    ))
-                                    .child(model),
-                            )
-                        })
-                        .child(
+                        .items_start()
+                        .gap(sp(5.0))
+                        .text_size(sp(12.0))
+                        .line_height(sp(15.0))
+                        .text_color(theme.text_secondary)
+                        .child(icon("icons/target.svg", 13.0, theme.accent))
+                        .child(div().flex_1().min_w_0().whitespace_normal().child(goal)),
+                )
+            })
+            // Primary metadata chips
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(sp(5.0))
+                    .flex_wrap()
+                    .when_some(self.model.clone(), |row, model| {
+                        row.child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(4.0))
-                                .px(px(6.0))
-                                .py(px(2.5))
-                                .rounded(px(control_radius))
+                                .gap(sp(4.0))
+                                .px(sp(6.0))
+                                .py(sp(2.5))
+                                .rounded(sp(control_radius))
                                 .bg(theme.overlay)
                                 .text_size(sp(11.0))
                                 .text_color(theme.text_secondary)
-                                .child(icon("icons/folder.svg", 11.0, theme.text_tertiary))
-                                .child(self.project.clone()),
+                                .child(icon(
+                                    provider_icon(self.provider_kind),
+                                    11.0,
+                                    provider_color(&theme, self.provider_kind),
+                                ))
+                                .child(model),
                         )
-                        .when_some(self.branch.clone(), |row, branch| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.0))
-                                    .px(px(6.0))
-                                    .py(px(2.5))
-                                    .rounded(px(control_radius))
-                                    .bg(theme.overlay)
-                                    .text_size(sp(11.0))
-                                    .text_color(theme.text_secondary)
-                                    .child(icon("icons/git-branch.svg", 11.0, theme.accent))
-                                    .child(branch),
-                            )
-                        })
-                        .when_some(self.runtime_mode.clone(), |row, mode| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.0))
-                                    .px(px(6.0))
-                                    .py(px(2.5))
-                                    .rounded(px(control_radius))
-                                    .bg(theme.overlay)
-                                    .text_size(sp(11.0))
-                                    .text_color(theme.text_secondary)
-                                    .child(icon(self.runtime_mode_icon, 11.0, theme.text_tertiary))
-                                    .child(mode),
-                            )
-                        })
-                        .when(is_remote_host, |row| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.0))
-                                    .px(px(6.0))
-                                    .py(px(2.5))
-                                    .rounded(px(control_radius))
-                                    .bg(theme.overlay)
-                                    .text_size(sp(11.0))
-                                    .text_color(theme.text_secondary)
-                                    .child(icon("icons/server.svg", 11.0, theme.text_tertiary))
-                                    .child(self.host.clone()),
-                            )
-                        }),
-                )
-                // Secondary metrics & recency footer
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .text_size(sp(11.0))
-                        .text_color(theme.text_tertiary)
-                        .when_some(self.activity_time.clone(), |row, time| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(3.5))
-                                    .child(icon("icons/clock.svg", 11.0, theme.text_ghost))
-                                    .child(time),
-                            )
-                        })
-                        .when(self.turn_count > 0, |row| {
-                            let count = self.turn_count;
-                            let label =
-                                format!("{count} turn{}", if count == 1 { "" } else { "s" });
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(3.5))
-                                    .child(icon("icons/list-checks.svg", 11.0, theme.text_ghost))
-                                    .child(label),
-                            )
-                        })
-                        .when_some(self.context_tokens.clone(), |row, tokens| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(3.5))
-                                    .child(icon("icons/zap.svg", 11.0, theme.text_ghost))
-                                    .child(tokens),
-                            )
-                        }),
-                )
-                // Live status banner (if active/waiting/failed)
-                .when_some(self.status_text.clone(), |el, status_text| {
-                    let status_color = status_color(&theme, self.status);
-                    el.child(
+                    })
+                    .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(5.0))
-                            .px(px(6.0))
-                            .py(px(3.0))
-                            .rounded(px(control_radius))
-                            .bg(status_color.opacity(0.10))
+                            .gap(sp(4.0))
+                            .px(sp(6.0))
+                            .py(sp(2.5))
+                            .rounded(sp(control_radius))
+                            .bg(theme.overlay)
                             .text_size(sp(11.0))
-                            .text_color(status_color)
-                            .when(
-                                matches!(
-                                    self.status,
-                                    SessionStatus::Working | SessionStatus::Connecting
-                                ),
-                                |e| {
-                                    e.child(motion::spin_slow(icon(
-                                        "icons/loader-circle.svg",
-                                        11.0,
-                                        status_color,
-                                    )))
-                                },
-                            )
-                            .when(self.status == SessionStatus::Waiting, |e| {
-                                e.child(icon("icons/alert.svg", 11.0, status_color))
-                            })
-                            .when(self.status == SessionStatus::Failed, |e| {
-                                e.child(icon("icons/x.svg", 11.0, status_color))
-                            })
-                            .child(div().font_weight(FontWeight::MEDIUM).child(status_text)),
+                            .text_color(theme.text_secondary)
+                            .child(icon("icons/folder.svg", 11.0, theme.text_tertiary))
+                            .child(self.project.clone()),
                     )
-                })
-                .surface(&bezel_theme, bezel_theme.popover_surface),
-        )
+                    .when_some(self.branch.clone(), |row, branch| {
+                        row.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(sp(4.0))
+                                .px(sp(6.0))
+                                .py(sp(2.5))
+                                .rounded(sp(control_radius))
+                                .bg(theme.overlay)
+                                .text_size(sp(11.0))
+                                .text_color(theme.text_secondary)
+                                .child(icon("icons/git-branch.svg", 11.0, theme.accent))
+                                .child(branch),
+                        )
+                    })
+                    .when_some(self.runtime_mode.clone(), |row, mode| {
+                        row.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(sp(4.0))
+                                .px(sp(6.0))
+                                .py(sp(2.5))
+                                .rounded(sp(control_radius))
+                                .bg(theme.overlay)
+                                .text_size(sp(11.0))
+                                .text_color(theme.text_secondary)
+                                .child(icon(self.runtime_mode_icon, 11.0, theme.text_tertiary))
+                                .child(mode),
+                        )
+                    })
+                    .when(is_remote_host, |row| {
+                        row.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(sp(4.0))
+                                .px(sp(6.0))
+                                .py(sp(2.5))
+                                .rounded(sp(control_radius))
+                                .bg(theme.overlay)
+                                .text_size(sp(11.0))
+                                .text_color(theme.text_secondary)
+                                .child(icon("icons/server.svg", 11.0, theme.text_tertiary))
+                                .child(self.host.clone()),
+                        )
+                    }),
+            )
+            // Secondary metrics & recency footer
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(sp(10.0))
+                    .text_size(sp(11.0))
+                    .text_color(theme.text_tertiary)
+                    .when_some(self.activity_time.clone(), |row, time| {
+                        row.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(sp(3.5))
+                                .child(icon("icons/clock.svg", 11.0, theme.text_ghost))
+                                .child(time),
+                        )
+                    })
+                    .when(self.turn_count > 0, |row| {
+                        let count = self.turn_count;
+                        let label = format!("{count} turn{}", if count == 1 { "" } else { "s" });
+                        row.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(sp(3.5))
+                                .child(icon("icons/list-checks.svg", 11.0, theme.text_ghost))
+                                .child(label),
+                        )
+                    })
+                    .when_some(self.context_tokens.clone(), |row, tokens| {
+                        row.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(sp(3.5))
+                                .child(icon("icons/zap.svg", 11.0, theme.text_ghost))
+                                .child(tokens),
+                        )
+                    }),
+            )
+            // Live status banner (if active/waiting/failed)
+            .when_some(self.status_text.clone(), |el, status_text| {
+                let status_color = status_color(&theme, self.status);
+                el.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(sp(5.0))
+                        .px(sp(6.0))
+                        .py(sp(3.0))
+                        .rounded(sp(control_radius))
+                        .bg(status_color.opacity(0.10))
+                        .text_size(sp(11.0))
+                        .text_color(status_color)
+                        .when(
+                            matches!(
+                                self.status,
+                                SessionStatus::Working | SessionStatus::Connecting
+                            ),
+                            |e| e.child(sidebar_working_badge(status_color)),
+                        )
+                        .when(self.status == SessionStatus::Waiting, |e| {
+                            e.child(icon("icons/alert.svg", 11.0, status_color))
+                        })
+                        .when(self.status == SessionStatus::Failed, |e| {
+                            e.child(icon("icons/x.svg", 11.0, status_color))
+                        })
+                        .child(div().font_weight(FontWeight::MEDIUM).child(status_text)),
+                )
+            });
+        div().pt(sp(4.0)).pl(sp(2.0)).child(bezel::ui::surface::of(
+            "session-tooltip-surface",
+            bezel_theme.popover_surface,
+            |_, _, _| card,
+        ))
     }
 }
 
@@ -565,6 +684,7 @@ fn daemon_revealed_older(counts: &HashMap<SidebarGroup, usize>) -> HashMap<Strin
                 SidebarGroup::Projectless => {
                     (daemon_sidebar::SidebarGroupKind::Projectless, None, None)
                 }
+                SidebarGroup::Status(kind) => (kind, None, None),
             };
             (
                 daemon_sidebar::sidebar_group_id(kind, date_group, project_id),
@@ -600,10 +720,13 @@ fn sidebar_group_for_view(group: &daemon_sidebar::SidebarGroupView) -> SidebarGr
             .map(SidebarGroup::Project)
             .unwrap_or(SidebarGroup::Projectless),
         daemon_sidebar::SidebarGroupKind::Projectless => SidebarGroup::Projectless,
+        daemon_sidebar::SidebarGroupKind::NeedsYou
+        | daemon_sidebar::SidebarGroupKind::Running
+        | daemon_sidebar::SidebarGroupKind::Unread
+        | daemon_sidebar::SidebarGroupKind::Reviewed => SidebarGroup::Status(group.kind),
     }
 }
 
-#[allow(dead_code)]
 fn persisted_sidebar_branch_label(workspace: &SessionWorkspace) -> Option<&str> {
     match workspace {
         SessionWorkspace::Local => None,
@@ -611,6 +734,20 @@ fn persisted_sidebar_branch_label(workspace: &SessionWorkspace) -> Option<&str> 
         SessionWorkspace::Worktree { branch, .. } => Some(branch.as_str()),
     }
     .filter(|branch| !branch.is_empty())
+}
+
+/// Branch shown beside the project name. A worktree uses the branch stored on
+/// the session; an ordinary checkout uses the cached HEAD for that project.
+fn sidebar_row_branch_label(
+    workspace: &SessionWorkspace,
+    project: Option<&Project>,
+    labels: &HashMap<PathBuf, SharedString>,
+) -> Option<SharedString> {
+    if let Some(branch) = persisted_sidebar_branch_label(workspace) {
+        return Some(SharedString::from(branch));
+    }
+    let project = project.filter(|project| !project.is_projectless())?;
+    labels.get(&project.path).cloned()
 }
 
 /// Compact "how long ago" for the sidebar: "just now", then one coarse unit —
@@ -652,19 +789,23 @@ fn sidebar_session_row_index(rows: &[SidebarRow], session_id: Uuid) -> Option<us
         .position(|row| *row == SidebarRow::Session(session_id))
 }
 
-fn sidebar_row_height(row: SidebarRow, grouping: SidebarGrouping) -> Pixels {
-    px(match row {
+fn sidebar_session_row_height(grouping: SidebarGrouping, preview_lines: u8) -> f32 {
+    match grouping {
+        SidebarGrouping::Project => SIDEBAR_PROJECT_SESSION_ROW_HEIGHT,
+        SidebarGrouping::Updated => SIDEBAR_SESSION_ROW_HEIGHT,
+        SidebarGrouping::Status => {
+            status_session_card_height(preview_lines) + SIDEBAR_SESSION_ROW_GAP
+        }
+    }
+}
+
+fn sidebar_row_height(row: SidebarRow, grouping: SidebarGrouping, preview_lines: u8) -> Pixels {
+    sx(match row {
         SidebarRow::Search => SIDEBAR_ACTION_ROW_HEIGHT,
         SidebarRow::Board => SIDEBAR_ACTION_ROW_HEIGHT,
         SidebarRow::Notes => SIDEBAR_ACTION_ROW_HEIGHT,
         SidebarRow::Header(_) => SIDEBAR_GROUP_HEADER_HEIGHT + SIDEBAR_GROUP_HEADER_BOTTOM_GAP,
-        SidebarRow::Session(_) => {
-            if grouping == SidebarGrouping::Project {
-                SIDEBAR_PROJECT_SESSION_ROW_HEIGHT
-            } else {
-                SIDEBAR_SESSION_ROW_HEIGHT
-            }
-        }
+        SidebarRow::Session(_) => sidebar_session_row_height(grouping, preview_lines),
         SidebarRow::ShowMore(_) => SIDEBAR_SHOW_MORE_ROW_HEIGHT,
         SidebarRow::GroupSpacer => SIDEBAR_GROUP_SPACER_HEIGHT,
         SidebarRow::PinnedSeparator => SIDEBAR_PINNED_SEPARATOR_HEIGHT,
@@ -676,12 +817,13 @@ fn sidebar_bottom_aligned_offset(
     target: usize,
     viewport_height: Pixels,
     grouping: SidebarGrouping,
+    preview_lines: u8,
 ) -> ListOffset {
     let mut item_ix = target;
-    let mut height = sidebar_row_height(rows[target], grouping);
+    let mut height = sidebar_row_height(rows[target], grouping, preview_lines);
     while item_ix > 0 && height < viewport_height {
         item_ix -= 1;
-        height += sidebar_row_height(rows[item_ix], grouping);
+        height += sidebar_row_height(rows[item_ix], grouping, preview_lines);
     }
     ListOffset {
         item_ix,
@@ -694,6 +836,7 @@ fn reveal_sidebar_list_row(
     rows: &[SidebarRow],
     index: usize,
     grouping: SidebarGrouping,
+    preview_lines: u8,
 ) {
     let viewport = list.viewport_bounds();
     if viewport.size.height <= Pixels::ZERO {
@@ -718,6 +861,7 @@ fn reveal_sidebar_list_row(
             index,
             viewport.size.height,
             grouping,
+            preview_lines,
         ));
     }
 }
@@ -778,14 +922,14 @@ impl Padu {
         };
         div()
             .flex_none()
-            .h(px(26.0))
-            .px(px(6.0))
+            .h(sp(26.0))
+            .px(sp(6.0))
             .flex()
             .items_center()
-            .gap(px(5.0))
+            .gap(sp(5.0))
             .text_size(sp(12.5))
             .line_height(sp(0.0))
-            .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(dot))
+            .child(div().w(sp(6.0)).h(sp(6.0)).rounded_full().bg(dot))
             .child(
                 div()
                     .text_color(theme.text_tertiary)
@@ -803,10 +947,10 @@ impl Padu {
         };
         div()
             .id("toggle-sidebar")
-            .w(px(26.0))
-            .h(px(26.0))
+            .w(sp(26.0))
+            .h(sp(26.0))
             .flex_none()
-            .rounded(px(6.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
             .justify_center()
@@ -848,10 +992,10 @@ impl Padu {
         };
         div()
             .id(id)
-            .w(px(26.0))
-            .h(px(26.0))
+            .w(sp(26.0))
+            .h(sp(26.0))
             .flex_none()
-            .rounded(px(6.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
             .justify_center()
@@ -886,14 +1030,14 @@ impl Padu {
         div()
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(sp(6.0))
             .child(self.render_sidebar_toggle(cx))
             .when(show_history, |element| {
                 element.child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(2.0))
+                        .gap(sp(2.0))
                         .child(self.render_history_button(
                             "navigate-back",
                             "icons/arrow-left.svg",
@@ -917,7 +1061,7 @@ impl Padu {
     fn render_sidebar_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id("sidebar-titlebar")
-            .h(px(48.0))
+            .h(sp(48.0))
             .flex_none()
             .flex()
             .items_center()
@@ -950,12 +1094,13 @@ impl Padu {
         let weak = cx.entity().downgrade();
         let grouping = self.state.sidebar_grouping;
         let ordering = self.state.sidebar_ordering;
+        let preview_lines = self.state.sidebar_preview_lines.clamp(1, 3);
         let options = dropdown_menu(
             div()
                 .id("sidebar-options")
-                .w(px(20.0))
-                .h(px(20.0))
-                .rounded(px(6.0))
+                .w(sp(20.0))
+                .h(sp(20.0))
+                .rounded(sp(6.0))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -972,13 +1117,15 @@ impl Padu {
             move |_| {
                 let grouping_weak = weak.clone();
                 let ordering_weak = weak.clone();
-                vec![
+                let preview_weak = weak.clone();
+                let mut items = vec![
                     MenuItem::submenu_with_value(
                         tr!("sidebar.grouping"),
                         sidebar_grouping_label(grouping),
                         move |_| {
                             let project_weak = grouping_weak.clone();
                             let updated_weak = grouping_weak.clone();
+                            let status_weak = grouping_weak.clone();
                             vec![
                                 MenuItem::new(tr!("sidebar.grouping_project"), move |_, cx| {
                                     let _ = project_weak.update(cx, |this, cx| {
@@ -992,6 +1139,12 @@ impl Padu {
                                     });
                                 })
                                 .selected(grouping == SidebarGrouping::Updated),
+                                MenuItem::new(tr!("sidebar.grouping_status"), move |_, cx| {
+                                    let _ = status_weak.update(cx, |this, cx| {
+                                        this.set_sidebar_grouping(SidebarGrouping::Status, cx);
+                                    });
+                                })
+                                .selected(grouping == SidebarGrouping::Status),
                             ]
                         },
                     ),
@@ -1017,15 +1170,58 @@ impl Padu {
                             ]
                         },
                     ),
-                ]
+                ];
+                // Excerpts are drawn only in status grouping, so the line
+                // count is meaningless for project and updated.
+                if grouping == SidebarGrouping::Status {
+                    items.push(MenuItem::submenu_with_value(
+                        tr!("sidebar.preview_lines"),
+                        tr!("sidebar.preview_lines_n", count = preview_lines),
+                        move |_| {
+                            let weak_1 = preview_weak.clone();
+                            let weak_2 = preview_weak.clone();
+                            let weak_3 = preview_weak.clone();
+                            vec![
+                                MenuItem::new(
+                                    tr!("sidebar.preview_lines_n", count = 1),
+                                    move |_, cx| {
+                                        let _ = weak_1.update(cx, |this, cx| {
+                                            this.set_sidebar_preview_lines(1, cx);
+                                        });
+                                    },
+                                )
+                                .selected(preview_lines == 1),
+                                MenuItem::new(
+                                    tr!("sidebar.preview_lines_n", count = 2),
+                                    move |_, cx| {
+                                        let _ = weak_2.update(cx, |this, cx| {
+                                            this.set_sidebar_preview_lines(2, cx);
+                                        });
+                                    },
+                                )
+                                .selected(preview_lines == 2),
+                                MenuItem::new(
+                                    tr!("sidebar.preview_lines_n", count = 3),
+                                    move |_, cx| {
+                                        let _ = weak_3.update(cx, |this, cx| {
+                                            this.set_sidebar_preview_lines(3, cx);
+                                        });
+                                    },
+                                )
+                                .selected(preview_lines == 3),
+                            ]
+                        },
+                    ));
+                }
+                items
             },
         );
         let add_project = div()
             .id("add-project")
             .tab_index(0)
-            .w(px(20.0))
-            .h(px(22.0))
-            .rounded(px(6.0))
+            .w(sp(20.0))
+            .h(sp(22.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
             .justify_center()
@@ -1053,7 +1249,7 @@ impl Padu {
         div()
             .flex()
             .items_center()
-            .gap(px(2.0))
+            .gap(sp(2.0))
             .child(options)
             .child(add_project)
     }
@@ -1072,20 +1268,20 @@ impl Padu {
             .id(id)
             .tab_index(0)
             .w_full()
-            .h(px(SIDEBAR_ACTION_ROW_HEIGHT))
+            .h(sp(SIDEBAR_ACTION_ROW_HEIGHT))
             .flex_none()
-            .px(px(6.0))
-            .rounded(px(bezel::theme::Theme::control_radius()))
+            .px(sp(6.0))
+            .rounded(sp(bezel::theme::Theme::control_radius()))
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .gap(sp(10.0))
             .cursor_pointer()
             .focus_visible(|style| style.border_1().border_color(theme.accent))
             .hover(|element| element.bg(bezel_theme.element_hover))
             .active(|element| element.bg(bezel_theme.element_active))
             .child(
                 div()
-                    .size(px(20.0))
+                    .size(sp(20.0))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -1145,7 +1341,7 @@ impl Padu {
             }));
         div()
             .w_full()
-            .h(px(SIDEBAR_ACTION_ROW_HEIGHT))
+            .h(sp(SIDEBAR_ACTION_ROW_HEIGHT))
             .flex_none()
             .child(search)
     }
@@ -1216,8 +1412,8 @@ impl Padu {
             .id("sidebar-update")
             .track_focus(&self.updater_button_focus)
             .when(available, |button| button.tab_index(0))
-            .w(px(UPDATER_BUTTON_COLLAPSED_WIDTH))
-            .h(px(20.0))
+            .w(sp(UPDATER_BUTTON_COLLAPSED_WIDTH))
+            .h(sp(20.0))
             .flex_none()
             .overflow_hidden()
             .rounded_full()
@@ -1299,7 +1495,7 @@ impl Padu {
                         let reveal = from_reveal + (target_reveal - from_reveal) * delta;
                         current_width.set(width);
                         current_reveal.set(reveal);
-                        button.w(px(width)).child(updater_button_available_content(
+                        button.w(sx(width)).child(updater_button_available_content(
                             foreground,
                             label.clone(),
                             reveal,
@@ -1379,13 +1575,13 @@ impl Padu {
                 .id("sidebar-host-button")
                 .tab_index(0)
                 .focus_visible(|style| style.border_1().border_color(theme.accent))
-                .h(px(26.0))
-                .px(px(6.0))
-                .rounded(px(6.0))
+                .h(sp(26.0))
+                .px(sp(6.0))
+                .rounded(sp(6.0))
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap(px(5.0))
+                .gap(sp(5.0))
                 .cursor_pointer()
                 .when(menu_open, |element| element.bg(theme.overlay_strong))
                 .hover(|element| element.bg(theme.overlay))
@@ -1394,7 +1590,7 @@ impl Padu {
                 .child(icon("icons/server.svg", 13.0, theme.text_tertiary))
                 .child(
                     div()
-                        .max_w(px(100.0))
+                        .max_w(sp(100.0))
                         .min_w_0()
                         .truncate()
                         .text_size(sp(12.0))
@@ -1492,20 +1688,20 @@ impl Padu {
         let checking_updates = self.updater_checking;
         div()
             .flex_none()
-            .h(px(40.0))
-            .px(px(10.0))
+            .h(sp(40.0))
+            .px(sp(10.0))
             .flex()
             .items_center()
-            .gap(px(2.0))
+            .gap(sp(2.0))
             .child(
                 div()
                     .id("open-settings")
                     .tab_index(0)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
-                    .w(px(26.0))
-                    .h(px(26.0))
+                    .w(sp(26.0))
+                    .h(sp(26.0))
                     .flex_none()
-                    .rounded(px(6.0))
+                    .rounded(sp(6.0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1534,10 +1730,10 @@ impl Padu {
                     .id("open-usage")
                     .tab_index(0)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
-                    .w(px(26.0))
-                    .h(px(26.0))
+                    .w(sp(26.0))
+                    .h(sp(26.0))
                     .flex_none()
-                    .rounded(px(6.0))
+                    .rounded(sp(6.0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1563,10 +1759,10 @@ impl Padu {
                     .id("check-updates")
                     .tab_index(0)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
-                    .w(px(26.0))
-                    .h(px(26.0))
+                    .w(sp(26.0))
+                    .h(sp(26.0))
                     .flex_none()
-                    .rounded(px(6.0))
+                    .rounded(sp(6.0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1611,11 +1807,8 @@ impl Padu {
     /// Resolve every ordinary local project's branch in one background pass.
     /// The render path only computes an allocation-free source fingerprint;
     /// collection building and daemon requests happen once when that moves.
+    /// Rows read the cache and draw nothing until that pass lands.
     fn ensure_sidebar_branch_labels(&self, cx: &mut Context<Self>) {
-        if self.state.sidebar_grouping != SidebarGrouping::Project {
-            return;
-        }
-
         let mut fingerprint = 0xb4a7_c4e5_51de_ba11;
         for session in &self.state.sessions {
             if session.has_started() && matches!(&session.workspace, SessionWorkspace::Local) {
@@ -1748,7 +1941,7 @@ impl Padu {
             .child(
                 div()
                     .flex_none()
-                    .px(px(10.0))
+                    .px(sp(10.0))
                     .child(self.render_sidebar_new_session(cx)),
             )
             .child(
@@ -1758,7 +1951,7 @@ impl Padu {
                     .min_h_0()
                     .relative()
                     .child(
-                        div().px(px(10.0)).size_full().child(
+                        div().px(sp(10.0)).size_full().child(
                             list(
                                 self.sidebar_list_state.clone(),
                                 move |index, _window, cx| {
@@ -1786,11 +1979,14 @@ impl Padu {
                                 .top_0()
                                 .left_0()
                                 .w_full()
-                                .h(px(1.0))
+                                .h(sp(1.0))
                                 .bg(theme.border),
                         )
                     }),
             )
+            .when_some(self.render_sidebar_quota_card(cx), |sidebar, card| {
+                sidebar.child(card)
+            })
             .child(self.render_sidebar_footer(cx))
             .children(self.sidebar_session_menu.render(
                 "sidebar-session-context-menu",
@@ -1811,6 +2007,7 @@ impl Padu {
                 &rows,
                 index,
                 self.state.sidebar_grouping,
+                self.state.sidebar_preview_lines,
             );
         }
     }
@@ -1832,6 +2029,7 @@ impl Padu {
             match self.state.sidebar_grouping {
                 SidebarGrouping::Project => 1,
                 SidebarGrouping::Updated => 2,
+                SidebarGrouping::Status => 3,
             },
         );
         fingerprint = mix(
@@ -1853,6 +2051,8 @@ impl Padu {
             );
             fingerprint = mix(fingerprint, u64::from(session.pinned_at.is_some()));
             fingerprint = mix(fingerprint, u64::from(session.archived_at.is_some()));
+            fingerprint = mix(fingerprint, session_status_fingerprint(session.status));
+            fingerprint = mix(fingerprint, u64::from(session.needs_review()));
             if self.state.sidebar_grouping == SidebarGrouping::Project {
                 fingerprint = mix(
                     fingerprint,
@@ -1863,7 +2063,10 @@ impl Padu {
                 );
             }
         }
-        if self.state.sidebar_grouping == SidebarGrouping::Project {
+        if matches!(
+            self.state.sidebar_grouping,
+            SidebarGrouping::Project | SidebarGrouping::Status
+        ) {
             for project in &self.state.projects {
                 fingerprint = mix_uuid(fingerprint, project.id);
             }
@@ -1932,6 +2135,9 @@ impl Padu {
             // Keep the header actions visible while there is no history.
             let group = match self.state.sidebar_grouping {
                 SidebarGrouping::Updated => SidebarGroup::Updated(SessionDateGroup::Today),
+                SidebarGrouping::Status => {
+                    SidebarGroup::Status(daemon_sidebar::SidebarGroupKind::Reviewed)
+                }
                 SidebarGrouping::Project => self
                     .state
                     .selected_project
@@ -1972,9 +2178,13 @@ impl Padu {
             .count();
         let old_count = cached.len();
         *cached = rows.to_vec();
+        let hint = sx(sidebar_session_row_height(
+            self.state.sidebar_grouping,
+            self.state.sidebar_preview_lines,
+        ));
         if old_count == 0 {
             self.sidebar_list_state
-                .reset_with_uniform_height(rows.len(), px(SIDEBAR_SESSION_ROW_HEIGHT));
+                .reset_with_uniform_height(rows.len(), hint);
         } else {
             self.sidebar_list_state
                 .splice(prefix..old_count, rows.len() - prefix);
@@ -1982,7 +2192,7 @@ impl Padu {
             // uniform hint so the scrollbar keeps a correct total height.
             self.sidebar_list_state
                 .clone()
-                .with_uniform_item_height(px(SIDEBAR_SESSION_ROW_HEIGHT));
+                .with_uniform_item_height(hint);
         }
     }
 
@@ -2009,15 +2219,15 @@ impl Padu {
             }
             SidebarRow::GroupSpacer => div()
                 .w_full()
-                .h(px(SIDEBAR_GROUP_SPACER_HEIGHT))
+                .h(sp(SIDEBAR_GROUP_SPACER_HEIGHT))
                 .into_any_element(),
             SidebarRow::PinnedSeparator => div()
                 .w_full()
-                .h(px(SIDEBAR_PINNED_SEPARATOR_HEIGHT))
-                .px(px(6.0))
+                .h(sp(SIDEBAR_PINNED_SEPARATOR_HEIGHT))
+                .px(sp(6.0))
                 .flex()
                 .items_center()
-                .child(div().w_full().h(px(1.0)).bg(Theme::current(cx).border))
+                .child(div().w_full().h(sp(1.0)).bg(Theme::current(cx).border))
                 .into_any_element(),
         }
     }
@@ -2057,6 +2267,7 @@ impl Padu {
                 .map(Project::display_name)
                 .unwrap_or_else(|| tr!("project.no_project_name")),
             SidebarGroup::Projectless => tr!("project.no_project_name"),
+            SidebarGroup::Status(kind) => status_group_label(kind),
         };
         let group_chevron = Some(
             icon("icons/chevron-down.svg", 14.0, theme.text_secondary)
@@ -2066,6 +2277,55 @@ impl Padu {
                 .invisible()
                 .group_hover(group_name.clone(), |icon| icon.visible()),
         );
+
+        let project_new_task = match group {
+            SidebarGroup::Project(project_id) => {
+                let focus = self
+                    .sidebar_project_new_task_focuses
+                    .borrow_mut()
+                    .entry(project_id)
+                    .or_insert_with(|| cx.focus_handle())
+                    .clone();
+                Some(
+                    div()
+                        .id(SharedString::from(format!(
+                            "sidebar-project-new-task-{project_id}"
+                        )))
+                        .track_focus(&focus)
+                        .tab_index(0)
+                        .flex_none()
+                        .size(sp(22.0))
+                        .rounded(sp(6.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .focus_visible(|style| style.border_1().border_color(theme.accent))
+                        .hover(|style| style.bg(theme.overlay))
+                        .active(|style| style.bg(theme.overlay_strong))
+                        .tooltip(Tooltip::text(tr!("sidebar.new_task_in_project")))
+                        .child(icon("icons/plus.svg", 13.0, theme.text_secondary))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.navigate_workspace_page(WorkspacePage::Conversation, cx);
+                            this.create_session_for(project_id, this.state.last_provider, cx);
+                            let focus = this.composer_focus(cx);
+                            window.focus(&focus, cx);
+                        }))
+                        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                                cx.stop_propagation();
+                                this.navigate_workspace_page(WorkspacePage::Conversation, cx);
+                                this.create_session_for(project_id, this.state.last_provider, cx);
+                                let focus = this.composer_focus(cx);
+                                window.focus(&focus, cx);
+                            }
+                        })),
+                )
+            }
+            _ => None,
+        };
 
         let header = session_group_header(&theme)
             .id(SharedString::from(format!(
@@ -2078,7 +2338,7 @@ impl Padu {
             .group(group_name)
             .relative()
             .w_full()
-            .rounded(px(bezel::theme::Theme::control_radius()))
+            .rounded(sp(bezel::theme::Theme::control_radius()))
             .cursor_pointer()
             .focus_visible(|style| style.border_1().border_color(theme.accent))
             .hover(|style| style.bg(bezel_theme.element_hover))
@@ -2087,10 +2347,10 @@ impl Padu {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .h(px(22.0))
+                    .h(sp(22.0))
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(sp(5.0))
                     .when(show_folder_icon, |element| {
                         element.child(icon(folder_icon, 14.0, theme.text_secondary))
                     })
@@ -2102,12 +2362,13 @@ impl Padu {
                             .min_w_0()
                             .flex()
                             .items_center()
-                            .gap(px(2.0))
+                            .gap(sp(2.0))
                             .child(div().min_w_0().truncate().child(label))
                             .when_some(group_chevron, |element, chevron| element.child(chevron)),
                     )
                     .child(div().flex_1()),
             )
+            .when_some(project_new_task, |element, button| element.child(button))
             .when(first, |element| {
                 element.child(self.render_sidebar_header_actions(cx))
             })
@@ -2138,7 +2399,7 @@ impl Padu {
 
         div()
             .w_full()
-            .pb(px(SIDEBAR_GROUP_HEADER_BOTTOM_GAP))
+            .pb(sp(SIDEBAR_GROUP_HEADER_BOTTOM_GAP))
             .child(header)
     }
 
@@ -2176,8 +2437,8 @@ impl Padu {
         div()
             .relative()
             .w_full()
-            .h(px(SIDEBAR_SHOW_MORE_ROW_HEIGHT))
-            .pl(px(SIDEBAR_GROUP_CHILD_PADDING))
+            .h(sp(SIDEBAR_SHOW_MORE_ROW_HEIGHT))
+            .pl(sp(SIDEBAR_GROUP_CHILD_PADDING))
             .flex()
             .items_center()
             .child(button)
@@ -2271,6 +2532,9 @@ impl Padu {
                 SidebarGroup::Pinned
             } else {
                 match self.state.sidebar_grouping {
+                    SidebarGrouping::Status => {
+                        SidebarGroup::Status(daemon_sidebar::status_group_kind(target_session))
+                    }
                     SidebarGrouping::Updated => {
                         let today = Local::now().date_naive();
                         let offset = Local::now().offset().local_minus_utc();
@@ -2382,8 +2646,35 @@ impl Padu {
             item_ix: 0,
             offset_in_item: Pixels::ZERO,
         });
+        self.reset_sidebar_list_heights();
         self.save();
         cx.notify();
+    }
+
+    fn set_sidebar_preview_lines(&mut self, lines: u8, cx: &mut Context<Self>) {
+        let lines = lines.clamp(1, 3);
+        if self.state.sidebar_preview_lines == lines {
+            return;
+        }
+        self.state.sidebar_preview_lines = lines;
+        self.sidebar_rows_fingerprint.set(None);
+        self.reset_sidebar_list_heights();
+        self.save();
+        cx.notify();
+    }
+
+    fn reset_sidebar_list_heights(&self) {
+        let count = self.sidebar_row_cache.borrow().len();
+        if count == 0 {
+            return;
+        }
+        self.sidebar_list_state.reset_with_uniform_height(
+            count,
+            sx(sidebar_session_row_height(
+                self.state.sidebar_grouping,
+                self.state.sidebar_preview_lines,
+            )),
+        );
     }
 
     fn set_sidebar_ordering(&mut self, ordering: SidebarOrdering, cx: &mut Context<Self>) {
@@ -2443,15 +2734,11 @@ impl Padu {
                 .iter()
                 .find(|session| session.id == session_id)
                 .is_some_and(|session| session.title != title);
-        if should_update
-            && self
-                .state
-                .session_mut(session_id)
-                .is_some_and(|session| session.set_title(&title))
-        {
-            self.save();
+        if should_update {
+            self.rename_session(session_id, title, cx);
+        } else {
+            cx.notify();
         }
-        cx.notify();
     }
 
     fn cancel_session_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2480,7 +2767,18 @@ impl Padu {
         };
         let is_pinned = session.pinned_at.is_some();
         let is_busy = session.is_busy();
-        let (items, actions) = sidebar_session_context_menu_items(is_pinned, is_busy);
+        let provider = session.provider;
+        let session_file = session_task_link(session.provider_cursor.as_ref());
+        // Cold sessions load as list projections without their cursor; resolve
+        // the native path lazily when the user asks for the task link.
+        let can_resolve_task_link = session_file.is_none()
+            && session.has_started()
+            && provider_supports_task_link(provider);
+        let (items, actions) = sidebar_session_context_menu_items(
+            is_pinned,
+            is_busy,
+            session_file.is_some() || can_resolve_task_link,
+        );
 
         self.sidebar_session_menu.open(
             session_id,
@@ -2497,6 +2795,60 @@ impl Padu {
                         }
                         Some(SidebarSessionMenuAction::Rename) => {
                             this.begin_session_rename(session_id, window, cx);
+                        }
+                        Some(SidebarSessionMenuAction::CopyTaskLink) => {
+                            if let Some(file_path) = session_file.as_ref() {
+                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                    file_path.to_owned(),
+                                ));
+                                this.show_success_toast(tr!("session.task_link_copied"));
+                            } else if can_resolve_task_link {
+                                let daemon = this.daemon.clone();
+                                let provider_name = provider.display_name();
+                                cx.spawn(async move |padu, cx| {
+                                    let result = cx
+                                        .background_executor()
+                                        .spawn(async move {
+                                            padu_client::persistence::hydrate_session(
+                                                &daemon, session_id,
+                                            )
+                                        })
+                                        .await;
+                                    let _ = padu.update(cx, |this, cx| {
+                                        let link = match result {
+                                            Ok(Some(session)) => {
+                                                let link = session_task_link(
+                                                    session.provider_cursor.as_ref(),
+                                                );
+                                                if let Some(existing) = this
+                                                    .state
+                                                    .sessions
+                                                    .iter_mut()
+                                                    .find(|row| row.id == session_id)
+                                                {
+                                                    existing.provider_cursor =
+                                                        session.provider_cursor;
+                                                }
+                                                link
+                                            }
+                                            Ok(None) | Err(_) => None,
+                                        };
+                                        if let Some(link) = link {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(link));
+                                            this.show_success_toast(tr!(
+                                                "session.task_link_copied"
+                                            ));
+                                        } else {
+                                            this.show_toast(tr!(
+                                                "errors.provider_session_file_unavailable",
+                                                provider = provider_name
+                                            ));
+                                        }
+                                        cx.notify();
+                                    });
+                                })
+                                .detach();
+                            }
                         }
                         Some(SidebarSessionMenuAction::Remove) => {
                             this.confirm_delete_session(session_id, window, cx);
@@ -2536,9 +2888,13 @@ impl Padu {
             .iter()
             .find(|project| project.id == session.project_id);
         let grouped_by_project = self.state.sidebar_grouping == SidebarGrouping::Project;
+        let status_grouping = self.state.sidebar_grouping == SidebarGrouping::Status;
+        let preview_lines = self.state.sidebar_preview_lines.clamp(1, 3);
         let left_padding = 6.0;
         let row_height = if grouped_by_project {
             SIDEBAR_PROJECT_SESSION_CARD_HEIGHT
+        } else if status_grouping {
+            status_session_card_height(preview_lines)
         } else {
             SIDEBAR_SESSION_CARD_HEIGHT
         };
@@ -2558,11 +2914,11 @@ impl Padu {
                 .on_action(cx.listener(|this, _: &CancelSessionRename, window, cx| {
                     this.cancel_session_rename(window, cx);
                 }))
-                .h(px(18.0))
+                .h(sp(18.0))
                 .flex_1()
                 .min_w_0()
-                .px(px(4.0))
-                .rounded(px(control_radius))
+                .px(sp(4.0))
+                .rounded(sp(control_radius))
                 .bg(theme.inset)
                 .flex()
                 .items_center()
@@ -2620,13 +2976,10 @@ impl Padu {
             .map(Project::display_name)
             .unwrap_or_else(|| tr!("project.no_project_name"));
 
-        let branch = match &session.workspace {
-            SessionWorkspace::Local => None,
-            SessionWorkspace::NewWorktree { base_branch } => base_branch.as_deref(),
-            SessionWorkspace::Worktree { branch, .. } => Some(branch.as_str()),
-        }
-        .filter(|branch| !branch.is_empty())
-        .map(SharedString::from);
+        let branch = {
+            let labels = self.sidebar_branch_labels.borrow();
+            sidebar_row_branch_label(&session.workspace, project, &labels)
+        };
 
         let model = session
             .model
@@ -2674,7 +3027,7 @@ impl Padu {
             host: SharedString::from(self.state.active_host_display_name(&tr!("host.local"))),
             provider_kind: session.provider,
             model,
-            branch,
+            branch: branch.clone(),
             runtime_mode: Some(SharedString::from(session.runtime_mode.label())),
             runtime_mode_icon: session.runtime_mode.icon(),
             status_text: hover_status_text,
@@ -2685,24 +3038,47 @@ impl Padu {
             goal,
         };
 
+        let dot_kind = sidebar_session_dot_kind(selected, session.status, session.needs_review());
+        let dot_color = match dot_kind {
+            SidebarSessionDotKind::Selected => theme.accent,
+            SidebarSessionDotKind::NeedsApproval => theme.session_dot_approval,
+            SidebarSessionDotKind::UnreadComplete => theme.session_dot_unread,
+            SidebarSessionDotKind::Default => theme.text_tertiary,
+        };
+        let halo_color = Hsla {
+            a: 0.45,
+            ..dot_color
+        };
         let dot = div()
-            .w(px(14.0))
-            .h(px(14.0))
+            .w(sp(14.0))
+            .h(sp(14.0))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
             .child(
                 div()
-                    .w(px(6.0))
-                    .h(px(6.0))
+                    .w(sp(6.0))
+                    .h(sp(6.0))
                     .rounded_full()
-                    .bg(if selected {
-                        theme.accent
-                    } else {
-                        theme.text_tertiary
+                    .bg(dot_color)
+                    .when(dot_kind != SidebarSessionDotKind::Default, |dot| {
+                        dot.shadow(vec![
+                            BoxShadow::new(px(0.0), px(0.0), halo_color)
+                                .blur_radius(px(2.0))
+                                .spread_radius(px(1.0)),
+                            BoxShadow::new(
+                                px(0.0),
+                                px(0.0),
+                                Hsla {
+                                    a: 0.22,
+                                    ..dot_color
+                                },
+                            )
+                            .blur_radius(px(3.0)),
+                        ])
                     })
-                    .when(!selected, |dot| {
+                    .when(dot_kind == SidebarSessionDotKind::Default, |dot| {
                         dot.group_hover(row_group_id.clone(), |style| {
                             style.bg(theme.text_secondary)
                         })
@@ -2715,14 +3091,14 @@ impl Padu {
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap(px(6.0))
+                .gap(sp(6.0))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .items_center()
-                        .gap(px(5.0))
+                        .gap(sp(5.0))
                         .child(dot)
                         .when(self.state.sidebar_show_provider, |element| {
                             element.child(icon(
@@ -2733,11 +3109,8 @@ impl Padu {
                         })
                         .child(title)
                         .when(working, |element| {
-                            element.child(motion::spin_slow(icon(
-                                "icons/loader-circle.svg",
-                                12.0,
-                                status_color(&theme, session.status),
-                            )))
+                            element
+                                .child(sidebar_working_badge(status_color(&theme, session.status)))
                         })
                         .when(session.status == SessionStatus::Waiting, |element| {
                             element.child(icon(
@@ -2783,12 +3156,12 @@ impl Padu {
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
+                .gap(sp(4.0))
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(5.0))
+                        .gap(sp(5.0))
                         .overflow_hidden()
                         .line_height(sp(18.0))
                         .child(dot)
@@ -2801,11 +3174,8 @@ impl Padu {
                         })
                         .child(title)
                         .when(working, |element| {
-                            element.child(motion::spin_slow(icon(
-                                "icons/loader-circle.svg",
-                                12.0,
-                                status_color(&theme, session.status),
-                            )))
+                            element
+                                .child(sidebar_working_badge(status_color(&theme, session.status)))
                         })
                         .when(session.status == SessionStatus::Waiting, |element| {
                             element.child(icon(
@@ -2826,39 +3196,48 @@ impl Padu {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(5.0))
+                        .gap(sp(5.0))
+                        .min_w_0()
+                        .overflow_hidden()
                         .text_size(sp(13.0))
                         .line_height(sp(15.0))
                         .when_some(detail_label, |element, label| {
+                            let name_color = if selected {
+                                theme.text_secondary
+                            } else {
+                                theme.text_tertiary
+                            };
                             element
                                 .child(
                                     div()
-                                        .w(px(14.0))
-                                        .h(px(14.0))
+                                        .w(sp(14.0))
+                                        .h(sp(14.0))
                                         .flex_none()
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        .child(icon(
-                                            "icons/folder.svg",
-                                            12.5,
-                                            if selected {
-                                                theme.text_secondary
-                                            } else {
-                                                theme.text_tertiary
-                                            },
-                                        )),
+                                        // Centered on the line box, the folder tab sits
+                                        // above the cap height. One pixel down lines the
+                                        // tab up with the ascender.
+                                        .child(
+                                            icon("icons/folder.svg", 12.5, name_color)
+                                                .with_transformation(
+                                                    gpui::Transformation::translate(point(
+                                                        px(0.0),
+                                                        px(1.0),
+                                                    )),
+                                                ),
+                                        ),
                                 )
                                 .child(
                                     div()
-                                        .flex_1()
                                         .min_w_0()
                                         .truncate()
-                                        .text_color(if selected {
-                                            theme.text_secondary
-                                        } else {
-                                            theme.text_tertiary
+                                        .when(branch.is_none(), |name| name.flex_1())
+                                        .when(branch.is_some(), |name| {
+                                            name.flex_shrink(1.0).max_w(gpui::relative(0.46))
                                         })
+                                        .text_color(name_color)
                                         .when(!selected, |el| {
                                             el.group_hover(row_group_id.clone(), |style| {
                                                 style.text_color(theme.text_secondary)
@@ -2866,6 +3245,21 @@ impl Padu {
                                         })
                                         .child(label),
                                 )
+                                .when(branch.is_some(), |element| {
+                                    element.child(
+                                        div().flex_none().text_color(theme.text_ghost).child("·"),
+                                    )
+                                })
+                                .when_some(branch.clone(), |element, branch_name| {
+                                    element.child(
+                                        div()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .truncate()
+                                            .text_color(name_color)
+                                            .child(branch_name),
+                                    )
+                                })
                         })
                         .when_some(time_label, |element, label| {
                             element.child(
@@ -2886,6 +3280,38 @@ impl Padu {
                             )
                         }),
                 )
+                .when(status_grouping, |element| {
+                    let user_preview = session.last_user_preview.clone();
+                    let assistant_preview = if working {
+                        self.sidebar_thinking_preview_cached(session)
+                            .or_else(|| session.last_assistant_preview.clone())
+                    } else {
+                        session.last_assistant_preview.clone()
+                    };
+                    element
+                        .when_some(user_preview, |element, preview| {
+                            element.child(sidebar_preview_line(
+                                tr_cow!("sidebar.preview_you").into(),
+                                preview,
+                                preview_lines,
+                                theme.text_tertiary,
+                                theme.text_ghost,
+                            ))
+                        })
+                        .when_some(assistant_preview, |element, preview| {
+                            element.child(sidebar_preview_line(
+                                tr_cow!("sidebar.preview_agent").into(),
+                                preview,
+                                preview_lines,
+                                if working {
+                                    theme.text_secondary
+                                } else {
+                                    theme.text_tertiary
+                                },
+                                theme.text_ghost,
+                            ))
+                        })
+                })
         };
 
         let bezel_theme = bezel::theme::Theme::of(cx);
@@ -2902,13 +3328,13 @@ impl Padu {
             .group(row_group_id)
             .w_full()
             .min_w_0()
-            .h(px(row_height))
+            .h(sx(row_height))
             .flex()
             .items_center()
-            .pl(px(left_padding))
-            .pr(px(8.0))
-            .py(px(row_py))
-            .rounded(px(control_radius))
+            .pl(sx(left_padding))
+            .pr(sp(8.0))
+            .py(sx(row_py))
+            .rounded(sp(control_radius))
             .cursor_pointer()
             .when(is_active, |element| {
                 element
@@ -3000,7 +3426,7 @@ impl Padu {
         div()
             .relative()
             .w_full()
-            .pb(px(SIDEBAR_SESSION_ROW_GAP))
+            .pb(sp(SIDEBAR_SESSION_ROW_GAP))
             .child(row)
             .into_any_element()
     }
@@ -3041,11 +3467,10 @@ impl Padu {
             .flatten();
         div()
             .id("window-header")
-            .h(px(48.0))
-            .flex_none()
+            .size_full()
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(sp(8.0))
             .children(left_window_controls)
             // The header starts where the sidebar ends, so until the sidebar
             // is wide enough to host the traffic lights itself the header has
@@ -3053,14 +3478,15 @@ impl Padu {
             // a sidebar sliding in shrinks the inset as it takes the lights
             // over, which is what keeps the title from passing under them.
             .pl(if self.sidebar_visible {
-                px(6.0 + (TRAFFIC_LIGHT_CLEARANCE - self.sidebar_rendered_width).max(0.0))
+                px(6.0 * crate::theme::ui_scale()
+                    + (TRAFFIC_LIGHT_CLEARANCE - self.sidebar_rendered_width).max(0.0))
             } else {
                 px(0.0)
             })
             .pr(if self.right_panel_visible {
-                px(6.0)
+                sp(6.0)
             } else {
-                px(14.0)
+                sp(14.0)
             })
             .when(!self.sidebar_visible, |element| {
                 element
@@ -3085,7 +3511,7 @@ impl Padu {
                         .flex_shrink(1.0)
                         .flex()
                         .items_center()
-                        .gap(px(7.0))
+                        .gap(sp(7.0))
                         .children(provider.map(|provider| {
                             icon(
                                 provider_icon(provider),
@@ -3104,14 +3530,14 @@ impl Padu {
                         )
                         .children(agent_preset_label.map(|label| {
                             div()
-                                .h(px(22.0))
-                                .max_w(px(180.0))
-                                .px(px(6.0))
-                                .rounded(px(6.0))
+                                .h(sp(22.0))
+                                .max_w(sp(180.0))
+                                .px(sp(6.0))
+                                .rounded(sp(6.0))
                                 .flex_none()
                                 .flex()
                                 .items_center()
-                                .gap(px(4.0))
+                                .gap(sp(4.0))
                                 .bg(theme.overlay)
                                 .text_size(sp(12.5))
                                 .font_weight(FontWeight::MEDIUM)
@@ -3151,11 +3577,11 @@ impl Padu {
                 .items_center()
                 .justify_center()
                 .px_8()
-                .pb(px(46.0))
+                .pb(sp(46.0))
                 .child(icon("icons/logo.svg", 64.0, theme.text))
                 .child(
                     div()
-                        .mt(px(16.0))
+                        .mt(sp(16.0))
                         .text_size(sp(20.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.text)
@@ -3163,8 +3589,8 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(8.0))
-                        .max_w(px(380.0))
+                        .mt(sp(8.0))
+                        .max_w(sp(380.0))
                         .text_center()
                         .text_size(sp(12.5))
                         .line_height(sp(19.0))
@@ -3173,11 +3599,11 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(20.0))
+                        .mt(sp(20.0))
                         .flex()
                         .flex_col()
                         .items_center()
-                        .gap(px(8.0))
+                        .gap(sp(8.0))
                         .tab_index(0)
                         .tab_group()
                         .tab_stop(false)
@@ -3187,8 +3613,8 @@ impl Padu {
                                 .track_focus(&self.onboarding_add_project_focus)
                                 .tab_index(0)
                                 .focus_visible(|style| style.border_1().border_color(theme.accent))
-                                .h(px(32.0))
-                                .px(px(14.0))
+                                .h(sp(32.0))
+                                .px(sp(14.0))
                                 .rounded_full()
                                 .flex()
                                 .items_center()
@@ -3214,12 +3640,12 @@ impl Padu {
                                 .track_focus(&self.onboarding_projectless_focus)
                                 .tab_index(1)
                                 .focus_visible(|style| style.border_1().border_color(theme.accent))
-                                .h(px(30.0))
-                                .px(px(12.0))
+                                .h(sp(30.0))
+                                .px(sp(12.0))
                                 .rounded_full()
                                 .flex()
                                 .items_center()
-                                .gap(px(6.0))
+                                .gap(sp(6.0))
                                 .cursor_pointer()
                                 .text_color(theme.text_secondary)
                                 .text_size(sp(12.5))
@@ -3240,17 +3666,17 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(20.0))
+                        .mt(sp(20.0))
                         .w_full()
-                        .max_w(px(480.0))
+                        .max_w(sp(480.0))
                         .flex()
                         .flex_col()
-                        .gap(px(8.0))
+                        .gap(sp(8.0))
                         .child(
                             div()
                                 .w_full()
                                 .flex()
-                                .gap(px(8.0))
+                                .gap(sp(8.0))
                                 .child(
                                     self.render_empty_state_card(
                                         EmptyStateCardAction::NewProject,
@@ -3265,7 +3691,7 @@ impl Padu {
                             div()
                                 .w_full()
                                 .flex()
-                                .gap(px(8.0))
+                                .gap(sp(8.0))
                                 .child(
                                     self.render_empty_state_card(EmptyStateCardAction::Browser, cx),
                                 )
@@ -3361,11 +3787,11 @@ impl Padu {
                 .items_center()
                 .justify_center()
                 .px_8()
-                .pb(px(52.0))
+                .pb(sp(52.0))
                 .child(icon("icons/logo.svg", 56.0, theme.text))
                 .child(
                     div()
-                        .mt(px(14.0))
+                        .mt(sp(14.0))
                         .flex()
                         .items_baseline()
                         .text_size(sp(20.0))
@@ -3383,11 +3809,11 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .mt(px(20.0))
+                        .mt(sp(20.0))
                         .w_full()
-                        .max_w(px(480.0))
+                        .max_w(sp(480.0))
                         .flex()
-                        .gap(px(8.0))
+                        .gap(sp(8.0))
                         .child(self.render_empty_state_card(EmptyStateCardAction::Notes, cx))
                         .child(self.render_empty_state_card(EmptyStateCardAction::Browser, cx))
                         .child(self.render_empty_state_card(EmptyStateCardAction::Terminal, cx)),
@@ -3515,6 +3941,30 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_session_dot_prioritizes_selection_approval_and_unread() {
+        assert_eq!(
+            sidebar_session_dot_kind(true, SessionStatus::Idle, true),
+            SidebarSessionDotKind::Selected
+        );
+        assert_eq!(
+            sidebar_session_dot_kind(false, SessionStatus::Waiting, true),
+            SidebarSessionDotKind::NeedsApproval
+        );
+        assert_eq!(
+            sidebar_session_dot_kind(false, SessionStatus::Idle, true),
+            SidebarSessionDotKind::UnreadComplete
+        );
+        assert_eq!(
+            sidebar_session_dot_kind(false, SessionStatus::Working, true),
+            SidebarSessionDotKind::Default
+        );
+        assert_eq!(
+            sidebar_session_dot_kind(false, SessionStatus::Idle, false),
+            SidebarSessionDotKind::Default
+        );
+    }
+
+    #[test]
     fn daemon_group_views_map_to_local_collapsible_sections() {
         let project_id = Uuid::from_u128(7);
         let week = daemon_sidebar::SidebarGroupView {
@@ -3582,6 +4032,28 @@ mod tests {
     }
 
     #[test]
+    fn local_sidebar_branch_uses_the_cached_checkout() {
+        let project = Project::from_path(PathBuf::from("/repo/padu"));
+        let labels = HashMap::from([(project.path.clone(), SharedString::from("release/local"))]);
+        assert_eq!(
+            sidebar_row_branch_label(&SessionWorkspace::Local, Some(&project), &labels).as_deref(),
+            Some("release/local")
+        );
+        let worktree = SessionWorkspace::Worktree {
+            path: PathBuf::from("/repo/padu-worktree"),
+            branch: "feature/sidebar".into(),
+        };
+        assert_eq!(
+            sidebar_row_branch_label(&worktree, Some(&project), &labels).as_deref(),
+            Some("feature/sidebar")
+        );
+        assert_eq!(
+            sidebar_row_branch_label(&SessionWorkspace::Local, None, &labels),
+            None
+        );
+    }
+
+    #[test]
     fn pending_session_replaces_sidebar_selection_immediately() {
         let current = Uuid::from_u128(1);
         let pending = Uuid::from_u128(2);
@@ -3615,7 +4087,7 @@ mod tests {
 
         let index = sidebar_session_row_index(&rows, target).unwrap();
         let offset =
-            sidebar_bottom_aligned_offset(&rows, index, px(400.0), SidebarGrouping::Updated);
+            sidebar_bottom_aligned_offset(&rows, index, px(400.0), SidebarGrouping::Updated, 2);
 
         assert_eq!(index, 35);
         assert_eq!(offset.item_ix, 28);
@@ -3623,7 +4095,7 @@ mod tests {
         let visible_height = rows[offset.item_ix..=index]
             .iter()
             .copied()
-            .map(|r| sidebar_row_height(r, SidebarGrouping::Updated))
+            .map(|r| sidebar_row_height(r, SidebarGrouping::Updated, 2))
             .fold(Pixels::ZERO, |height, row| height + row)
             - offset.offset_in_item;
         assert_eq!(visible_height, px(400.0));
@@ -3632,9 +4104,10 @@ mod tests {
 
     #[test]
     fn sidebar_session_context_menu_items_structure() {
-        let (unpinned_items, unpinned_actions) = sidebar_session_context_menu_items(false, false);
-        assert_eq!(unpinned_items.len(), 6);
-        assert_eq!(unpinned_actions.len(), 6);
+        let (unpinned_items, unpinned_actions) =
+            sidebar_session_context_menu_items(false, false, true);
+        assert_eq!(unpinned_items.len(), 7);
+        assert_eq!(unpinned_actions.len(), 7);
         assert_eq!(
             unpinned_actions[0],
             Some(SidebarSessionMenuAction::TogglePin(true))
@@ -3644,12 +4117,20 @@ mod tests {
         assert_eq!(unpinned_items[2], Item::Separator);
         assert_eq!(unpinned_actions[2], None);
         assert_eq!(unpinned_actions[3], Some(SidebarSessionMenuAction::Rename));
-        assert_eq!(unpinned_items[4], Item::Separator);
-        assert_eq!(unpinned_actions[4], None);
-        assert_eq!(unpinned_actions[5], Some(SidebarSessionMenuAction::Remove));
+        assert_eq!(
+            unpinned_actions[4],
+            Some(SidebarSessionMenuAction::CopyTaskLink)
+        );
+        assert!(unpinned_items[4].selectable());
+        assert_eq!(unpinned_items[5], Item::Separator);
+        assert_eq!(unpinned_actions[5], None);
+        assert_eq!(unpinned_actions[6], Some(SidebarSessionMenuAction::Remove));
+
+        let (no_file_items, _) = sidebar_session_context_menu_items(false, false, false);
+        assert!(!no_file_items[4].selectable());
 
         let (pinned_busy_items, pinned_busy_actions) =
-            sidebar_session_context_menu_items(true, true);
+            sidebar_session_context_menu_items(true, true, true);
         assert_eq!(
             pinned_busy_actions[0],
             Some(SidebarSessionMenuAction::TogglePin(false))
@@ -3659,5 +4140,30 @@ mod tests {
             Some(SidebarSessionMenuAction::Archive)
         );
         assert!(!pinned_busy_items[1].selectable());
+    }
+
+    #[test]
+    fn session_task_link_reads_supported_cursor_session_files() {
+        use std::path::PathBuf;
+
+        let path = PathBuf::from("/tmp/provider-session");
+        let expected = Some(path.display().to_string());
+        for cursor in [
+            ProviderResumeCursor::Cursor {
+                session_id: "cursor-session".into(),
+                session_file: Some(path.clone()),
+                fork_context: None,
+            },
+            ProviderResumeCursor::Grok {
+                session_id: "grok-session".into(),
+                session_file: Some(path.clone()),
+            },
+            ProviderResumeCursor::PiRust {
+                session_id: "pi-session".into(),
+                session_file: Some(path),
+            },
+        ] {
+            assert_eq!(session_task_link(Some(&cursor)), expected);
+        }
     }
 }

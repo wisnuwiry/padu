@@ -6,11 +6,13 @@
   "exports": {
     ".": "./src/index.ts",
     "./event-reducer": "./src/event-reducer.ts",
+    "./token-speed": "./src/token-speed.ts",
     "./transcript-presentation": "./src/transcript-presentation.ts",
     "./composer-preferences": "./src/composer-preferences.ts",
     "./provider-probe-cache": "./src/provider-probe-cache.ts",
     "./theme": "./src/theme.ts",
-    "./protocol": "./src/generated/index.ts"
+    "./protocol": "./src/generated/index.ts",
+    "./sidebar-preview": "./src/sidebar-preview.ts"
   },
   "scripts": {
     "check": "tsc --noEmit -p tsconfig.json",

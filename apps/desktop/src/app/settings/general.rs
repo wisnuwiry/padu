@@ -17,16 +17,16 @@ impl Padu {
                 let _ = weak.update(cx, |this, cx| this.set_analytics_enabled(enabled, cx));
             });
         div()
-            .pt(px(20.0))
+            .pt(sp(20.0))
             .flex()
             .flex_col()
-            .gap(px(16.0))
+            .gap(sp(16.0))
             .child(
                 bezel_theme
                     .group_box()
                     .w_full()
-                    .px(px(20.0))
-                    .py(px(14.0))
+                    .px(sp(20.0))
+                    .py(sp(14.0))
                     .child(
                         div()
                             .text_size(sp(13.5))
@@ -36,7 +36,7 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .mt(px(5.0))
+                            .mt(sp(5.0))
                             .text_size(sp(12.5))
                             .line_height(sp(18.0))
                             .text_color(theme.text_secondary)
@@ -50,12 +50,12 @@ impl Padu {
                     .child(
                         div()
                             .w_full()
-                            .min_h(px(60.0))
-                            .px(px(20.0))
-                            .py(px(12.0))
+                            .min_h(sp(60.0))
+                            .px(sp(20.0))
+                            .py(sp(12.0))
                             .flex()
                             .items_center()
-                            .gap(px(24.0))
+                            .gap(sp(24.0))
                             .child(
                                 div()
                                     .flex_1()
@@ -69,7 +69,7 @@ impl Padu {
                                     )
                                     .child(
                                         div()
-                                            .mt(px(5.0))
+                                            .mt(sp(5.0))
                                             .text_size(sp(12.5))
                                             .line_height(sp(18.0))
                                             .text_color(theme.text_secondary)
@@ -91,16 +91,16 @@ impl Padu {
                             },
                         );
                         group
-                            .child(div().mx(px(20.0)).h(px(1.0)).bg(theme.border))
+                            .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
                             .child(
                                 div()
                                     .w_full()
-                                    .min_h(px(60.0))
-                                    .px(px(20.0))
-                                    .py(px(12.0))
+                                    .min_h(sp(60.0))
+                                    .px(sp(20.0))
+                                    .py(sp(12.0))
                                     .flex()
                                     .items_center()
-                                    .gap(px(24.0))
+                                    .gap(sp(24.0))
                                     .child(
                                         div()
                                             .flex_1()
@@ -114,7 +114,7 @@ impl Padu {
                                             )
                                             .child(
                                                 div()
-                                                    .mt(px(5.0))
+                                                    .mt(sp(5.0))
                                                     .text_size(sp(12.5))
                                                     .line_height(sp(18.0))
                                                     .text_color(theme.text_secondary)
@@ -131,12 +131,12 @@ impl Padu {
                 bezel_theme.group_box().w_full().child(
                     div()
                         .w_full()
-                        .min_h(px(60.0))
-                        .px(px(20.0))
-                        .py(px(12.0))
+                        .min_h(sp(60.0))
+                        .px(sp(20.0))
+                        .py(sp(12.0))
                         .flex()
                         .items_center()
-                        .gap(px(24.0))
+                        .gap(sp(24.0))
                         .child(
                             div()
                                 .flex_1()
@@ -150,7 +150,7 @@ impl Padu {
                                 )
                                 .child(
                                     div()
-                                        .mt(px(5.0))
+                                        .mt(sp(5.0))
                                         .text_size(sp(12.5))
                                         .line_height(sp(18.0))
                                         .text_color(theme.text_secondary)

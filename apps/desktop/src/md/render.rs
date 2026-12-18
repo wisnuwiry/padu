@@ -161,6 +161,17 @@ impl Metrics {
         self.code_wrap = wrap;
         self
     }
+
+    /// Apply the chat typography settings: `line_height` is a multiple of the
+    /// message text size, `paragraph_spacing` scales the default gap between
+    /// blocks. Both are applied after font scaling so the preference stays
+    /// consistent at every UI font size.
+    pub fn with_chat_typography(mut self, line_height: f32, paragraph_spacing: f32) -> Self {
+        let half = |value: f32| (value * 2.0).round() / 2.0;
+        self.line_height = half((self.text_size * line_height).max(self.text_size));
+        self.block_gap = half((self.block_gap * paragraph_spacing).max(0.0));
+        self
+    }
 }
 
 pub const SANS_FAMILY: &str = ".SystemUIFont";
@@ -169,16 +180,29 @@ pub const SANS_FAMILY: &str = ".SystemUIFont";
 /// does not — which reads as proportional code.
 pub const MONO_FAMILY: &str = "JetBrains Mono";
 
-/// Inline-code wash geometry. Paint-only: the box overhangs the glyphs
-/// horizontally and insets vertically inside the line box.
-const CODE_WASH_RADIUS: f32 = 4.0;
-const CODE_WASH_PAD_X: f32 = 2.5;
-const CODE_WASH_INSET_Y: f32 = 1.5;
-const MENTION_CHIP_RADIUS: f32 = 7.0;
-const MENTION_CHIP_PAD_X: f32 = 9.0;
-// Negative here expands the chip beyond the text line so the rounded
-// background includes the requested vertical padding instead of shrinking.
-const MENTION_CHIP_INSET_Y: f32 = -0.5;
+/// Paint-only chip geometry is expressed in ems of the rendered text size so
+/// inline code, mentions and file-link chips stay proportional at every font
+/// size. They never participate in shaping, so they cannot alter measurement.
+const CODE_WASH_RADIUS_EM: f32 = 0.30;
+/// The wash hugs the glyphs: ~2.5px at the default body size, the value it
+/// had before it was mistakenly widened. A wider inner pad pushes the pill
+/// into the neighbouring prose on both sides, so the separation belongs
+/// *outside* the wash (the web client's `mx-0.5` margin).
+const CODE_WASH_PAD_X_EM: f32 = 0.18;
+const CODE_WASH_INSET_Y_EM: f32 = 0.10;
+const MENTION_CHIP_RADIUS_EM: f32 = 0.30;
+const MENTION_CHIP_PAD_X_EM: f32 = 0.45;
+const MENTION_CHIP_INSET_Y_EM: f32 = 0.10;
+const MENTION_ICON_SIZE_EM: f32 = 0.90;
+const MENTION_ICON_LEFT_EM: f32 = 0.22;
+/// File chips reserve two em spaces before the filename (pill inset + icon +
+/// gap) and 0.7em after it in `flatten`, then paint the pill and icon inside
+/// that reserved space with matching proportions.
+const FILE_CHIP_PAD_LEFT_EM: f32 = 1.68;
+const FILE_CHIP_PAD_RIGHT_EM: f32 = 0.40;
+const FILE_CHIP_INSET_Y_EM: f32 = 0.10;
+const FILE_CHIP_ICON_SIZE_EM: f32 = 0.95;
+const FILE_CHIP_ICON_LEFT_EM: f32 = 0.36;
 
 /// Heading scale relative to body text, by level.
 fn heading_metrics(level: u8, metrics: &Metrics) -> (f32, f32, FontWeight) {
@@ -190,7 +214,12 @@ fn heading_metrics(level: u8, metrics: &Metrics) -> (f32, f32, FontWeight) {
         _ => (1.0, FontWeight::SEMIBOLD),
     };
     let size = (metrics.text_size * scale).round();
-    (size, (size * 1.42).round(), weight)
+    let body_ratio = if metrics.text_size > 0.0 {
+        metrics.line_height / metrics.text_size
+    } else {
+        1.5
+    };
+    (size, (size * body_ratio * (1.42 / 1.5)).round(), weight)
 }
 
 // ── Palette ────────────────────────────────────────────────────────────────
@@ -360,14 +389,27 @@ fn opaque_over_canvas(wash: Hsla, canvas: Hsla) -> Hsla {
 
 /// One block's inline content, ready to shape: a flat string, the `TextRun`s
 /// that tile it exactly, plus the byte ranges that need paint-only decoration.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+pub struct FileLinkRange {
+    /// Whole reserved chip range (left icon space + label + right padding).
+    /// Used for click hit-testing, tooltips and copy-as-markdown replacement.
+    pub chip: Range<usize>,
+    /// The filename glyph range inside `chip`, used to paint the pill and icon.
+    pub label: Range<usize>,
+    pub target: String,
+}
+
+#[derive(Clone)]
 pub struct FlatText {
     pub text: SharedString,
+    /// Shared copy of `text` for selection registration so painting never
+    /// reallocates and copies every visible text block each frame.
+    pub selection_text: Rc<str>,
     pub runs: Vec<TextRun>,
     pub links: Vec<(Range<usize>, String)>,
     pub code_ranges: Vec<Range<usize>>,
     pub mention_ranges: Vec<Range<usize>>,
-    pub file_link_ranges: Vec<(Range<usize>, String)>,
+    pub file_link_ranges: Vec<FileLinkRange>,
 }
 
 /// One literal find-in-page hit inside a shaped markdown text element.
@@ -402,7 +444,7 @@ pub fn flatten(
     let mut links: Vec<(Range<usize>, String)> = Vec::new();
     let mut code_ranges: Vec<Range<usize>> = Vec::new();
     let mut mention_ranges: Vec<Range<usize>> = Vec::new();
-    let mut file_link_ranges: Vec<(Range<usize>, String)> = Vec::new();
+    let mut file_link_ranges: Vec<FileLinkRange> = Vec::new();
 
     for run in runs {
         if run.text.is_empty() {
@@ -411,23 +453,23 @@ pub fn flatten(
 
         if run.style.code && is_inline_code_file_path(&run.text) {
             let target = run.text.trim();
-            let display_start = text.len();
-            // Keep a visible horizontal margin from adjacent prose. This
-            // em-space remains transparent and outside the painted chip.
-            text.push('\u{2003}');
             let chip_start = text.len();
+            // Two em spaces reserve the pill's left inset, file icon and the
+            // gap before the filename; 0.7em on the right reserves the trailing
+            // inset plus separation from following prose.
             text.push('\u{2003}');
-            text.push('\u{2009}');
+            text.push('\u{2003}');
             let label_start = text.len();
             text.push_str(target);
+            let label_end = text.len();
+            text.push('\u{2002}');
+            text.push('\u{2009}');
             let chip_end = text.len();
-            text.push('\u{2003}');
-            let display_end = text.len();
 
             let mut chip_font = font(SANS_FAMILY);
             chip_font.weight = FontWeight::MEDIUM;
             out.push(TextRun {
-                len: label_start - display_start,
+                len: label_start - chip_start,
                 font: chip_font.clone(),
                 color: gpui::transparent_black(),
                 background_color: None,
@@ -435,7 +477,7 @@ pub fn flatten(
                 strikethrough: None,
             });
             out.push(TextRun {
-                len: chip_end - label_start,
+                len: label_end - label_start,
                 font: chip_font.clone(),
                 color: base_color,
                 background_color: None,
@@ -443,14 +485,18 @@ pub fn flatten(
                 strikethrough: None,
             });
             out.push(TextRun {
-                len: display_end - chip_end,
+                len: chip_end - label_end,
                 font: chip_font,
                 color: gpui::transparent_black(),
                 background_color: None,
                 underline: None,
                 strikethrough: None,
             });
-            file_link_ranges.push((chip_start..chip_end, target.to_owned()));
+            file_link_ranges.push(FileLinkRange {
+                chip: chip_start..chip_end,
+                label: label_start..label_end,
+                target: target.to_owned(),
+            });
             continue;
         }
 
@@ -461,23 +507,20 @@ pub fn flatten(
             .filter(|target| is_local_file_link(target))
         {
             let basename = crate::inline_file::target_basename(target);
-            let display_start = text.len();
-            // Keep the link chip separated from adjacent prose without
-            // expanding the painted chip bounds.
-            text.push('\u{2003}');
             let chip_start = text.len();
             text.push('\u{2003}');
-            text.push('\u{2009}');
+            text.push('\u{2003}');
             let label_start = text.len();
             text.push_str(&basename);
+            let label_end = text.len();
+            text.push('\u{2002}');
+            text.push('\u{2009}');
             let chip_end = text.len();
-            text.push('\u{2003}');
-            let display_end = text.len();
 
             let mut chip_font = font(SANS_FAMILY);
             chip_font.weight = FontWeight::MEDIUM;
             out.push(TextRun {
-                len: label_start - display_start,
+                len: label_start - chip_start,
                 font: chip_font.clone(),
                 color: gpui::transparent_black(),
                 background_color: None,
@@ -485,7 +528,7 @@ pub fn flatten(
                 strikethrough: None,
             });
             out.push(TextRun {
-                len: chip_end - label_start,
+                len: label_end - label_start,
                 font: chip_font.clone(),
                 color: base_color,
                 background_color: None,
@@ -493,7 +536,7 @@ pub fn flatten(
                 strikethrough: None,
             });
             out.push(TextRun {
-                len: display_end - chip_end,
+                len: chip_end - label_end,
                 font: chip_font,
                 color: gpui::transparent_black(),
                 background_color: None,
@@ -501,7 +544,11 @@ pub fn flatten(
                 strikethrough: None,
             });
             links.push((chip_start..chip_end, target.to_owned()));
-            file_link_ranges.push((chip_start..chip_end, target.to_owned()));
+            file_link_ranges.push(FileLinkRange {
+                chip: chip_start..chip_end,
+                label: label_start..label_end,
+                target: target.to_owned(),
+            });
             continue;
         }
 
@@ -568,9 +615,6 @@ pub fn flatten(
             }
         }
         if let Some(url) = &run.style.link {
-            if is_local_file_link(url) {
-                file_link_ranges.push((start..end, url.clone()));
-            }
             // A still-streaming link keeps link styling — so the URL settling
             // changes nothing visually — but must not become clickable.
             if url != PENDING_LINK_URL {
@@ -618,8 +662,10 @@ pub fn flatten(
         });
     }
 
+    let selection_text: Rc<str> = Rc::from(text.as_str());
     FlatText {
         text: text.into(),
+        selection_text,
         runs: out,
         links,
         code_ranges,
@@ -671,8 +717,10 @@ pub fn flatten_plain(
             strikethrough: None,
         }]
     };
+    let selection_text: Rc<str> = Rc::from(text.as_ref());
     FlatText {
         text,
+        selection_text,
         runs,
         links: Vec::new(),
         code_ranges: Vec::new(),
@@ -830,10 +878,6 @@ impl MarkdownView {
         }
     }
 
-    pub fn is_fading(&self) -> bool {
-        self.streaming.get() && self.veil.borrow().is_fading()
-    }
-
     /// Drop cached flats if the style they were built for no longer applies.
     fn sync_style(&self, palette: &Palette, metrics: &Metrics) {
         let current = (*palette, *metrics);
@@ -986,7 +1030,7 @@ impl<'a> Ctx<'a> {
 /// filled in the shared [`TextLayout`]. That ordering is what lets a pure-paint
 /// pass read real glyph geometry without a second layout pass.
 fn text_element_with_selection(
-    flat: &FlatText,
+    flat: Rc<FlatText>,
     runs: Vec<TextRun>,
     key: TextKey,
     selection: TranscriptSelection,
@@ -999,6 +1043,7 @@ fn text_element_with_selection(
     selection_wash: Hsla,
     search_match_wash: Hsla,
     active_search_match_wash: Hsla,
+    text_size: f32,
     block_break: bool,
 ) -> AnyElement {
     let styled = StyledText::new(flat.text.clone()).with_runs(runs);
@@ -1007,11 +1052,12 @@ fn text_element_with_selection(
     let body: AnyElement = if flat.links.is_empty() {
         styled.into_any_element()
     } else {
-        let (ranges, urls): (Vec<_>, Vec<_>) = flat.links.iter().cloned().unzip();
+        let ranges: Vec<_> = flat.links.iter().map(|(range, _)| range.clone()).collect();
+        let link_flat = Rc::clone(&flat);
         let id = SharedString::from(format!("{}-t{}", key.row, key.index));
         InteractiveText::new(id, styled)
             .on_click(ranges, move |clicked, window, cx| {
-                if let Some(url) = urls.get(clicked) {
+                if let Some((_, url)) = link_flat.links.get(clicked) {
                     if let Some(handler) = &link_handler {
                         handler(url, window, cx);
                     } else {
@@ -1023,19 +1069,21 @@ fn text_element_with_selection(
     };
 
     let underlay = canvas(|_, _, _| (), {
-        let text = flat.text.clone();
-        let code_ranges = flat.code_ranges.clone();
-        let mention_ranges = flat.mention_ranges.clone();
-        let file_link_ranges = flat.file_link_ranges.clone();
-        let copy_file_links = flat.file_link_ranges.clone();
+        let flat = Rc::clone(&flat);
         let layout = layout.clone();
         let key = key.clone();
         move |_, _, window, cx| {
-            for range in &code_ranges {
-                for rect in range_rects(&layout, range, CODE_WASH_PAD_X, CODE_WASH_INSET_Y) {
+            let em = text_size.max(1.0);
+            for range in &flat.code_ranges {
+                for rect in range_rects(
+                    &layout,
+                    range,
+                    em * CODE_WASH_PAD_X_EM,
+                    em * CODE_WASH_INSET_Y_EM,
+                ) {
                     window.paint_quad(quad(
                         rect,
-                        px(CODE_WASH_RADIUS),
+                        px(em * CODE_WASH_RADIUS_EM),
                         code_wash,
                         px(0.0),
                         gpui::transparent_black(),
@@ -1043,58 +1091,75 @@ fn text_element_with_selection(
                     ));
                 }
             }
-            for (range, target) in &file_link_ranges {
-                let rects = range_rects(&layout, range, MENTION_CHIP_PAD_X, MENTION_CHIP_INSET_Y);
-                for rect in &rects {
-                    window.paint_quad(quad(
-                        *rect,
-                        px(MENTION_CHIP_RADIUS),
-                        mention_wash,
-                        px(1.0),
-                        mention_border,
-                        BorderStyle::default(),
-                    ));
-                }
-                if let Some(first_rect) = rects.first() {
-                    let icon_path = if target.ends_with(['/', '\\']) {
-                        "icons/folder.svg"
+            for chip in &flat.file_link_ranges {
+                let glyph_rects = range_rects(&layout, &chip.label, 0.0, 0.0);
+                let Some(first) = glyph_rects.first() else {
+                    continue;
+                };
+                let pad_left = em * FILE_CHIP_PAD_LEFT_EM;
+                let pad_right = em * FILE_CHIP_PAD_RIGHT_EM;
+                let inset_y = em * FILE_CHIP_INSET_Y_EM;
+                let radius = em * MENTION_CHIP_RADIUS_EM;
+                let pill_left = first.left() - px(pad_left);
+                for (index, glyph) in glyph_rects.iter().enumerate() {
+                    let left = if index == 0 {
+                        pill_left
                     } else {
-                        crate::app::right_panel::file_icon_for_path(
-                            &crate::inline_file::target_basename(target),
-                        )
+                        glyph.left() - px(em * 0.30)
                     };
-                    let icon_size = 14.0;
-                    let icon_bounds = Bounds::new(
-                        point(
-                            first_rect.left() + px(3.0),
-                            first_rect.top() + (first_rect.size.height - px(icon_size)) / 2.0,
-                        ),
-                        size(px(icon_size), px(icon_size)),
-                    );
-                    let _ = window.paint_svg(
-                        icon_bounds,
-                        icon_path.into(),
-                        None,
-                        TransformationMatrix::unit(),
-                        crate::app::right_panel::file_icon_color(icon_path),
-                        cx,
-                    );
-                }
-            }
-            for range in &mention_ranges {
-                let rects = range_rects(&layout, range, MENTION_CHIP_PAD_X, MENTION_CHIP_INSET_Y);
-                for rect in &rects {
+                    let right = glyph.right() + px(pad_right);
+                    let top = glyph.top() + px(inset_y);
+                    let height = glyph.size.height - px(2.0 * inset_y);
                     window.paint_quad(quad(
-                        *rect,
-                        px(MENTION_CHIP_RADIUS),
+                        Bounds::new(point(left, top), size((right - left).max(px(1.0)), height)),
+                        px(radius),
                         mention_wash,
                         px(1.0),
                         mention_border,
                         BorderStyle::default(),
                     ));
                 }
-                if let Some(first_rect) = rects.first() {
-                    let mention_str = &text[range.clone()];
+                let icon_path = if chip.target.ends_with(['/', '\\']) {
+                    "icons/folder.svg"
+                } else {
+                    crate::app::right_panel::file_icon_for_path(
+                        &crate::inline_file::target_basename(&chip.target),
+                    )
+                };
+                let icon_size = (em * FILE_CHIP_ICON_SIZE_EM).max(10.0);
+                let icon_bounds = Bounds::new(
+                    point(
+                        pill_left + px(em * FILE_CHIP_ICON_LEFT_EM),
+                        first.top() + (first.size.height - px(icon_size)) / 2.0,
+                    ),
+                    size(px(icon_size), px(icon_size)),
+                );
+                let _ = window.paint_svg(
+                    icon_bounds,
+                    icon_path.into(),
+                    None,
+                    TransformationMatrix::unit(),
+                    crate::app::right_panel::file_icon_color(icon_path),
+                    cx,
+                );
+            }
+            let mention_pad_x = em * MENTION_CHIP_PAD_X_EM;
+            let mention_inset_y = em * MENTION_CHIP_INSET_Y_EM;
+            let mention_radius = em * MENTION_CHIP_RADIUS_EM;
+            for range in &flat.mention_ranges {
+                let glyph_rects = range_rects(&layout, range, 0.0, 0.0);
+                for rect in range_rects(&layout, range, mention_pad_x, mention_inset_y) {
+                    window.paint_quad(quad(
+                        rect,
+                        px(mention_radius),
+                        mention_wash,
+                        px(1.0),
+                        mention_border,
+                        BorderStyle::default(),
+                    ));
+                }
+                if let Some(first) = glyph_rects.first() {
+                    let mention_str = &flat.text[range.clone()];
                     let is_folder = mention_str.ends_with('/');
                     let file_name = mention_str.trim_start_matches('@').trim_end_matches('/');
                     let icon_path = if is_folder {
@@ -1102,11 +1167,12 @@ fn text_element_with_selection(
                     } else {
                         crate::app::right_panel::file_icon_for_path(file_name)
                     };
-                    let icon_size = 14.0;
+                    let icon_size = (em * MENTION_ICON_SIZE_EM).max(10.0);
+                    let pill_left = first.left() - px(mention_pad_x);
                     let icon_bounds = Bounds::new(
                         point(
-                            first_rect.left() + px(3.0),
-                            first_rect.top() + (first_rect.size.height - px(icon_size)) / 2.0,
+                            pill_left + px(em * MENTION_ICON_LEFT_EM),
+                            first.top() + (first.size.height - px(icon_size)) / 2.0,
                         ),
                         size(px(icon_size), px(icon_size)),
                     );
@@ -1159,18 +1225,23 @@ fn text_element_with_selection(
             }
             // Paint order is document order, so simply appending here
             // rebuilds the frame's selection continuity.
-            selection.registry.borrow_mut().push(RegisteredText {
-                key: key.clone(),
-                text: Rc::from(text.as_ref()),
-                file_links: copy_file_links
+            let file_links = if flat.file_link_ranges.is_empty() {
+                Vec::new()
+            } else {
+                flat.file_link_ranges
                     .iter()
-                    .map(|(range, target)| {
+                    .map(|chip| {
                         (
-                            range.clone(),
-                            crate::inline_file::markdown_file_reference(target),
+                            chip.chip.clone(),
+                            crate::inline_file::markdown_file_reference(&chip.target),
                         )
                     })
-                    .collect(),
+                    .collect()
+            };
+            selection.registry.borrow_mut().push(RegisteredText {
+                key: key.clone(),
+                text: Rc::clone(&flat.selection_text),
+                file_links,
                 block_break,
                 geometry: layout.clone(),
             });
@@ -1179,8 +1250,21 @@ fn text_element_with_selection(
     .absolute()
     .size_full();
 
+    // Avoid allocating a stateful element ID and tooltip wrapper for the vast
+    // majority of text blocks that contain no file link chips.
+    if flat.file_link_ranges.is_empty() {
+        return div()
+            .relative()
+            .w_full()
+            .min_w_0()
+            .cursor(CursorStyle::IBeam)
+            .child(underlay)
+            .child(body)
+            .into_any_element();
+    }
+
     let tooltip_layout = layout;
-    let tooltip_files = flat.file_link_ranges.clone();
+    let tooltip_flat = flat;
     let tooltip_id = SharedString::from(format!("{}-t{}-file-tooltip", key.row, key.index));
     div()
         .id(tooltip_id)
@@ -1188,27 +1272,26 @@ fn text_element_with_selection(
         .w_full()
         .min_w_0()
         .cursor(CursorStyle::IBeam)
-        .when(!tooltip_files.is_empty(), move |element| {
-            element.tooltip(move |window, cx| {
-                let target = tooltip_layout
-                    .index_for_position(window.mouse_position())
-                    .ok()
-                    .and_then(|offset| {
-                        tooltip_files
-                            .iter()
-                            .find(|(range, _)| range.contains(&offset))
-                    })
-                    .map(|(_, target)| crate::inline_file::display_target(target))
-                    .unwrap_or_default();
-                Tooltip::new(target).build(window, cx)
-            })
+        .tooltip(move |window, cx| {
+            let target = tooltip_layout
+                .index_for_position(window.mouse_position())
+                .ok()
+                .and_then(|offset| {
+                    tooltip_flat
+                        .file_link_ranges
+                        .iter()
+                        .find(|chip| chip.chip.contains(&offset))
+                })
+                .map(|chip| crate::inline_file::display_target(&chip.target))
+                .unwrap_or_default();
+            Tooltip::new(target).build(window, cx)
         })
         .child(underlay)
         .child(body)
         .into_any_element()
 }
 
-fn text_element(flat: &FlatText, key: TextKey, ctx: &Ctx) -> AnyElement {
+fn text_element(flat: &Rc<FlatText>, key: TextKey, ctx: &Ctx) -> AnyElement {
     let runs = match ctx
         .cache
         .filter(|view| ctx.animate_streaming && view.streaming.get())
@@ -1223,7 +1306,7 @@ fn text_element(flat: &FlatText, key: TextKey, ctx: &Ctx) -> AnyElement {
         None => flat.runs.clone(),
     };
     text_element_with_selection(
-        flat,
+        Rc::clone(flat),
         runs,
         key,
         ctx.selection.clone(),
@@ -1236,6 +1319,7 @@ fn text_element(flat: &FlatText, key: TextKey, ctx: &Ctx) -> AnyElement {
         ctx.palette.selection,
         ctx.palette.search_match,
         ctx.palette.active_search_match,
+        ctx.metrics.text_size,
         ctx.take_block_break(),
     )
 }
@@ -1246,16 +1330,18 @@ fn text_element(flat: &FlatText, key: TextKey, ctx: &Ctx) -> AnyElement {
 /// cross-element selection behavior without manufacturing a markdown tree.
 /// The caller supplies a stable key in paint order and decides whether copying
 /// across this element should insert a paragraph break or a single newline.
+#[allow(clippy::too_many_arguments)]
 pub fn selectable_flat_text(
     flat: &FlatText,
     key: TextKey,
     selection: TranscriptSelection,
     code_wash: Hsla,
     selection_wash: Hsla,
+    text_size: f32,
     block_break: bool,
 ) -> AnyElement {
     text_element_with_selection(
-        flat,
+        Rc::new(flat.clone()),
         flat.runs.clone(),
         key,
         selection,
@@ -1268,6 +1354,7 @@ pub fn selectable_flat_text(
         selection_wash,
         gpui::transparent_black(),
         gpui::transparent_black(),
+        text_size,
         block_break,
     )
 }
@@ -1297,9 +1384,11 @@ pub fn highlight_flat(
     let code: SharedString = code.into();
     let mut code_font = font(MONO_FAMILY);
     code_font.weight = FontWeight::NORMAL;
+    let selection_text: Rc<str> = Rc::from(code.as_ref());
     FlatText {
         runs: code_runs(&code, lang, &code_font, palette),
         text: code,
+        selection_text,
         links: Vec::new(),
         code_ranges: Vec::new(),
         mention_ranges: Vec::new(),
@@ -1415,6 +1504,38 @@ fn layout_missing(layout: &TextLayout) -> bool {
     layout.line_layouts().is_empty()
 }
 
+/// Byte offset of the caret boundary *closest* to `position`, i.e. the 50%
+/// rule for selecting a character.
+///
+/// `TextLayout::index_for_position` floors to the start of the glyph under the
+/// pointer (`index_for_x`), so a drag only includes that glyph after the mouse
+/// has crossed almost its entire width. Selection must instead snap to the
+/// nearest boundary — the shaped line's `closest_index_for_position` does
+/// exactly that, including across soft-wrap rows.
+fn closest_index_for_position(layout: &TextLayout, position: Point<Pixels>) -> usize {
+    let end = layout.len();
+    if layout_missing(layout) {
+        return 0;
+    }
+    let bounds = layout.bounds();
+    let line_height = layout.line_height();
+    let mut line_origin = bounds.origin;
+    let mut line_start_ix = 0;
+    for line in layout.line_layouts() {
+        let line_bottom = line_origin.y + line.size(line_height).height;
+        if position.y > line_bottom {
+            line_origin.y = line_bottom;
+            line_start_ix += line.len() + 1;
+            continue;
+        }
+        let index = match line.closest_index_for_position(position - line_origin, line_height) {
+            Ok(index) | Err(index) => index,
+        };
+        return (line_start_ix + index).min(end);
+    }
+    line_start_ix.saturating_sub(1).min(end)
+}
+
 /// The registry entry containing `position`, else the nearest by vertical
 /// distance so a drag through a gutter or between blocks clamps sensibly.
 fn registry_point(
@@ -1442,12 +1563,7 @@ fn registry_point(
         }
     }
     let (index, _) = best?;
-    let offset = match registry.entries()[index]
-        .geometry
-        .index_for_position(position)
-    {
-        Ok(offset) | Err(offset) => offset,
-    };
+    let offset = closest_index_for_position(&registry.entries()[index].geometry, position);
     Some((index, offset))
 }
 
@@ -1487,9 +1603,7 @@ pub fn install_selection_input(window: &mut Window, state: &TranscriptSelection)
             let mut selection = state.selection.borrow_mut();
             match hit {
                 Some((_, entry)) => {
-                    let offset = match entry.geometry.index_for_position(event.position) {
-                        Ok(offset) | Err(offset) => offset,
-                    };
+                    let offset = closest_index_for_position(&entry.geometry, event.position);
                     match event.click_count {
                         2 => selection.begin_with_span(
                             entry.key.clone(),
@@ -1553,13 +1667,18 @@ pub fn install_selection_input(window: &mut Window, state: &TranscriptSelection)
 
     window.on_mouse_event({
         let state = state.clone();
-        move |_: &MouseUpEvent, phase, _, _| {
+        move |_: &MouseUpEvent, phase, window, _| {
             if phase != DispatchPhase::Bubble {
                 return;
             }
             let key = state.selection.borrow().anchor().cloned();
-            if let Some(key) = key {
-                state.selection.borrow_mut().end_drag(&key);
+            let settled = key
+                .map(|key| state.selection.borrow_mut().end_drag(&key).is_some())
+                .unwrap_or(false);
+            // A finished drag may reveal the floating selection actions; the
+            // drag itself only refreshed while spans were still changing.
+            if settled {
+                window.refresh();
             }
         }
     });
@@ -1880,7 +1999,16 @@ fn render_block(block: &Block, ctx: &Ctx) -> AnyElement {
 }
 
 fn render_list(ordered_start: Option<u64>, items: &[ListItem], ctx: &Ctx) -> AnyElement {
-    let marker_width = if ordered_start.is_some() { 22.0 } else { 14.0 };
+    let text_size = ctx.metrics.text_size;
+    let marker_width = if ordered_start.is_some() {
+        let widest_number = ordered_start
+            .map(|start| start + items.len().saturating_sub(1) as u64)
+            .unwrap_or(1);
+        let label_chars = format!("{widest_number}.").len() as f32;
+        (label_chars * text_size * 0.62 + text_size * 0.30).round()
+    } else {
+        (text_size * 1.20).round()
+    };
     let rendered = items
         .iter()
         .enumerate()
@@ -1890,13 +2018,16 @@ fn render_list(ordered_start: Option<u64>, items: &[ListItem], ctx: &Ctx) -> Any
                     .w(px(marker_width))
                     .flex_none()
                     .flex()
-                    .justify_start()
+                    .justify_center()
                     .child(checkbox(checked, ctx))
                     .into_any_element(),
-                (Some(start), None) => {
-                    marker_text(format!("{}.", start + index as u64), marker_width, ctx)
-                }
-                (None, None) => marker_text("•".to_owned(), marker_width, ctx),
+                (Some(start), None) => marker_text(
+                    format!("{}.", start + index as u64),
+                    marker_width,
+                    true,
+                    ctx,
+                ),
+                (None, None) => marker_text("•".to_owned(), marker_width, false, ctx),
             };
             let blocks = item
                 .blocks
@@ -1925,27 +2056,36 @@ fn render_list(ordered_start: Option<u64>, items: &[ListItem], ctx: &Ctx) -> Any
         })
         .collect::<Vec<_>>();
 
+    // Mainstream Markdown keeps a clear vertical rhythm around every list,
+    // ordered or unordered, so the list reads as its own block instead of
+    // clinging to the paragraph above or below it.
     div()
         .w_full()
         .min_w_0()
         .flex()
         .flex_col()
         .gap(px(ctx.metrics.block_gap * 0.5))
+        .my(px(ctx.metrics.block_gap * 0.45))
         .children(rendered)
         .into_any_element()
 }
 
 /// A list marker. Markers are not selectable: they are generated ornament, not
 /// content the user typed, so they stay out of the selection registry.
-fn marker_text(label: String, width: f32, ctx: &Ctx) -> AnyElement {
-    div()
+fn marker_text(label: String, width: f32, align_end: bool, ctx: &Ctx) -> AnyElement {
+    let marker = div()
         .w(px(width))
         .flex_none()
+        .flex()
         .text_size(px(ctx.metrics.text_size))
         .line_height(px(ctx.metrics.line_height))
-        .text_color(ctx.palette.tertiary)
-        .child(SharedString::from(label))
-        .into_any_element()
+        .text_color(ctx.palette.tertiary);
+    let marker = if align_end {
+        marker.justify_end().pr(px(ctx.metrics.text_size * 0.32))
+    } else {
+        marker.justify_center()
+    };
+    marker.child(SharedString::from(label)).into_any_element()
 }
 
 fn checkbox(checked: bool, ctx: &Ctx) -> AnyElement {
@@ -2419,6 +2559,7 @@ fn render_code_block(language: Option<&str>, code: &str, ctx: &Ctx) -> AnyElemen
         code_font.weight = FontWeight::NORMAL;
         FlatText {
             text: SharedString::from(code.to_owned()),
+            selection_text: Rc::from(code),
             runs: code_runs(code, lang, &code_font, ctx.palette),
             links: Vec::new(),
             code_ranges: Vec::new(),
@@ -2953,7 +3094,11 @@ mod tests {
         );
         assert_eq!(flat.file_link_ranges.len(), 1);
         assert_eq!(
-            flat.file_link_ranges[0].1,
+            flat.file_link_ranges[0].target,
+            "apps/desktop/src/app/right_panel/files.rs"
+        );
+        assert_eq!(
+            &flat.text[flat.file_link_ranges[0].label.clone()],
             "apps/desktop/src/app/right_panel/files.rs"
         );
         assert!(
@@ -2976,13 +3121,23 @@ mod tests {
         assert_eq!(flat.file_link_ranges.len(), 1);
         assert_eq!(flat.links.len(), 1);
         assert_eq!(
-            flat.file_link_ranges[0].1,
+            flat.file_link_ranges[0].target,
             "apps/desktop/src/app/right_panel/files.rs"
         );
-        assert_eq!(flat.links[0], flat.file_link_ranges[0]);
         assert_eq!(
-            &flat.text[flat.file_link_ranges[0].0.clone()],
-            "\u{2003}\u{2009}files.rs"
+            flat.links[0],
+            (
+                flat.file_link_ranges[0].chip.clone(),
+                flat.file_link_ranges[0].target.clone()
+            )
+        );
+        assert_eq!(
+            &flat.text[flat.file_link_ranges[0].label.clone()],
+            "files.rs"
+        );
+        assert_eq!(
+            &flat.text[flat.file_link_ranges[0].chip.clone()],
+            "\u{2003}\u{2003}files.rs\u{2002}\u{2009}"
         );
     }
 
@@ -2996,7 +3151,7 @@ mod tests {
         );
         assert_runs_tile(&flat);
         assert!(flat.text.contains("right_panel"));
-        assert!(flat.file_link_ranges[0].1.ends_with('/'));
+        assert!(flat.file_link_ranges[0].target.ends_with('/'));
     }
 
     #[test]
@@ -3143,6 +3298,51 @@ mod tests {
             rects.iter().all(|rect| rect.left() == left),
             "a full selection must include each wrapped row's first glyph: {rects:?}"
         );
+    }
+
+    /// Dragging across a character must commit it once the pointer passes the
+    /// glyph's midpoint, not ~all of its width. GPUI's `index_for_position`
+    /// floors to the glyph start; selection uses the closest boundary instead.
+    #[gpui::test]
+    fn selection_hit_test_snaps_to_the_nearest_glyph_boundary(cx: &mut TestAppContext) {
+        struct TestWindow;
+
+        impl gpui::Render for TestWindow {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+
+        let (_, cx) = cx.add_window_view(|_, _| TestWindow);
+        let text: SharedString = "abcd".into();
+        let styled = StyledText::new(text.clone());
+        let layout = styled.layout().clone();
+
+        cx.draw(Point::default(), size(px(200.0), px(40.0)), move |_, _| {
+            div()
+                .w(px(200.0))
+                .text_size(px(14.0))
+                .line_height(px(20.0))
+                .child(styled)
+        });
+
+        let lines = layout.line_layouts();
+        let glyphs = &lines[0].unwrapped_layout.runs[0].glyphs;
+        let first_x = f32::from(glyphs[0].position.x);
+        let second_x = f32::from(glyphs[1].position.x);
+        assert!(second_x > first_x);
+        let bounds = layout.bounds();
+        let at = |fraction: f32| {
+            point(
+                bounds.left() + px(first_x + (second_x - first_x) * fraction),
+                bounds.top() + px(5.0),
+            )
+        };
+
+        assert_eq!(closest_index_for_position(&layout, at(0.4)), 0);
+        assert_eq!(closest_index_for_position(&layout, at(0.6)), 1);
+        // The old floor-based lookup still sits before the glyph at 60%.
+        assert_eq!(layout.index_for_position(at(0.6)).unwrap_or_else(|i| i), 0);
     }
 
     /// Highlighting must never change the shaped length of a code block, or a

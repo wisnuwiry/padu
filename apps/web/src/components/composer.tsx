@@ -1148,6 +1148,11 @@ function UserInputPanel({
 
   function select(label: string) {
     setCustomAnswers((current) => ({ ...current, [question.id]: '' }))
+    if (!question.multiSelect && !last && !submitting) {
+      setSelections((current) => ({ ...current, [question.id]: [label] }))
+      setQuestionIndex((current) => current + 1)
+      return
+    }
     setSelections((current) => {
       const previous = current[question.id] ?? []
       return {
@@ -2060,6 +2065,7 @@ const PLAN_USAGE_PROVIDERS: AgentSession['provider'][] = [
   'claude',
   'codex',
   'openCode',
+  'cursor',
   'grok',
 ]
 

@@ -23,8 +23,8 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::model::{
-    AgentTurn, Message, MessageRole, ProviderKind, ProviderResumeCursor, ProviderSessionHistory,
-    ProviderSessionSummary, TurnStatus,
+    AgentTurn, Message, MessageRole, ProviderKind, ProviderSessionHistory, ProviderSessionSummary,
+    TurnStatus,
 };
 
 const MAX_CATALOG_PAGES: usize = 20;
@@ -135,10 +135,7 @@ pub fn list_provider_sessions(
                         }
                         let updated_at = timestamp(session.updated_at.as_deref());
                         found.push(ProviderSessionSummary {
-                            cursor: ProviderResumeCursor::from_session_id(
-                                provider,
-                                session_id.clone(),
-                            ),
+                            cursor: crate::model::resume_cursor(provider, session_id.clone()),
                             title: session_title(provider, session.title.as_deref(), &session_id),
                             cwd: session.cwd,
                             created_at: updated_at,

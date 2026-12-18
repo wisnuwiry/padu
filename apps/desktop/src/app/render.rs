@@ -42,8 +42,8 @@ impl Padu {
             .id(id)
             .absolute()
             .top_0()
-            .left(px(strip_left))
-            .w(px(strip_width))
+            .left(sx(strip_left))
+            .w(sx(strip_width))
             .h_full()
             .group("panel-resize-handle")
             .cursor_col_resize()
@@ -52,8 +52,8 @@ impl Padu {
                     div()
                         .absolute()
                         .top_0()
-                        .left(px(5.0))
-                        .w(px(2.0))
+                        .left(sp(5.0))
+                        .w(sp(2.0))
                         .h_full()
                         .bg(if active {
                             theme.resize_handle
@@ -189,6 +189,26 @@ impl Padu {
         f32::from(window.viewport_size().width) - sidebar_width
     }
 
+    /// [`PaduPane`] delegate for the window header island.
+    pub(super) fn header_pane_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.render_header(window, cx).into_any_element()
+    }
+
+    /// [`PaduPane`] delegate for the composer dock. Mounted uncached so its
+    /// content-driven height and autocomplete overlay behave identically while
+    /// edit notifies and preparing spinners stay off the root observer fan-out.
+    pub(super) fn composer_pane_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.render_composer(window, cx).into_any_element()
+    }
+
     /// [`PaduPane`] delegate for the sidebar island.
     pub(super) fn sidebar_pane_content(
         &mut self,
@@ -200,23 +220,57 @@ impl Padu {
             .into_any_element()
     }
 
-    /// [`PaduPane`] delegate for the transcript island.
-    pub(super) fn transcript_pane_content(
+    /// [`PaduPane`] delegate for the transcript list. Observes the root, so a
+    /// content commit rebuilds rows. The working-dots pulse does not notify
+    /// this entity.
+    ///
+    /// A cached view lays this element out as a root. The list sizes itself
+    /// with `flex_1`, which only stretches inside the flex column below. That
+    /// column has to live in here: wrapping the cached view from the outside
+    /// sizes the slot, then this root collapses to the zero flex basis and
+    /// the transcript paints nothing.
+    pub(super) fn transcript_body_content(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let chat_viewport_width = self.chat_viewport_width(window);
-        // The transcript's own element sizes itself with `flex_1`, which only
-        // stretches inside a flex parent. A cached pane lays its content out
-        // as a root, so give it that parent here or its height collapses to
-        // the zero flex basis.
         div()
             .size_full()
             .flex()
             .flex_col()
             .min_h_0()
             .child(self.render_transcript(window, chat_viewport_width, cx))
+            .into_any_element()
+    }
+
+    /// [`PaduPane`] delegate for the transcript island.
+    ///
+    /// The list and the working indicator are sibling cached views. Notifying
+    /// the indicator marks this pane dirty, but this render only places the
+    /// two entities. The list stays out of `dirty_views` and replays.
+    pub(super) fn transcript_pane_content(
+        &mut self,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let show_working = self.selected_session().is_some_and(shows_working_indicator);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .child(
+                self.transcript_body
+                    .clone()
+                    .cached(StyleRefinement::default().flex_1().min_h(sp(0.0)).w_full()),
+            )
+            .when(show_working, |element| {
+                element.child(self.working_indicator.clone().cached(
+                    // py(8) + the 22px row, matching a transcript row's box.
+                    StyleRefinement::default().w_full().h(sp(38.0)).flex_none(),
+                ))
+            })
             .into_any_element()
     }
 
@@ -290,13 +344,13 @@ impl Padu {
                     .flex()
                     .flex_col()
                     .ml(if self.sidebar_visible {
-                        px(2.0)
+                        sp(2.0)
                     } else {
-                        px(8.0)
+                        sp(8.0)
                     })
-                    .mr(px(8.0))
-                    .mb(px(8.0))
-                    .rounded(px(bezel::theme::Theme::panel_radius()))
+                    .mr(sp(8.0))
+                    .mb(sp(8.0))
+                    .rounded(sp(bezel::theme::Theme::panel_radius()))
                     .bg(theme.surface)
                     .overflow_hidden()
                     .relative()
@@ -306,14 +360,14 @@ impl Padu {
                     } else {
                         self.transcript_pane
                             .clone()
-                            .cached(StyleRefinement::default().flex_1().min_h(px(0.0)).w_full())
+                            .cached(StyleRefinement::default().flex_1().min_h(sp(0.0)).w_full())
                             .into_any_element()
                     })
                     .children(permission)
                     .when(self.selected_project().is_some(), |element| {
                         element
                             .children(self.render_queued_messages(cx))
-                            .child(self.render_composer(window, cx))
+                            .child(self.composer_pane.clone())
                             .child(self.render_workspace_footer(cx))
                     }),
             )
@@ -476,8 +530,8 @@ impl Render for Padu {
             .on_action(cx.listener(Self::replace_all_matches_action))
             .on_modifiers_changed(cx.listener(Self::task_switcher_modifiers_changed))
             .capture_any_mouse_down(cx.listener(Self::navigation_mouse_down))
-            .on_mouse_move(cx.listener(Self::resize_panel_mouse_move))
-            .capture_any_mouse_up(cx.listener(Self::finish_panel_resize))
+            .on_mouse_move(cx.listener(Self::resize_mouse_move))
+            .capture_any_mouse_up(cx.listener(Self::finish_resize))
             .size_full()
             .relative()
             .flex()
@@ -517,12 +571,12 @@ impl Render for Padu {
                     .child(if notes_page {
                         self.notes_pane
                             .clone()
-                            .cached(StyleRefinement::default().flex_1().min_h(px(0.0)).w_full())
+                            .cached(StyleRefinement::default().flex_1().min_h(sp(0.0)).w_full())
                             .into_any_element()
                     } else {
                         self.board_pane
                             .clone()
-                            .cached(StyleRefinement::default().flex_1().min_h(px(0.0)).w_full())
+                            .cached(StyleRefinement::default().flex_1().min_h(sp(0.0)).w_full())
                             .into_any_element()
                     })
                     .children(toast)
@@ -543,7 +597,11 @@ impl Render for Padu {
                     .flex()
                     .flex_col()
                     .bg(theme.frosted)
-                    .child(self.render_header(window, cx))
+                    .child(
+                        self.header_pane
+                            .clone()
+                            .cached(StyleRefinement::default().w_full().h(sp(48.0)).flex_none()),
+                    )
                     .child(
                         div()
                             .id("conversation-card")
@@ -552,17 +610,17 @@ impl Render for Padu {
                             .flex()
                             .flex_col()
                             .ml(if self.sidebar_visible {
-                                px(2.0)
+                                sp(2.0)
                             } else {
-                                px(8.0)
+                                sp(8.0)
                             })
                             .mr(if self.right_panel_visible {
-                                px(2.0)
+                                sp(2.0)
                             } else {
-                                px(8.0)
+                                sp(8.0)
                             })
-                            .mb(px(8.0))
-                            .rounded(px(bezel::theme::Theme::panel_radius()))
+                            .mb(sp(8.0))
+                            .rounded(sp(bezel::theme::Theme::panel_radius()))
                             .border_1()
                             .border_color(theme.border)
                             .bg(theme.surface)
@@ -575,7 +633,7 @@ impl Render for Padu {
                                 self.transcript_pane
                                     .clone()
                                     .cached(
-                                        StyleRefinement::default().flex_1().min_h(px(0.0)).w_full(),
+                                        StyleRefinement::default().flex_1().min_h(sp(0.0)).w_full(),
                                     )
                                     .into_any_element()
                             })
@@ -583,7 +641,7 @@ impl Render for Padu {
                             .when(self.selected_project().is_some(), |element| {
                                 element
                                     .children(self.render_queued_messages(cx))
-                                    .child(self.render_composer(window, cx))
+                                    .child(self.composer_pane.clone())
                                     .child(self.render_workspace_footer(cx))
                             }),
                     )
@@ -628,6 +686,7 @@ impl Render for Padu {
                     )
                 },
             )
+            .children(self.render_selection_toolbar(cx))
             .children(command_palette)
             .children(active_dialog)
             .children(image_preview)
@@ -710,9 +769,9 @@ impl Padu {
         let dismiss = div()
             .id(SharedString::from(format!("dismiss-toast-{generation}")))
             .tab_index(0)
-            .size(px(26.0))
+            .size(sp(26.0))
             .flex_none()
-            .rounded(px(6.0))
+            .rounded(sp(6.0))
             .flex()
             .items_center()
             .justify_center()
@@ -739,27 +798,27 @@ impl Padu {
             .id(SharedString::from(format!("toast-layer-{generation}")))
             .absolute()
             .left_0()
-            .top(px(56.0))
+            .top(sp(56.0))
             .w_full()
-            .px(px(20.0))
+            .px(sp(20.0))
             .flex()
             .justify_center()
             .child(
                 div()
                     .id(SharedString::from(format!("toast-{generation}")))
                     .occlude()
-                    .max_w(px(560.0))
+                    .max_w(sp(560.0))
                     .min_w_0()
-                    .px(px(10.0))
-                    .py(px(7.0))
-                    .rounded(px(10.0))
+                    .px(sp(10.0))
+                    .py(sp(7.0))
+                    .rounded(sp(10.0))
                     .border_1()
                     .border_color(theme.border_strong)
                     .bg(theme.raised)
                     .shadow_lg()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .text_size(sp(12.5))
                     .line_height(sp(16.0))
                     .text_color(theme.text)
@@ -781,7 +840,7 @@ impl Padu {
                 Animation::new(TOAST_ANIMATION_DURATION).with_easing(ease_out_quint()),
                 |element, delta| {
                     element
-                        .top(px(48.0 + 8.0 * delta))
+                        .top(sp(48.0 + 8.0 * delta))
                         .opacity(0.4 + 0.6 * delta)
                 },
             )

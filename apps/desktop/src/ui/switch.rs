@@ -6,8 +6,10 @@ use bezel::theme::Theme;
 use bezel::ui::focus::pressable;
 use gpui::{
     AnyView, App, ElementId, Hsla, IntoElement, Refineable, RenderOnce, StyleRefinement, Styled,
-    Window, div, prelude::*, px,
+    Window, div, prelude::*,
 };
+
+use crate::theme::sp;
 
 type ToggleCallback = dyn Fn(bool, &mut Window, &mut App);
 
@@ -93,8 +95,8 @@ impl RenderOnce for Switch {
 
         let mut frame = div()
             .flex_none()
-            .w(px(32.0))
-            .h(px(18.0))
+            .w(sp(32.0))
+            .h(sp(18.0))
             .rounded_full()
             .bg(track_bg)
             .border_1()
@@ -103,9 +105,9 @@ impl RenderOnce for Switch {
             .child(
                 div()
                     .absolute()
-                    .top(px(1.0))
-                    .left(px(if self.checked { 15.0 } else { 1.0 }))
-                    .size(px(14.0))
+                    .top(sp(1.0))
+                    .left(sp(if self.checked { 15.0 } else { 1.0 }))
+                    .size(sp(14.0))
                     .rounded_full()
                     .bg(knob_bg),
             )

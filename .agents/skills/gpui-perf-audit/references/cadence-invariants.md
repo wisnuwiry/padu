@@ -26,7 +26,7 @@ Reference guide extracted from `docs/performance.md`. Every GPUI modification mu
 ### B. Pulse Clock Ticks: ≤ ~30 Hz
 - All repeating animation rides the shared self-parking clock in `src/ui/motion.rs`.
 - Never use `with_animation(...).repeat()`.
-- Expensive surfaces (transcript pane) require a stride (`spin_slow`, `pulse_lease_slow`, `Pulse::every(2)` ≈ 15 Hz).
+- Expensive surfaces require a stride (`spin_slow`, `Pulse::every(2)` ≈ 15 Hz). The working dots lease their own cached view, not the transcript list. The list's flex column lives inside that cached view.
 - Strides re-establish on every tick.
 
 ---
@@ -35,6 +35,7 @@ Reference guide extracted from `docs/performance.md`. Every GPUI modification mu
 
 - The root `Padu` view re-renders on every frame.
 - Sidebar, transcript, and right panel are `PaduPane` islands embedded with `Entity::cached`.
+- The transcript list is a nested island (`transcript_body`). The working indicator is its sibling. A pulse dirties the indicator, the outer pane, and the root; the list stays cached. The body's `size_full` flex column is inside the island, because cached contents lay out as a root.
 - Panes observe the root; updates born inside an island dirty the ancestor pane directly.
 - During 200ms panel slide (`panels_sliding()`), observer skips fan-out: sliding panel and transcript rebuild while static island replays.
 

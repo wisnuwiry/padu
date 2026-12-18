@@ -126,6 +126,8 @@ describe('slash command templates', () => {
       .toBe('$deploy production')
     expect(expandedComposerSubmission('pi', '/deploy production', commands))
       .toBe('/skill:deploy production')
+    expect(expandedComposerSubmission('piRust', '/deploy production', commands))
+      .toBe('/skill:deploy production')
   })
 })
 

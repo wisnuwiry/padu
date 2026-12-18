@@ -55,9 +55,9 @@ impl Padu {
         let on_key_action = on_click;
         div()
             .id(id)
-            .h(px(22.0))
-            .px(px(6.0))
-            .rounded(px(4.0))
+            .h(sp(22.0))
+            .px(sp(6.0))
+            .rounded(sp(4.0))
             .cursor_pointer()
             .flex()
             .items_center()
@@ -103,7 +103,7 @@ impl Padu {
             .flex()
             .items_center()
             .justify_between()
-            .gap(px(8.0))
+            .gap(sp(8.0))
             .child(
                 div()
                     .text_size(sp(12.0))
@@ -115,22 +115,22 @@ impl Padu {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(2.0))
-                    .p(px(2.0))
-                    .rounded(px(6.0))
+                    .gap(sp(2.0))
+                    .p(sp(2.0))
+                    .rounded(sp(6.0))
                     .bg(theme.inset)
                     .border_1()
                     .border_color(theme.border)
                     .child(
                         div()
                             .id(SharedString::from(format!("{field_id}-tab-edit")))
-                            .h(px(22.0))
-                            .px(px(8.0))
-                            .rounded(px(4.0))
+                            .h(sp(22.0))
+                            .px(sp(8.0))
+                            .rounded(sp(4.0))
                             .cursor_pointer()
                             .flex()
                             .items_center()
-                            .gap(px(4.0))
+                            .gap(sp(4.0))
                             .text_size(sp(11.0))
                             .font_weight(FontWeight::MEDIUM)
                             .when(!is_preview, |tab| {
@@ -168,13 +168,13 @@ impl Padu {
                     .child(
                         div()
                             .id(SharedString::from(format!("{field_id}-tab-preview")))
-                            .h(px(22.0))
-                            .px(px(8.0))
-                            .rounded(px(4.0))
+                            .h(sp(22.0))
+                            .px(sp(8.0))
+                            .rounded(sp(4.0))
                             .cursor_pointer()
                             .flex()
                             .items_center()
-                            .gap(px(4.0))
+                            .gap(sp(4.0))
                             .text_size(sp(11.0))
                             .font_weight(FontWeight::MEDIUM)
                             .when(is_preview, |tab| {
@@ -211,7 +211,7 @@ impl Padu {
                     ),
             );
 
-        let mut editor_container = div().flex().flex_col().gap(px(6.0)).child(header);
+        let mut editor_container = div().flex().flex_col().gap(sp(6.0)).child(header);
 
         if is_preview {
             let content = input.read(cx).content().to_string();
@@ -244,11 +244,11 @@ impl Padu {
                     .min_h(min_height)
                     .max_h(max_preview_height)
                     .overflow_y_scroll()
-                    .rounded(px(6.0))
+                    .rounded(sp(6.0))
                     .bg(theme.inset)
                     .border_1()
                     .border_color(theme.border)
-                    .p(px(10.0))
+                    .p(sp(10.0))
                     .when(is_empty, |s| s.text_color(theme.text_tertiary))
                     .child(rendered),
             );
@@ -265,9 +265,9 @@ impl Padu {
             let toolbar = div()
                 .flex()
                 .items_center()
-                .gap(px(3.0))
-                .p(px(2.0))
-                .rounded(px(6.0))
+                .gap(sp(3.0))
+                .p(sp(2.0))
+                .rounded(sp(6.0))
                 .bg(theme.surface)
                 .border_1()
                 .border_color(theme.border)
@@ -401,7 +401,7 @@ impl Padu {
                 div()
                     .id(SharedString::from(format!("{field_id}-edit-box")))
                     .min_h(min_height)
-                    .rounded(px(6.0))
+                    .rounded(sp(6.0))
                     .bg(theme.inset)
                     .border_1()
                     .border_color(if is_focused {
@@ -409,7 +409,7 @@ impl Padu {
                     } else {
                         theme.border
                     })
-                    .p(px(8.0))
+                    .p(sp(8.0))
                     .cursor_text()
                     .on_click(cx.listener(move |_, _, window, cx| {
                         let focus = input_focus.read(cx).focus();

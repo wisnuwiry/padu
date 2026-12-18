@@ -75,15 +75,18 @@ the loader last painted, and the clock parks when no leases remain. Never use
 `with_animation(...).repeat()` — it re-arms `request_animation_frame` every
 display frame. A view's whole subtree rebuilds per tick, so cadence is priced
 per *view*, not per animation: leases carry a stride (`spin_slow`,
-`pulse_lease_slow`, `Pulse::every(2)` ≈ 15 Hz) for loaders mounted on
-expensive surfaces — the working dots set the transcript pane's tick floor for
-the entire turn. Strides re-establish on every tick (a lease's stride resets
-after it fires); an earlier version kept the minimum stride forever, so one
-full-rate lease permanently dragged its pane back to 30 Hz.
+`Pulse::every(2)` ≈ 15 Hz) for loaders mounted on expensive surfaces. The
+working dots are a sibling cached view under the transcript list, so their
+lease repaints that bar and the list cache-hits. The list's `size_full` flex
+column lives inside that cached view: a cached view lays its contents out as
+a root, and a flex parent wrapped around the slot leaves `flex_1` at its zero
+basis. Strides re-establish on every tick (a lease's stride resets after it
+fires); an earlier version kept the minimum stride forever, so one full-rate
+lease permanently dragged its pane back to 30 Hz.
 
-The veil dissolve is a pulse-clock client like everything else: the message
-veil at full rate, the reasoning veil strided, both leasing
-`window.current_view()` so a dissolve only rebuilds the island that hosts it.
+The veil samples time when its row is built. Stream commits already rebuild
+the list, so the dissolve steps at that cadence. Leasing `window.current_view()`
+from a fading row rebuilds every visible row for the whole response.
 
 **Overlay scrollbars are the classic violator of both cadences.** A streaming
 surface moves its content every commit, so the bar sits in its reveal hold for

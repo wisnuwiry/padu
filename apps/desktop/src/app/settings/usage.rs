@@ -197,7 +197,7 @@ impl Padu {
                 |element| {
                     // These views' lists own scrolling, so the page fills
                     // the pane instead of growing it.
-                    element.flex_1().min_h_0().pb(px(16.0))
+                    element.flex_1().min_h_0().pb(sp(16.0))
                 },
             )
             .child(self.render_usage_header(range, pending, &theme, cx));
@@ -219,20 +219,20 @@ impl Padu {
             UsageViewMode::Daily => page
                 .child(
                     div()
-                        .mt(px(20.0))
+                        .mt(sp(20.0))
                         .flex()
                         .items_start()
-                        .gap(px(28.0))
+                        .gap(sp(28.0))
                         .child(self.render_usage_summary(history, &theme, cx))
                         .child(self.render_usage_chart_column(history, &theme, cx)),
                 )
                 .child(usage_metric_strip(history, &theme))
                 .child(
                     div()
-                        .mt(px(24.0))
+                        .mt(sp(24.0))
                         .flex()
                         .items_start()
-                        .gap(px(32.0))
+                        .gap(sp(32.0))
                         .child(self.render_usage_breakdown(history, &theme, cx))
                         .child(usage_quality_panel(history, &theme)),
                 ),
@@ -251,7 +251,7 @@ impl Padu {
             // What the numbers above are built from, so the totals are
             // auditable at a glance.
             div()
-                .mt(px(18.0))
+                .mt(sp(18.0))
                 .text_size(sp(12.5))
                 .text_color(theme.text_ghost)
                 .child(SharedString::from(tr!(
@@ -277,7 +277,7 @@ impl Padu {
         let monthly = self.usage_view == UsageViewMode::Monthly;
 
         let mut view_options = div()
-            .rounded(px(7.0))
+            .rounded(sp(7.0))
             .border_1()
             .border_color(theme.border_strong)
             .flex()
@@ -296,8 +296,8 @@ impl Padu {
                     )))
                     .tab_index(0)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
-                    .h(px(26.0))
-                    .px(px(11.0))
+                    .h(sp(26.0))
+                    .px(sp(11.0))
                     .flex()
                     .items_center()
                     .cursor_pointer()
@@ -333,10 +333,10 @@ impl Padu {
                     // control in this row targets 28px total — and the
                     // chip's raised-card fill would read as a pill on the
                     // page surface.
-                    .height(px(28.0))
+                    .height(28.0)
                     .background(theme.surface)
                     .selected(handle.is_open())
-                    .w(px(124.0))
+                    .w(sp(124.0))
                     .justify_between(),
                 "usage-window-selector-menu",
                 &handle,
@@ -392,10 +392,10 @@ impl Padu {
         };
 
         div()
-            .mt(px(6.0))
+            .mt(sp(6.0))
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .gap(sp(10.0))
             .child(
                 div()
                     .flex_1()
@@ -433,16 +433,16 @@ impl Padu {
         };
 
         let mut column = div()
-            .w(px(300.0))
+            .w(sp(300.0))
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(18.0))
+            .gap(sp(18.0))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(3.0))
+                    .gap(sp(3.0))
                     .child(
                         div()
                             .text_size(sp(12.5))
@@ -500,12 +500,12 @@ impl Padu {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(sp(8.0))
                             .child(icon(provider_icon(kind), 14.0, color))
                             .child(
                                 div()
@@ -525,7 +525,7 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .h(px(4.0))
+                            .h(sp(4.0))
                             .w_full()
                             .rounded_full()
                             .bg(theme.overlay_strong)
@@ -566,7 +566,7 @@ impl Padu {
     ) -> Div {
         let metric = self.usage_metric;
         let mut toggle = div()
-            .rounded(px(7.0))
+            .rounded(sp(7.0))
             .border_1()
             .border_color(theme.border_strong)
             .flex()
@@ -581,8 +581,8 @@ impl Padu {
                     .id(SharedString::from(format!("usage-metric-{label}")))
                     .tab_index(0)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
-                    .h(px(22.0))
-                    .px(px(9.0))
+                    .h(sp(22.0))
+                    .px(sp(9.0))
                     .flex()
                     .items_center()
                     .cursor_pointer()
@@ -606,14 +606,14 @@ impl Padu {
             );
         }
 
-        let mut legend = div().flex().items_center().gap(px(14.0));
+        let mut legend = div().flex().items_center().gap(sp(14.0));
         for provider in UsageProvider::ALL {
             let kind = provider_kind(provider);
             legend = legend.child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(sp(5.0))
                     .child(icon(provider_icon(kind), 12.0, provider_color(theme, kind)))
                     .child(
                         div()
@@ -627,15 +627,15 @@ impl Padu {
         let days = usage_history::enumerate_days(history.since_day, history.until_day);
         div()
             .flex_1()
-            .min_w(px(320.0))
+            .min_w(sp(320.0))
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(sp(10.0))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(12.0))
+                    .gap(sp(12.0))
                     .child(
                         div()
                             .flex_1()
@@ -655,7 +655,7 @@ impl Padu {
             .child(self.render_usage_chart(history, &days, theme, cx))
             .child(
                 div()
-                    .pl(px(CHART_GUTTER + 8.0))
+                    .pl(sp(CHART_GUTTER + 8.0))
                     .flex()
                     .justify_between()
                     .text_size(sp(12.5))
@@ -740,15 +740,15 @@ impl Padu {
 
         let mut gutter = div()
             .relative()
-            .w(px(CHART_GUTTER))
-            .h(px(CHART_HEIGHT))
+            .w(sp(CHART_GUTTER))
+            .h(sp(CHART_HEIGHT))
             .flex_none();
         for tick in &ticks {
             gutter = gutter.child(
                 div()
                     .absolute()
-                    .right(px(0.0))
-                    .top(px((to_fraction(*tick) * CHART_HEIGHT - 7.0).max(0.0)))
+                    .right(sp(0.0))
+                    .top(sp((to_fraction(*tick) * CHART_HEIGHT - 7.0).max(0.0)))
                     .text_size(sp(12.5))
                     .text_color(theme.text_tertiary)
                     .child(SharedString::from(if *tick == 0.0 {
@@ -870,8 +870,8 @@ impl Padu {
                     let x = bounds.origin.x + px(index as f32 * step);
                     window.paint_quad(fill(
                         gpui::Bounds::new(
-                            point(x, bounds.origin.y + px(CHART_PLOT_TOP)),
-                            gpui::size(px(1.0), bounds.size.height - px(CHART_PLOT_TOP)),
+                            point(x, bounds.origin.y + sx(CHART_PLOT_TOP)),
+                            gpui::size(px(1.0), bounds.size.height - sx(CHART_PLOT_TOP)),
                         ),
                         hover_color,
                     ));
@@ -883,8 +883,8 @@ impl Padu {
             .id("usage-chart-plot")
             .relative()
             .flex_1()
-            .min_w(px(0.0))
-            .h(px(CHART_HEIGHT))
+            .min_w(sp(0.0))
+            .h(sp(CHART_HEIGHT))
             .tab_index(0)
             .focus_visible(|style| style.border_1().border_color(theme.accent))
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
@@ -954,7 +954,7 @@ impl Padu {
                 },
             );
 
-        div().flex().gap(px(8.0)).child(gutter).child(plot)
+        div().flex().gap(sp(8.0)).child(gutter).child(plot)
     }
 
     /// The breakdown table with its model/day toggle.
@@ -966,7 +966,7 @@ impl Padu {
     ) -> Div {
         let breakdown = self.usage_breakdown;
         let mut toggle = div()
-            .rounded(px(7.0))
+            .rounded(sp(7.0))
             .border_1()
             .border_color(theme.border_strong)
             .flex()
@@ -981,8 +981,8 @@ impl Padu {
                     .id(SharedString::from(format!("usage-breakdown-{label}")))
                     .tab_index(0)
                     .focus_visible(|style| style.border_1().border_color(theme.accent))
-                    .h(px(22.0))
-                    .px(px(9.0))
+                    .h(sp(22.0))
+                    .px(sp(9.0))
                     .flex()
                     .items_center()
                     .cursor_pointer()
@@ -1008,15 +1008,15 @@ impl Padu {
 
         div()
             .flex_1()
-            .min_w(px(0.0))
+            .min_w(sp(0.0))
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(sp(10.0))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(12.0))
+                    .gap(sp(12.0))
                     .child(
                         div()
                             .flex_1()
@@ -1099,12 +1099,12 @@ impl Padu {
         let entity = cx.entity().downgrade();
         let body: AnyElement = if history.projects.is_empty() {
             div()
-                .px(px(20.0))
+                .px(sp(20.0))
                 .child(usage_list_empty_row(theme, tr!("usage.no_activity_window")))
                 .into_any_element()
         } else if indices.is_empty() {
             div()
-                .px(px(20.0))
+                .px(sp(20.0))
                 .child(usage_list_empty_row(theme, tr!("usage.no_projects_match")))
                 .into_any_element()
         } else {
@@ -1116,7 +1116,7 @@ impl Padu {
                 .min_h_0()
                 .relative()
                 .child(
-                    div().px(px(20.0)).size_full().child(
+                    div().px(sp(20.0)).size_full().child(
                         list(
                             self.usage_projects_list.clone(),
                             move |index, _window, cx| {
@@ -1143,22 +1143,22 @@ impl Padu {
         let bezel_theme = bezel::theme::Theme::of(cx);
         bezel_theme
             .group_box()
-            .mt(px(20.0))
+            .mt(sp(20.0))
             .flex_1()
             .min_h_0()
-            .pb(px(8.0))
+            .pb(sp(8.0))
             .flex()
             .flex_col()
             .child(
                 div()
                     .flex_none()
-                    .px(px(20.0))
-                    .py(px(13.0))
+                    .px(sp(20.0))
+                    .py(sp(13.0))
                     .border_b_1()
                     .border_color(theme.border)
                     .flex()
                     .items_center()
-                    .gap(px(16.0))
+                    .gap(sp(16.0))
                     .child(
                         div()
                             .flex_1()
@@ -1172,10 +1172,10 @@ impl Padu {
                             )
                             .child(
                                 div()
-                                    .mt(px(3.0))
+                                    .mt(sp(3.0))
                                     .flex()
                                     .items_baseline()
-                                    .gap(px(6.0))
+                                    .gap(sp(6.0))
                                     .child(
                                         div()
                                             .flex_none()
@@ -1199,7 +1199,7 @@ impl Padu {
                     .child(
                         TextField::new("usage-project-filter", self.usage_project_filter.clone())
                             .icon("icons/search.svg", 13.0)
-                            .w(px(240.0))
+                            .w(sp(240.0))
                             .flex_none(),
                     ),
             )
@@ -1223,7 +1223,7 @@ impl Padu {
         *cached = indices.to_vec();
         if old_count == 0 {
             self.usage_projects_list
-                .reset_with_uniform_height(indices.len(), px(USAGE_PROJECT_ROW_HEIGHT));
+                .reset_with_uniform_height(indices.len(), sx(USAGE_PROJECT_ROW_HEIGHT));
         } else {
             self.usage_projects_list
                 .splice(prefix..old_count, indices.len() - prefix);
@@ -1231,7 +1231,7 @@ impl Padu {
             // hint keeps the scrollbar's total height honest.
             self.usage_projects_list
                 .clone()
-                .with_uniform_item_height(px(USAGE_PROJECT_ROW_HEIGHT));
+                .with_uniform_item_height(sx(USAGE_PROJECT_ROW_HEIGHT));
         }
     }
 
@@ -1291,7 +1291,7 @@ impl Padu {
             // The list lays items out at their content size; without an
             // explicit width the row and its bars shrink-wrap the text.
             .w_full()
-            .py(px(13.0))
+            .py(sp(13.0))
             .when(!last, |element| {
                 element.border_b_1().border_color(theme.border)
             })
@@ -1301,7 +1301,7 @@ impl Padu {
                 div()
                     .flex()
                     .items_baseline()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .child(
                         div()
                             .text_size(sp(13.0))
@@ -1335,13 +1335,13 @@ impl Padu {
             )
             .child(
                 div()
-                    .mt(px(2.0))
+                    .mt(sp(2.0))
                     .text_size(sp(12.5))
                     .text_color(theme.text_tertiary)
                     .truncate()
                     .child(SharedString::from(caption_parts.join(" · "))),
             )
-            .child(div().mt(px(9.0)).child(usage_split_bar(
+            .child(div().mt(sp(9.0)).child(usage_split_bar(
                 &theme,
                 colors,
                 if peak <= 0.0 {
@@ -1354,10 +1354,10 @@ impl Padu {
             )))
             .child(
                 div()
-                    .mt(px(7.0))
+                    .mt(sp(7.0))
                     .flex()
                     .items_center()
-                    .gap(px(12.0))
+                    .gap(sp(12.0))
                     .child(usage_provider_values(&theme, &project.by_provider, by_cost))
                     .child(div().flex_1())
                     .when_some(models_control, |element, control| element.child(control)),
@@ -1383,14 +1383,14 @@ impl Padu {
         let open_models = handle.is_open().then(|| Rc::new(top_models.to_vec()));
         let trigger = div()
             .id(SharedString::from(format!("{id}-trigger")))
-            .h(px(22.0))
-            .max_w(px(300.0))
-            .px(px(6.0))
-            .rounded(px(5.0))
+            .h(sp(22.0))
+            .max_w(sp(300.0))
+            .px(sp(6.0))
+            .rounded(sp(5.0))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(5.0))
+            .gap(sp(5.0))
             .cursor_pointer()
             .text_size(sp(12.5))
             .text_color(theme.text_tertiary)
@@ -1459,15 +1459,15 @@ impl Padu {
 /// directory, or no rate table to price against.
 fn usage_notices(history: &UsageHistory, theme: &Theme) -> Div {
     let mut notice = div()
-        .mt(px(14.0))
-        .px(px(12.0))
-        .py(px(8.0))
-        .rounded(px(8.0))
+        .mt(sp(14.0))
+        .px(sp(12.0))
+        .py(sp(8.0))
+        .rounded(sp(8.0))
         .border_1()
         .border_color(theme.border)
         .flex()
         .flex_col()
-        .gap(px(3.0))
+        .gap(sp(3.0))
         .text_size(sp(12.5))
         .text_color(theme.text_tertiary);
     for error in &history.errors {
@@ -1507,22 +1507,22 @@ fn usage_chart_readout(
 
     let mut readout = div()
         .absolute()
-        .top(px(0.0))
+        .top(sp(0.0))
         .when(fraction <= 0.6, |element| element.left(relative(fraction)))
         .when(fraction > 0.6, |element| {
             element.right(relative(1.0 - fraction))
         })
-        .min_w(px(150.0))
-        .px(px(9.0))
-        .py(px(7.0))
-        .rounded(px(8.0))
+        .min_w(sp(150.0))
+        .px(sp(9.0))
+        .py(sp(7.0))
+        .rounded(sp(8.0))
         .border_1()
         .border_color(theme.border_strong)
         .bg(theme.raised)
         .shadow_md()
         .flex()
         .flex_col()
-        .gap(px(3.0))
+        .gap(sp(3.0))
         .text_size(sp(12.5))
         .child(
             div()
@@ -1538,7 +1538,7 @@ fn usage_chart_readout(
             div()
                 .flex()
                 .items_center()
-                .gap(px(10.0))
+                .gap(sp(10.0))
                 .child(icon(provider_icon(kind), 11.0, provider_color(theme, kind)))
                 .child(
                     div()
@@ -1555,13 +1555,13 @@ fn usage_chart_readout(
     }
     readout.child(
         div()
-            .mt(px(2.0))
-            .pt(px(4.0))
+            .mt(sp(2.0))
+            .pt(sp(4.0))
             .border_t_1()
             .border_color(theme.border)
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .gap(sp(10.0))
             .child(
                 div()
                     .flex_1()
@@ -1647,7 +1647,7 @@ fn usage_metric_strip(history: &UsageHistory, theme: &Theme) -> Div {
     ];
 
     let mut strip = div()
-        .mt(px(24.0))
+        .mt(sp(24.0))
         .border_t_1()
         .border_b_1()
         .border_color(theme.border)
@@ -1657,14 +1657,14 @@ fn usage_metric_strip(history: &UsageHistory, theme: &Theme) -> Div {
             div()
                 .flex_1()
                 .min_w_0()
-                .px(px(14.0))
-                .py(px(11.0))
+                .px(sp(14.0))
+                .py(sp(11.0))
                 .when(index > 0, |element| {
                     element.border_l_1().border_color(theme.border)
                 })
                 .flex()
                 .flex_col()
-                .gap(px(2.0))
+                .gap(sp(2.0))
                 .child(
                     div()
                         .text_size(sp(12.5))
@@ -1693,7 +1693,7 @@ fn usage_metric_strip(history: &UsageHistory, theme: &Theme) -> Div {
 
 fn usage_table_empty_row(theme: &Theme) -> Div {
     div()
-        .py(px(24.0))
+        .py(sp(24.0))
         .flex()
         .justify_center()
         .text_size(sp(12.5))
@@ -1704,7 +1704,7 @@ fn usage_table_empty_row(theme: &Theme) -> Div {
 /// Right-aligned numeric cell of fixed width.
 fn usage_cell(width: f32, text: String, color: Hsla) -> Div {
     div()
-        .w(px(width))
+        .w(sp(width))
         .flex_none()
         .flex()
         .justify_end()
@@ -1716,12 +1716,12 @@ fn usage_cell(width: f32, text: String, color: Hsla) -> Div {
 fn usage_model_table(history: &UsageHistory, theme: &Theme) -> Div {
     let mut table = div().flex().flex_col().text_size(sp(12.5)).child(
         div()
-            .pb(px(7.0))
+            .pb(sp(7.0))
             .border_b_1()
             .border_color(theme.border)
             .flex()
             .items_center()
-            .gap(px(12.0))
+            .gap(sp(12.0))
             .text_size(sp(12.5))
             .text_color(theme.text_tertiary)
             .child(div().flex_1().min_w_0().child(tr!("usage.model")))
@@ -1736,19 +1736,19 @@ fn usage_model_table(history: &UsageHistory, theme: &Theme) -> Div {
         let kind = provider_kind(model.provider);
         table = table.child(
             div()
-                .py(px(8.0))
+                .py(sp(8.0))
                 .border_b_1()
                 .border_color(theme.border)
                 .flex()
                 .items_center()
-                .gap(px(12.0))
+                .gap(sp(12.0))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .items_center()
-                        .gap(px(7.0))
+                        .gap(sp(7.0))
                         .child(icon(provider_icon(kind), 12.0, provider_color(theme, kind)))
                         .child(
                             div()
@@ -1777,12 +1777,12 @@ fn usage_model_table(history: &UsageHistory, theme: &Theme) -> Div {
 /// The most recent active days, newest first, with per-provider cost columns.
 fn usage_day_table(history: &UsageHistory, theme: &Theme) -> Div {
     let mut header = div()
-        .pb(px(7.0))
+        .pb(sp(7.0))
         .border_b_1()
         .border_color(theme.border)
         .flex()
         .items_center()
-        .gap(px(12.0))
+        .gap(sp(12.0))
         .text_size(sp(12.5))
         .text_color(theme.text_tertiary)
         .child(div().flex_1().min_w_0().child(tr!("usage.day")));
@@ -1803,12 +1803,12 @@ fn usage_day_table(history: &UsageHistory, theme: &Theme) -> Div {
     }
     for day in history.daily.iter().rev().take(8) {
         let mut row = div()
-            .py(px(8.0))
+            .py(sp(8.0))
             .border_b_1()
             .border_color(theme.border)
             .flex()
             .items_center()
-            .gap(px(12.0))
+            .gap(sp(12.0))
             .child(
                 div()
                     .flex_1()
@@ -1840,12 +1840,12 @@ fn usage_day_table(history: &UsageHistory, theme: &Theme) -> Div {
 fn usage_quality_panel(history: &UsageHistory, theme: &Theme) -> Div {
     let row = |label: String, value: String| {
         div()
-            .py(px(8.0))
+            .py(sp(8.0))
             .border_b_1()
             .border_color(theme.border)
             .flex()
             .items_center()
-            .gap(px(12.0))
+            .gap(sp(12.0))
             .text_size(sp(12.5))
             .child(div().flex_1().text_color(theme.text_secondary).child(label))
             .child(
@@ -1855,11 +1855,11 @@ fn usage_quality_panel(history: &UsageHistory, theme: &Theme) -> Div {
             )
     };
     div()
-        .w(px(240.0))
+        .w(sp(240.0))
         .flex_none()
         .flex()
         .flex_col()
-        .gap(px(10.0))
+        .gap(sp(10.0))
         .child(
             div()
                 .text_size(sp(12.5))
@@ -1900,15 +1900,15 @@ fn usage_quality_panel(history: &UsageHistory, theme: &Theme) -> Div {
 fn usage_skeleton(view: UsageViewMode, theme: &Theme) -> AnyElement {
     let bar = |width: f32, height: f32| {
         div()
-            .h(px(height))
-            .w(px(width))
+            .h(sp(height))
+            .w(sp(width))
             .flex_none()
-            .rounded(px(height / 2.0))
+            .rounded(sp(height / 2.0))
             .bg(theme.overlay_strong)
     };
     let track = || {
         div()
-            .h(px(4.0))
+            .h(sp(4.0))
             .w_full()
             .flex_none()
             .rounded_full()
@@ -1921,7 +1921,7 @@ fn usage_skeleton(view: UsageViewMode, theme: &Theme) -> AnyElement {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(7.0))
+                    .gap(sp(7.0))
                     .child(
                         div()
                             .flex()
@@ -1934,22 +1934,22 @@ fn usage_skeleton(view: UsageViewMode, theme: &Theme) -> AnyElement {
                     .child(bar(150.0, 8.0))
             };
             div()
-                .mt(px(20.0))
+                .mt(sp(20.0))
                 .flex()
                 .items_start()
-                .gap(px(28.0))
+                .gap(sp(28.0))
                 .child(
                     div()
-                        .w(px(300.0))
+                        .w(sp(300.0))
                         .flex_none()
                         .flex()
                         .flex_col()
-                        .gap(px(18.0))
+                        .gap(sp(18.0))
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(6.0))
+                                .gap(sp(6.0))
                                 .child(bar(96.0, 9.0))
                                 .child(bar(150.0, 26.0))
                                 .child(bar(180.0, 9.0)),
@@ -1960,10 +1960,10 @@ fn usage_skeleton(view: UsageViewMode, theme: &Theme) -> AnyElement {
                 .child(
                     div()
                         .flex_1()
-                        .min_w(px(320.0))
+                        .min_w(sp(320.0))
                         .flex()
                         .flex_col()
-                        .gap(px(10.0))
+                        .gap(sp(10.0))
                         .child(
                             div()
                                 .flex()
@@ -1974,9 +1974,9 @@ fn usage_skeleton(view: UsageViewMode, theme: &Theme) -> AnyElement {
                         )
                         .child(
                             div()
-                                .h(px(CHART_HEIGHT))
+                                .h(sp(CHART_HEIGHT))
                                 .w_full()
-                                .rounded(px(8.0))
+                                .rounded(sp(8.0))
                                 .bg(theme.overlay),
                         )
                         .child(
@@ -1993,10 +1993,10 @@ fn usage_skeleton(view: UsageViewMode, theme: &Theme) -> AnyElement {
         UsageViewMode::Monthly | UsageViewMode::Projects => {
             let row = || {
                 div()
-                    .py(px(13.0))
+                    .py(sp(13.0))
                     .flex()
                     .flex_col()
-                    .gap(px(7.0))
+                    .gap(sp(7.0))
                     .child(
                         div()
                             .flex()
@@ -2009,34 +2009,34 @@ fn usage_skeleton(view: UsageViewMode, theme: &Theme) -> AnyElement {
                     .child(track())
             };
             let mut card = div()
-                .mt(px(20.0))
-                .px(px(20.0))
-                .rounded(px(Theme::surface_radius()))
+                .mt(sp(20.0))
+                .px(sp(20.0))
+                .rounded(sp(Theme::surface_radius()))
                 .bg(theme.raised)
                 .flex()
                 .flex_col()
                 .child(
                     div()
-                        .py(px(13.0))
+                        .py(sp(13.0))
                         .flex()
                         .items_center()
-                        .gap(px(16.0))
+                        .gap(sp(16.0))
                         .child(
                             div()
                                 .flex_1()
                                 .flex()
                                 .flex_col()
-                                .gap(px(5.0))
+                                .gap(sp(5.0))
                                 .child(bar(90.0, 12.0))
                                 .child(bar(170.0, 8.0)),
                         )
                         .when(view == UsageViewMode::Projects, |element| {
                             element.child(
                                 div()
-                                    .h(px(26.0))
-                                    .w(px(240.0))
+                                    .h(sp(26.0))
+                                    .w(sp(240.0))
                                     .flex_none()
-                                    .rounded(px(7.0))
+                                    .rounded(sp(7.0))
                                     .bg(theme.overlay_strong),
                             )
                         }),
@@ -2097,13 +2097,13 @@ fn usage_value_label(cost_usd: f64, total_tokens: u64, by_cost: bool) -> String 
 /// hairline spans the full card width.
 fn usage_list_header(theme: &Theme, title: String, caption: String, total: String) -> Div {
     div()
-        .px(px(20.0))
-        .py(px(13.0))
+        .px(sp(20.0))
+        .py(sp(13.0))
         .border_b_1()
         .border_color(theme.border)
         .flex()
         .items_center()
-        .gap(px(16.0))
+        .gap(sp(16.0))
         .child(
             div()
                 .flex_1()
@@ -2117,7 +2117,7 @@ fn usage_list_header(theme: &Theme, title: String, caption: String, total: Strin
                 )
                 .child(
                     div()
-                        .mt(px(3.0))
+                        .mt(sp(3.0))
                         .truncate()
                         .text_size(sp(12.5))
                         .text_color(theme.text_tertiary)
@@ -2136,7 +2136,7 @@ fn usage_list_header(theme: &Theme, title: String, caption: String, total: Strin
 
 fn usage_list_empty_row(theme: &Theme, message: String) -> Div {
     div()
-        .py(px(24.0))
+        .py(sp(24.0))
         .flex()
         .justify_center()
         .text_size(sp(12.5))
@@ -2183,7 +2183,7 @@ fn usage_split_bar(
         }
     }
     div()
-        .h(px(4.0))
+        .h(sp(4.0))
         .w_full()
         .rounded_full()
         .bg(theme.overlay)
@@ -2201,7 +2201,7 @@ fn usage_provider_value(entry: &ProviderDay, by_cost: bool) -> f64 {
 /// Per-provider amounts with their marks, skipping providers absent from
 /// the row.
 fn usage_provider_values(theme: &Theme, by_provider: &[ProviderDay; 2], by_cost: bool) -> Div {
-    let mut row = div().flex().items_center().gap(px(14.0));
+    let mut row = div().flex().items_center().gap(sp(14.0));
     for provider in UsageProvider::ALL {
         let entry = by_provider[provider.index()];
         if entry.total_tokens == 0 && entry.cost_usd <= 0.0 {
@@ -2212,7 +2212,7 @@ fn usage_provider_values(theme: &Theme, by_provider: &[ProviderDay; 2], by_cost:
             div()
                 .flex()
                 .items_center()
-                .gap(px(5.0))
+                .gap(sp(5.0))
                 .child(icon(provider_icon(kind), 11.0, provider_color(theme, kind)))
                 .child(
                     div()
@@ -2262,22 +2262,22 @@ fn usage_models_menu_items(top_models: Rc<Vec<(String, f64)>>, total_cost: f64) 
             let theme = Theme::current(cx);
             let mut rows = div()
                 .id("usage-models-scroll")
-                .w(px(288.0))
-                .max_h(px(320.0))
+                .w(sp(288.0))
+                .max_h(sp(320.0))
                 .overflow_y_scroll()
                 .flex()
                 .flex_col();
             for (index, (name, cost_usd)) in top_models.iter().enumerate() {
                 rows = rows.child(
                     div()
-                        .min_h(px(34.0))
-                        .py(px(6.0))
+                        .min_h(sp(34.0))
+                        .py(sp(6.0))
                         .when(index > 0, |element| {
                             element.border_t_1().border_color(theme.border)
                         })
                         .flex()
                         .items_center()
-                        .gap(px(14.0))
+                        .gap(sp(14.0))
                         .child(
                             div()
                                 .flex_1()
@@ -2377,8 +2377,8 @@ fn usage_month_strip(
             }
         },
     )
-    .w(px(168.0))
-    .h(px(20.0))
+    .w(sp(168.0))
+    .h(sp(20.0))
 }
 
 /// The statement: one row per calendar month, newest first, from the current
@@ -2420,7 +2420,7 @@ fn usage_month_list(
         .fold(0.0_f64, f64::max);
     let current_month = usage_history::first_of_month(history.until_day);
 
-    let mut rows = div().px(px(20.0)).flex().flex_col();
+    let mut rows = div().px(sp(20.0)).flex().flex_col();
     if let Some(earliest) = history.months.first().map(|month| month.first_day) {
         let months = usage_history::enumerate_months(earliest, history.until_day);
         let count = months.len();
@@ -2461,10 +2461,10 @@ fn usage_month_list(
     let bezel_theme = bezel::theme::Theme::of(cx);
     bezel_theme
         .group_box()
-        .mt(px(20.0))
+        .mt(sp(20.0))
         .flex_1()
         .min_h_0()
-        .pb(px(8.0))
+        .pb(sp(8.0))
         .flex()
         .flex_col()
         .child(
@@ -2518,7 +2518,7 @@ fn usage_month_row(
         month.total_tokens as f64
     };
     div()
-        .py(px(13.0))
+        .py(sp(13.0))
         .when(!last, |element| {
             element.border_b_1().border_color(theme.border)
         })
@@ -2528,7 +2528,7 @@ fn usage_month_row(
             div()
                 .flex()
                 .items_baseline()
-                .gap(px(8.0))
+                .gap(sp(8.0))
                 .child(
                     div()
                         .text_size(sp(13.0))
@@ -2560,10 +2560,10 @@ fn usage_month_row(
         )
         .child(
             div()
-                .mt(px(2.0))
+                .mt(sp(2.0))
                 .flex()
                 .items_end()
-                .gap(px(12.0))
+                .gap(sp(12.0))
                 .child(
                     div()
                         .flex_1()
@@ -2586,7 +2586,7 @@ fn usage_month_row(
                     colors,
                 )),
         )
-        .child(div().mt(px(9.0)).child(usage_split_bar(
+        .child(div().mt(sp(9.0)).child(usage_split_bar(
             theme,
             colors,
             if peak <= 0.0 {
@@ -2599,10 +2599,10 @@ fn usage_month_row(
         )))
         .child(
             div()
-                .mt(px(7.0))
+                .mt(sp(7.0))
                 .flex()
                 .items_center()
-                .gap(px(12.0))
+                .gap(sp(12.0))
                 .child(usage_provider_values(theme, &month.by_provider, by_cost))
                 .child(div().flex_1())
                 .when_some(models_control, |element, control| element.child(control)),
@@ -2613,13 +2613,13 @@ fn usage_month_row(
 /// statement's timeline has no silent holes.
 fn usage_empty_month_row(theme: &Theme, first_day: NaiveDate, last: bool) -> Div {
     div()
-        .py(px(11.0))
+        .py(sp(11.0))
         .when(!last, |element| {
             element.border_b_1().border_color(theme.border)
         })
         .flex()
         .items_baseline()
-        .gap(px(8.0))
+        .gap(sp(8.0))
         .child(
             div()
                 .text_size(sp(12.5))

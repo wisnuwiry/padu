@@ -421,6 +421,14 @@ settings.code: Kode
 settings.code_description: Opsi tampilan kode di editor, diff, blok kode, dan output alat
 settings.code_font_size: Ukuran font kode
 settings.code_font_size_description: Ukuran teks di editor berkas, diff, blok kode, dan output alat
+settings.chat_content_width: Lebar konten obrolan
+settings.chat_content_width_description: Lebar pesan dan composer sebagai persentase dari area obrolan
+settings.chat_line_height: Tinggi baris obrolan
+settings.chat_line_height_description: Jarak antarbaris teks pesan sebagai kelipatan ukuran font
+settings.chat_paragraph_spacing: Jarak antarpraf
+settings.chat_paragraph_spacing_description: Jarak vertikal antara paragraf dan blok di dalam pesan
+settings.fold_transcript_work: Lipat proses di tengah
+settings.fold_transcript_work_description: Pikiran, perintah, dan teks yang ditulis di antaranya dilipat ke "Bekerja selama". Saat dimatikan, konten itu tetap berurutan.
 settings.code_word_wrap: Bungkus baris
 settings.code_word_wrap_description: Bungkus baris panjang alih-alih menggulir secara horizontal
 settings.theme_system: Sistem
@@ -562,6 +570,15 @@ sidebar.options: Opsi bilah sisi
 sidebar.grouping: Pengelompokan
 sidebar.grouping_project: Proyek
 sidebar.grouping_updated: Diperbarui
+sidebar.grouping_status: Status
+sidebar.status_needs_you: Perlu kamu
+sidebar.status_running: Berjalan
+sidebar.status_unread: Belum dilihat
+sidebar.status_reviewed: Sudah dilihat
+sidebar.preview_lines: Baris pratinjau
+sidebar.preview_lines_n: "%{count} baris"
+sidebar.preview_you: "Anda:"
+sidebar.preview_agent: "AI:"
 sidebar.ordering: Urutan
 sidebar.ordering_newest: Terbaru dulu
 sidebar.ordering_oldest: Terlama dulu
@@ -577,6 +594,7 @@ sidebar.minutes_ago: "%{count}m"
 sidebar.hours_ago: "%{count}j"
 sidebar.days_ago: "%{count}h"
 sidebar.unknown_project: Proyek tidak dikenal
+sidebar.new_task_in_project: Tugas baru di proyek ini
 sidebar.close: Tutup bilah sisi
 sidebar.hide: Sembunyikan bilah sisi
 sidebar.open: Buka bilah sisi
@@ -611,6 +629,9 @@ common.copied: Disalin
 common.copy_message: Salin pesan
 common.copy_message_title: Salin Pesan
 common.copy_selection: Salin Pilihan
+common.quote_selection: Kutip
+common.quote_to_composer: Kutip ke Komposer
+common.resize_composer: Ubah tinggi komposer
 common.copy_to_composer: Salin ke Komposer
 common.copy_code: Salin Kode
 common.cancel: Batal
@@ -1505,6 +1526,22 @@ usage.resets_in_minutes: Diatur ulang dalam %{count} mnt
 usage.resets_in_hours: Diatur ulang dalam %{count} jam
 usage.resets_in_hours_minutes: Diatur ulang dalam %{hours} jam %{minutes} mnt
 usage.resets_date: Diatur ulang %{date}
+usage.included_quota: Termasuk
+usage.auto_bucket: Auto
+usage.api_bucket: API
+usage.quota_remaining: Sisa %{percent}
+usage.quota_auto: Auto %{percent}
+usage.quota_api: API %{percent}
+usage.quota_refresh: Segarkan kuota
+usage.quota_resets_short: Diatur ulang %{when}
+usage.quota_cached: Tersimpan
+usage.quota_unavailable: Paket ini tidak melaporkan kuota
+usage.quota_no_included: Tidak ada data kuota termasuk
+usage.quota_on_demand_remaining: On-demand sisa %{remaining} / %{limit}
+usage.quota_on_demand_unlimited_used: On-demand terpakai %{used} (tanpa batas pribadi)
+usage.quota_on_demand_unlimited: On-demand tidak punya batas pribadi
+usage.quota_on_demand_disabled_used: On-demand nonaktif (%{used} terpakai)
+usage.quota_on_demand_disabled: On-demand nonaktif
 usage_error.signin_cannot_read: Masuk %{provider} tidak dapat membaca penggunaan (HTTP %{status}). Menjalankan putaran %{provider} akan menyegarkannya
 usage_error.rate_limited: Endpoint penggunaan sedang terkena batas laju (rate limited)
 usage_error.http_status: Endpoint penggunaan merespons HTTP %{status}
@@ -1522,6 +1559,8 @@ usage_error.start_grok_reader: Gagal memulai pembaca probe Grok
 usage_error.grok_billing_timeout: Grok tidak menjawab permintaan penagihan tepat waktu
 usage_error.grok_answered: "Grok menjawab: %{error}"
 usage_error.grok_no_billing_data: Grok tidak melaporkan data penagihan; jalankan `grok` untuk masuk
+usage_error.cursor_not_signed_in: Cursor belum masuk; jalankan `cursor-agent login`
+usage_error.cursor_auth_rejected: Masuk Cursor ditolak (HTTP %{status})
 usage_error.claude_credentials_missing: Tidak ada kredensial Claude Code di keychain atau ~/.claude
 usage_error.run_security: Gagal menjalankan /usr/bin/security
 usage_error.keychain_item_missing: Keychain tidak memiliki item %{service}
@@ -1587,6 +1626,8 @@ sidebar.archive: Arsipkan
 session.pin: Sematkan
 session.unpin: Lepas sematan
 session.archive: Arsipkan
+session.copy_task_link: Salin tautan tugas
+session.task_link_copied: Tautan tugas disalin
 errors.update_task: "Tidak dapat memperbarui tugas: %{error}"
 host.transport: Transport
 host.transport_default: Default

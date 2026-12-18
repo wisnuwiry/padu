@@ -3,4 +3,4 @@
 /**
  * How the sidebar groups task history.
  */
-export type SidebarGrouping = "project" | "updated";
+export type SidebarGrouping = "project" | "updated" | "status";

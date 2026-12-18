@@ -30,7 +30,7 @@ impl Padu {
             cx.notify();
         }));
 
-        let mut rows = div().mt(px(4.0)).flex().flex_col();
+        let mut rows = div().mt(sp(4.0)).flex().flex_col();
         let order = self.profile_row_order();
         let provider_count = order.len();
         for (index, kind) in order.into_iter().enumerate() {
@@ -146,14 +146,14 @@ impl Padu {
             let header = div()
                 .flex()
                 .items_center()
-                .gap(px(10.0))
+                .gap(sp(10.0))
                 .child(
                     div()
                         .relative()
-                        .w(px(30.0))
-                        .h(px(30.0))
+                        .w(sp(30.0))
+                        .h(sp(30.0))
                         .flex_none()
-                        .rounded(px(7.0))
+                        .rounded(sp(7.0))
                         .bg(theme.overlay)
                         .flex()
                         .items_center()
@@ -166,10 +166,10 @@ impl Padu {
                         .child(
                             div()
                                 .absolute()
-                                .bottom(px(-2.0))
-                                .right(px(-2.0))
-                                .w(px(10.0))
-                                .h(px(10.0))
+                                .bottom(sp(-2.0))
+                                .right(sp(-2.0))
+                                .w(sp(10.0))
+                                .h(sp(10.0))
                                 .rounded_full()
                                 .border_2()
                                 .border_color(theme.raised)
@@ -184,7 +184,7 @@ impl Padu {
                             div()
                                 .flex()
                                 .items_baseline()
-                                .gap(px(7.0))
+                                .gap(sp(7.0))
                                 .child(
                                     div()
                                         .text_size(sp(12.5))
@@ -208,7 +208,7 @@ impl Padu {
                         )
                         .child(
                             div()
-                                .mt(px(3.0))
+                                .mt(sp(3.0))
                                 .text_size(sp(12.5))
                                 .text_color(theme.text_tertiary)
                                 .child(detail),
@@ -220,10 +220,10 @@ impl Padu {
             rows = rows.child(
                 div()
                     .id(SharedString::from(format!("provider-row-{}", kind.id())))
-                    .py(px(11.0))
-                    .px(px(6.0))
-                    .mx(px(-6.0))
-                    .rounded(px(control_radius))
+                    .py(sp(11.0))
+                    .px(sp(6.0))
+                    .mx(sp(-6.0))
+                    .rounded(sp(control_radius))
                     .flex()
                     .flex_col()
                     .when(index + 1 != provider_count, |element| {
@@ -238,15 +238,15 @@ impl Padu {
 
         bezel::theme::Theme::of(cx)
             .group_box()
-            .mt(px(20.0))
+            .mt(sp(20.0))
             .w_full()
-            .px(px(20.0))
-            .py(px(16.0))
+            .px(sp(20.0))
+            .py(sp(16.0))
             .child(
                 div()
                     .flex()
                     .items_start()
-                    .gap(px(20.0))
+                    .gap(sp(20.0))
                     .child(
                         div()
                             .flex_1()
@@ -260,7 +260,7 @@ impl Padu {
                             )
                             .child(
                                 div()
-                                    .mt(px(5.0))
+                                    .mt(sp(5.0))
                                     .text_size(sp(12.5))
                                     .line_height(sp(18.0))
                                     .text_color(theme.text_secondary)
@@ -273,7 +273,7 @@ impl Padu {
                             .flex()
                             .flex_col()
                             .items_end()
-                            .gap(px(6.0))
+                            .gap(sp(6.0))
                             .child(refresh)
                             .when_some(checked_label, |element, label| {
                                 element.child(
@@ -604,11 +604,11 @@ impl Padu {
         }));
 
         div()
-            .mt(px(10.0))
-            .pl(px(42.0))
+            .mt(sp(10.0))
+            .pl(sp(42.0))
             .flex()
             .flex_col()
-            .gap(px(5.0))
+            .gap(sp(5.0))
             .child(
                 div()
                     .text_size(sp(12.5))
@@ -628,10 +628,10 @@ impl Padu {
             )
             .child(
                 div()
-                    .mt(px(3.0))
+                    .mt(sp(3.0))
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .when(kind == ProviderKind::Agy && !installed, |element| {
                         element.child(self.render_agy_install_control(&theme, cx))
                     })
@@ -641,7 +641,7 @@ impl Padu {
                             self.provider_path_input.clone(),
                         )
                         .flex_1()
-                        .max_w(px(430.0)),
+                        .max_w(sp(430.0)),
                     )
                     .when(override_value.is_some(), |element| element.child(reset)),
             )
@@ -767,7 +767,7 @@ impl Padu {
     }
 
     fn render_agy_expanded_controls(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let mut controls = div().mt(px(6.0)).flex().items_center().gap(px(6.0));
+        let mut controls = div().mt(sp(6.0)).flex().items_center().gap(sp(6.0));
 
         controls = controls.child(self.render_agy_auth_control(theme, cx));
 

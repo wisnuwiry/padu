@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::{AgentSession, Project};
+use crate::model::{AgentSession, Project, SessionStatus};
 
 /// Canonical recent-window for project grouping: sessions older than this are
 /// paginated behind "show more". Unifies the previous desktop (3 days) and web
@@ -42,6 +42,9 @@ pub enum SidebarGrouping {
     #[default]
     Project,
     Updated,
+    /// Needs you, running, to review, and reviewed. Pinned tasks stay in the
+    /// leading pinned group, as they do in the other groupings.
+    Status,
 }
 
 /// Direction of task history inside the current grouping.
@@ -95,6 +98,10 @@ pub enum SidebarGroupKind {
     Updated,
     Project,
     Projectless,
+    NeedsYou,
+    Running,
+    Unread,
+    Reviewed,
 }
 
 /// One group in the sidebar view: the daemon owns ordering, membership, and
@@ -257,6 +264,12 @@ pub fn build_sidebar_groups(
     }
 
     match grouping {
+        // The pinned group was already pushed. Status buckets only the rest,
+        // so a pinned task is not listed twice.
+        SidebarGrouping::Status => {
+            groups.extend(status_groups(&unpinned, ordering, revealed_older));
+            return groups;
+        }
         SidebarGrouping::Updated => {
             let mut buckets: [Vec<Uuid>; 6] = std::array::from_fn(|_| Vec::new());
             for session in unpinned {
@@ -338,6 +351,76 @@ pub fn build_sidebar_groups(
     groups
 }
 
+const STATUS_GROUP_ORDER: [SidebarGroupKind; 4] = [
+    SidebarGroupKind::NeedsYou,
+    SidebarGroupKind::Running,
+    SidebarGroupKind::Unread,
+    SidebarGroupKind::Reviewed,
+];
+
+pub fn status_group_kind(session: &AgentSession) -> SidebarGroupKind {
+    match session.status {
+        SessionStatus::Waiting => SidebarGroupKind::NeedsYou,
+        SessionStatus::Connecting | SessionStatus::Working => SidebarGroupKind::Running,
+        SessionStatus::Idle | SessionStatus::Failed if session.needs_review() => {
+            SidebarGroupKind::Unread
+        }
+        SessionStatus::Idle | SessionStatus::Failed => SidebarGroupKind::Reviewed,
+    }
+}
+
+fn status_groups(
+    sessions: &[&AgentSession],
+    ordering: SidebarOrdering,
+    revealed_older: &HashMap<String, u32>,
+) -> Vec<SidebarGroupView> {
+    let mut buckets: [Vec<Uuid>; 4] = std::array::from_fn(|_| Vec::new());
+    for session in sessions {
+        let index = STATUS_GROUP_ORDER
+            .iter()
+            .position(|kind| *kind == status_group_kind(session))
+            .unwrap_or(3);
+        buckets[index].push(session.id);
+    }
+    let mut order = STATUS_GROUP_ORDER;
+    if ordering == SidebarOrdering::Oldest {
+        order.reverse();
+    }
+    let mut groups = Vec::new();
+    for kind in order {
+        let index = STATUS_GROUP_ORDER
+            .iter()
+            .position(|candidate| *candidate == kind)
+            .unwrap_or(0);
+        let ids = std::mem::take(&mut buckets[index]);
+        if ids.is_empty() {
+            continue;
+        }
+        let id = sidebar_group_id(kind, None, None);
+        let (session_ids, has_more) = if kind == SidebarGroupKind::Reviewed {
+            let revealed = revealed_older.get(&id).copied().unwrap_or(0) as usize;
+            paginate_reviewed(&ids, revealed)
+        } else {
+            (ids, false)
+        };
+        groups.push(SidebarGroupView {
+            id,
+            kind,
+            date_group: None,
+            project_id: None,
+            session_ids,
+            has_more,
+        });
+    }
+    groups
+}
+
+fn paginate_reviewed(sessions: &[Uuid], revealed_older: usize) -> (Vec<Uuid>, bool) {
+    let budget = (SIDEBAR_PROJECT_REVEAL_BATCH as usize).saturating_add(revealed_older);
+    let visible = sessions.iter().copied().take(budget).collect::<Vec<_>>();
+    (visible, sessions.len() > budget)
+}
+
 fn paginate_project_sessions(
     sessions: &[Uuid],
     timestamps: &HashMap<Uuid, u64>,
@@ -391,6 +474,10 @@ pub fn sidebar_group_id(
             None => "projectless".to_owned(),
         },
         SidebarGroupKind::Projectless => "projectless".to_owned(),
+        SidebarGroupKind::NeedsYou => "needs-you".to_owned(),
+        SidebarGroupKind::Running => "running".to_owned(),
+        SidebarGroupKind::Unread => "unread".to_owned(),
+        SidebarGroupKind::Reviewed => "reviewed".to_owned(),
     }
 }
 
@@ -627,5 +714,85 @@ mod tests {
             2 + SIDEBAR_PROJECT_MIN_VISIBLE_SESSIONS
         );
         assert!(group.has_more);
+    }
+
+    #[test]
+    fn groups_sessions_by_status_and_pages_reviewed() {
+        let today = NaiveDate::from_ymd_opt(2026, 8, 12).unwrap();
+        let mut waiting = session_at(10);
+        waiting.status = SessionStatus::Waiting;
+        waiting.last_reply_at = Some(10);
+        let mut working = session_at(20);
+        working.status = SessionStatus::Working;
+        working.last_reply_at = Some(20);
+        let working_id = working.id;
+        let mut pinned = session_at(50);
+        pinned.last_reply_at = Some(50);
+        pinned.last_seen_reply_at = Some(50);
+        pinned.pinned_at = Some(50);
+        let pinned_id = pinned.id;
+        let mut unread = session_at(30);
+        unread.last_reply_at = Some(30);
+        let unread_id = unread.id;
+        let mut seen = session_at(40);
+        seen.last_reply_at = Some(40);
+        seen.last_seen_reply_at = Some(40);
+        let seen_id = seen.id;
+        let mut older = session_at(5);
+        older.last_reply_at = Some(5);
+        older.last_seen_reply_at = Some(5);
+        let sessions = vec![waiting, working, pinned, unread, seen, older];
+
+        let groups = build_sidebar_groups(
+            &[],
+            &sessions,
+            SidebarGrouping::Status,
+            SidebarOrdering::Newest,
+            today,
+            100,
+            0,
+            &HashMap::new(),
+        );
+        let kinds = groups.iter().map(|group| group.kind).collect::<Vec<_>>();
+        assert_eq!(
+            kinds,
+            vec![
+                SidebarGroupKind::Pinned,
+                SidebarGroupKind::NeedsYou,
+                SidebarGroupKind::Running,
+                SidebarGroupKind::Unread,
+                SidebarGroupKind::Reviewed,
+            ]
+        );
+        assert_eq!(groups[0].session_ids, vec![pinned_id]);
+        assert_eq!(groups[2].session_ids, vec![working_id]);
+        assert_eq!(groups[3].session_ids, vec![unread_id]);
+        assert_eq!(groups[4].session_ids[0], seen_id);
+        assert!(!groups[4].has_more);
+
+        let mut reviewed = Vec::new();
+        for index in 0..40u64 {
+            let mut session = session_at(index + 1);
+            session.last_reply_at = Some(index + 1);
+            session.last_seen_reply_at = Some(index + 1);
+            reviewed.push(session);
+        }
+        let groups = build_sidebar_groups(
+            &[],
+            &reviewed,
+            SidebarGrouping::Status,
+            SidebarOrdering::Newest,
+            today,
+            100,
+            0,
+            &HashMap::new(),
+        );
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].kind, SidebarGroupKind::Reviewed);
+        assert_eq!(
+            groups[0].session_ids.len(),
+            SIDEBAR_PROJECT_REVEAL_BATCH as usize
+        );
+        assert!(groups[0].has_more);
     }
 }

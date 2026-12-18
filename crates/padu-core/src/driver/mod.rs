@@ -17,6 +17,7 @@ mod title_refresh;
 pub(crate) use acp::catalog_agent;
 pub(crate) use acp_agy::discover_agy_models;
 pub use acp_agy::{agy_account_label, agy_auth_status, authenticate_agy, logout_agy};
+pub(crate) use pi::configure_pi_rust_environment;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -222,6 +223,9 @@ pub fn start_local(
             Arc::new(command_code::CommandCodeDriver::start(options, events)?)
         }
         ProviderKind::Pi => Arc::new(pi::PiDriver::start(pi::PiFlavor::Pi, options, events)?),
+        ProviderKind::PiRust => {
+            Arc::new(pi::PiDriver::start(pi::PiFlavor::PiRust, options, events)?)
+        }
         ProviderKind::OhMyPi => {
             Arc::new(pi::PiDriver::start(pi::PiFlavor::OhMyPi, options, events)?)
         }

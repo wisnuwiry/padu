@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, FontWeight, Hsla, KeyDownEvent, MouseButton,
-    Pixels, SharedString, Stateful, Window, div, px,
+    SharedString, Stateful, Window, div,
 };
 
 use crate::theme::{Theme, sp};
@@ -39,7 +39,7 @@ pub fn dialog_backdrop<V: 'static>(
         .inset_0()
         .occlude()
         .bg(dialog_scrim_color(theme))
-        .p(px(24.0))
+        .p(sp(24.0))
         .flex()
         .items_center()
         .justify_center()
@@ -58,20 +58,21 @@ pub fn dialog_backdrop<V: 'static>(
 }
 
 /// Standard modal card container with keyboard traversal support.
-pub fn dialog_card(id: impl Into<ElementId>, theme: &Theme, width: Pixels) -> Stateful<gpui::Div> {
+pub fn dialog_card(id: impl Into<ElementId>, theme: &Theme, width: f32) -> Stateful<gpui::Div> {
     bezel::ui::focus::traversal(div())
         .id(id)
         .tab_group()
-        .w(width)
-        .rounded(px(bezel::theme::Theme::panel_radius()))
+        .w(sp(width))
+        .max_w(gpui::relative(0.92))
+        .rounded(sp(bezel::theme::Theme::panel_radius()))
         .bg(theme.surface)
         .border_1()
         .border_color(theme.border_strong)
         .shadow_xl()
         .flex()
         .flex_col()
-        .p(px(20.0))
-        .gap(px(14.0))
+        .p(sp(20.0))
+        .gap(sp(14.0))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
@@ -153,17 +154,17 @@ pub fn render_confirm_dialog_card<V: 'static>(
         confirm_button = confirm_button.track_focus(focus);
     }
 
-    let card = dialog_card(id, theme, px(420.0))
+    let card = dialog_card(id, theme, 420.0)
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(10.0))
+                .gap(sp(10.0))
                 .when_some(icon_name, |header, name| {
                     header.child(
                         div()
-                            .size(px(32.0))
-                            .rounded(px(8.0))
+                            .size(sp(32.0))
+                            .rounded(sp(8.0))
                             .bg(icon_bg)
                             .flex()
                             .items_center()
@@ -191,8 +192,8 @@ pub fn render_confirm_dialog_card<V: 'static>(
                 .flex()
                 .items_center()
                 .justify_end()
-                .gap(px(8.0))
-                .pt(px(6.0))
+                .gap(sp(8.0))
+                .pt(sp(6.0))
                 .child(cancel_button)
                 .child(confirm_button),
         )

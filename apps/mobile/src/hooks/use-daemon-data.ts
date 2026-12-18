@@ -10,6 +10,7 @@ import {
   daemonKeys,
   fetchSidebarGroups,
   hydrateSession,
+  inspectBranches,
   loadDaemonSettings,
   loadTaskState,
   probeProvider,
@@ -39,6 +40,7 @@ const PROVIDERS: ProviderKind[] = [
   'fx',
   'ohMyPi',
   'pi',
+  'piRust',
 ];
 
 export function useTaskState() {
@@ -258,6 +260,27 @@ export function useProviderCatalog() {
     isPending: settings.isPending || queries.some((query) => query.isPending && query.fetchStatus !== 'idle'),
     error: settings.error,
   };
+}
+
+/** Current branch for each local project path. Shares the composer query cache. */
+export function useProjectBranchLabels(paths: readonly string[]) {
+  const { activeProfile, client, phase } = useDaemon();
+  const profileId = activeProfile?.id ?? 'disconnected';
+  const queries = useQueries({
+    queries: paths.map((cwd) => ({
+      queryKey: daemonKeys.branches(profileId, cwd),
+      queryFn: () => inspectBranches(requireClient(client), cwd),
+      enabled: phase === 'connected' && Boolean(client && cwd),
+      staleTime: 30_000,
+    })),
+  });
+  const labels = new Map<string, string>();
+  paths.forEach((cwd, index) => {
+    const snapshot = queries[index]?.data;
+    const branch = snapshot?.current || snapshot?.detached_head;
+    if (branch) labels.set(cwd, branch);
+  });
+  return labels;
 }
 
 function requireClient(client: ReturnType<typeof useDaemon>['client']) {

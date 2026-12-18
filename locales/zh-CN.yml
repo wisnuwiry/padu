@@ -422,6 +422,14 @@ settings.code: 代码
 settings.code_description: 文件编辑器、差分视图、代码块与工具输出的显示选项
 settings.code_font_size: 代码字号
 settings.code_font_size_description: 文件编辑器、差分视图、代码块与工具输出的文字大小
+settings.chat_content_width: 聊天内容宽度
+settings.chat_content_width_description: 消息与输入框占聊天区域宽度的百分比，窗口变宽时自动适配
+settings.chat_line_height: 聊天行高
+settings.chat_line_height_description: 消息正文的行间距，按字号倍数调整
+settings.chat_paragraph_spacing: 段落间距
+settings.chat_paragraph_spacing_description: 消息中段落与内容块之间的垂直间距倍数
+settings.fold_transcript_work: 折叠中间过程
+settings.fold_transcript_work_description: 把思考、命令和中间写下的正文收进「用时」。关闭后这些内容按顺序展开。
 settings.code_word_wrap: 自动换行
 settings.code_word_wrap_description: 折行显示长行，而不是横向滚动
 settings.theme_system: 跟随系统
@@ -563,6 +571,15 @@ sidebar.options: 侧边栏选项
 sidebar.grouping: 分组
 sidebar.grouping_project: 项目
 sidebar.grouping_updated: 更新时间
+sidebar.grouping_status: 按状态
+sidebar.status_needs_you: 需要你
+sidebar.status_running: 进行中
+sidebar.status_unread: 待查看
+sidebar.status_reviewed: 已查看
+sidebar.preview_lines: 预览行数
+sidebar.preview_lines_n: "%{count} 行"
+sidebar.preview_you: 你：
+sidebar.preview_agent: AI：
 sidebar.ordering: 排序
 sidebar.ordering_newest: 最新优先
 sidebar.ordering_oldest: 最旧优先
@@ -578,6 +595,7 @@ sidebar.minutes_ago: "%{count} 分钟前"
 sidebar.hours_ago: "%{count} 小时前"
 sidebar.days_ago: "%{count} 天前"
 sidebar.unknown_project: 未知项目
+sidebar.new_task_in_project: 在此项目中新建任务
 sidebar.close: 关闭侧边栏
 sidebar.hide: 隐藏侧边栏
 sidebar.open: 打开侧边栏
@@ -612,6 +630,9 @@ common.copied: 已复制
 common.copy_message: 复制消息
 common.copy_message_title: 复制消息
 common.copy_selection: 复制所选内容
+common.quote_selection: 引用
+common.quote_to_composer: 引用到输入框
+common.resize_composer: 调整输入框高度
 common.copy_to_composer: 复制到输入框
 common.copy_code: 复制代码
 common.cancel: 取消
@@ -1506,6 +1527,22 @@ usage.resets_in_minutes: "%{count} 分钟后重置"
 usage.resets_in_hours: "%{count} 小时后重置"
 usage.resets_in_hours_minutes: "%{hours} 小时 %{minutes} 分钟后重置"
 usage.resets_date: 将于 %{date} 重置
+usage.included_quota: 套餐内
+usage.auto_bucket: Auto
+usage.api_bucket: API
+usage.quota_remaining: 剩余 %{percent}
+usage.quota_auto: Auto %{percent}
+usage.quota_api: API %{percent}
+usage.quota_refresh: 刷新额度
+usage.quota_resets_short: "%{when} 重置"
+usage.quota_cached: 缓存
+usage.quota_unavailable: 当前套餐暂不支持查询额度
+usage.quota_no_included: 暂无套餐内配额数据
+usage.quota_on_demand_remaining: 按需剩 %{remaining} / %{limit}
+usage.quota_on_demand_unlimited_used: 按需已用 %{used}（无个人上限）
+usage.quota_on_demand_unlimited: 按需额度无个人上限
+usage.quota_on_demand_disabled_used: 按需已关闭（已用 %{used}）
+usage.quota_on_demand_disabled: 按需额度已关闭
 usage_error.signin_cannot_read: "%{provider} 登录状态无法读取用量（HTTP %{status}）。运行一次 %{provider} 任务后即可刷新"
 usage_error.rate_limited: 用量接口当前受到速率限制，请稍后再试
 usage_error.http_status: 用量接口返回了 HTTP %{status}
@@ -1523,6 +1560,8 @@ usage_error.start_grok_reader: 无法启动 Grok 探测读取器
 usage_error.grok_billing_timeout: Grok 未在规定时间内响应账单请求
 usage_error.grok_answered: "Grok 返回：%{error}"
 usage_error.grok_no_billing_data: Grok 未返回账单数据；请运行 `grok` 登录
+usage_error.cursor_not_signed_in: Cursor 未登录；请运行 `cursor-agent login`
+usage_error.cursor_auth_rejected: Cursor 登录已失效（HTTP %{status}）
 usage_error.claude_credentials_missing: 钥匙串和 ~/.claude 中均未找到 Claude Code 凭据
 usage_error.run_security: 无法运行 /usr/bin/security
 usage_error.keychain_item_missing: 钥匙串中没有 %{service} 项
@@ -1592,6 +1631,8 @@ sidebar.archive: 归档
 session.pin: 置顶
 session.unpin: 取消置顶
 session.archive: 归档
+session.copy_task_link: 复制任务链接
+session.task_link_copied: 已复制任务链接
 errors.update_task: "无法更新任务：%{error}"
 host.transport: 传输方式
 host.transport_default: 默认

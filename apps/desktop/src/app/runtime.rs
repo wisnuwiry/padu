@@ -37,13 +37,18 @@ fn start_driver(mut request: DriverStartRequest, cwd: PathBuf) -> anyhow::Result
     Ok(PreparedDriver { handle, events })
 }
 
+enum AttachDriverOutcome {
+    Attached(AgentSession, PreparedDriver),
+    NoRuntime(Option<AgentSession>),
+}
+
 fn attach_driver(
     daemon: padu_client::DaemonSupervisor,
     session_id: Uuid,
     event_wake: smol::channel::Sender<()>,
-) -> anyhow::Result<Option<(AgentSession, PreparedDriver)>> {
+) -> anyhow::Result<AttachDriverOutcome> {
     let Some(session) = padu_client::persistence::hydrate_session(&daemon, session_id)? else {
-        return Ok(None);
+        return Ok(AttachDriverOutcome::NoRuntime(None));
     };
     let client = daemon.client();
     let response = client.request(session_id, Uuid::nil(), padu_client::Command::AttachSession)?;
@@ -55,7 +60,7 @@ fn attach_driver(
         anyhow::bail!("Padu daemon returned an invalid runtime attachment response");
     };
     let Some(runtime_id) = runtime_id else {
-        return Ok(None);
+        return Ok(AttachDriverOutcome::NoRuntime(Some(session)));
     };
     let (event_tx, events) = driver::event_channel(event_wake);
     let handle = driver::attach_remote(
@@ -67,7 +72,10 @@ fn attach_driver(
         session.runtime_event_cursor,
         event_tx,
     )?;
-    Ok(Some((session, PreparedDriver { handle, events })))
+    Ok(AttachDriverOutcome::Attached(
+        session,
+        PreparedDriver { handle, events },
+    ))
 }
 
 fn load_remote_task_state(
@@ -133,6 +141,26 @@ pub(super) fn merge_remote_session_catalog(
             local.last_reply_at = remote.last_reply_at;
             local.pinned_at = remote.pinned_at;
             local.archived_at = remote.archived_at;
+            local.last_seen_reply_at = match (local.last_seen_reply_at, remote.last_seen_reply_at) {
+                (Some(current), Some(remote_seen)) => Some(current.max(remote_seen)),
+                (current, remote_seen) => current.or(remote_seen),
+            };
+            if !has_local_runtime(local.id) {
+                if remote
+                    .last_user_preview
+                    .as_ref()
+                    .is_some_and(|preview| !preview.is_empty())
+                {
+                    local.last_user_preview = remote.last_user_preview.clone();
+                }
+                if remote
+                    .last_assistant_preview
+                    .as_ref()
+                    .is_some_and(|preview| !preview.is_empty())
+                {
+                    local.last_assistant_preview = remote.last_assistant_preview.clone();
+                }
+            }
             if !has_local_runtime(local.id) {
                 local.status = remote.status;
                 local.updated_at = remote.updated_at;
@@ -537,6 +565,7 @@ fn perform_provider_rewind(
         ProviderKind::Grok => {
             let Some(ProviderResumeCursor::Grok {
                 session_id: native_session_id,
+                ..
             }) = request.provider_cursor.as_ref()
             else {
                 anyhow::bail!(tr!(
@@ -564,7 +593,8 @@ fn perform_provider_rewind(
         | ProviderKind::CommandCode
         | ProviderKind::DeepSeek
         | ProviderKind::OhMyPi
-        | ProviderKind::Pi => {
+        | ProviderKind::Pi
+        | ProviderKind::PiRust => {
             let mut prepared_driver = None;
             let driver = if let Some(driver) = request.driver.as_ref() {
                 driver.clone()
@@ -839,6 +869,7 @@ fn perform_response_fork(mut request: ResponseForkRequest) -> Result<PreparedRes
             ProviderKind::Grok => {
                 let Some(ProviderResumeCursor::Grok {
                     session_id: native_session_id,
+                    ..
                 }) = request.source.provider_cursor.as_ref()
                 else {
                     anyhow::bail!(tr!(
@@ -868,17 +899,21 @@ fn perform_response_fork(mut request: ResponseForkRequest) -> Result<PreparedRes
                     None,
                 ))
             }
-            ProviderKind::Pi => {
-                if !matches!(
+            ProviderKind::Pi | ProviderKind::PiRust => {
+                let has_session_file = matches!(
                     request.source.provider_cursor.as_ref(),
                     Some(ProviderResumeCursor::Pi {
                         session_file: Some(_),
                         ..
+                    }) | Some(ProviderResumeCursor::PiRust {
+                        session_file: Some(_),
+                        ..
                     })
-                ) {
+                );
+                if !has_session_file {
                     anyhow::bail!(tr!(
                         "errors.provider_session_file_unavailable",
-                        provider = "Pi"
+                        provider = provider.display_name()
                     ));
                 }
                 let (cursor, prepared_driver) = fork_response_with_driver(&mut request)?;
@@ -1146,14 +1181,14 @@ impl Padu {
     fn finish_runtime_attachment(
         &mut self,
         session_id: Uuid,
-        result: anyhow::Result<Option<(AgentSession, PreparedDriver)>>,
+        result: anyhow::Result<AttachDriverOutcome>,
         cx: &mut Context<Self>,
     ) {
         if !self.runtime_attach_pending.remove(&session_id) {
             return;
         }
         match result {
-            Ok(Some((session, prepared))) => {
+            Ok(AttachDriverOutcome::Attached(session, prepared)) => {
                 self.runtime_attach_misses.remove(&session_id);
                 let Some(index) = self
                     .state
@@ -1173,13 +1208,17 @@ impl Padu {
                     cx.notify();
                 }
             }
-            Ok(None) => {
-                let busy = self
-                    .state
-                    .sessions
-                    .iter()
-                    .find(|session| session.id == session_id)
-                    .is_some_and(|session| session.status.is_busy());
+            Ok(AttachDriverOutcome::NoRuntime(hydrated)) => {
+                let busy = hydrated
+                    .as_ref()
+                    .map(|session| session.status.is_busy())
+                    .unwrap_or_else(|| {
+                        self.state
+                            .sessions
+                            .iter()
+                            .find(|session| session.id == session_id)
+                            .is_some_and(|session| session.status.is_busy())
+                    });
                 if !busy {
                     self.runtime_attach_misses.remove(&session_id);
                     return;
@@ -1198,6 +1237,20 @@ impl Padu {
                     .detach();
                 } else {
                     self.runtime_attach_misses.remove(&session_id);
+                    // Install the hydrated session before interrupting so we
+                    // settle the real running turn and streaming messages
+                    // instead of mutating a list skeleton.
+                    if let Some(session) = hydrated
+                        && let Some(existing) = self
+                            .state
+                            .sessions
+                            .iter_mut()
+                            .find(|candidate| candidate.id == session_id)
+                        && !existing.detail_loaded
+                    {
+                        *existing = session;
+                        self.touch_session_detail_lru(session_id);
+                    }
                     self.interrupt_orphaned_runtime(session_id, cx);
                 }
             }
@@ -1991,7 +2044,11 @@ impl Padu {
         }
         let driver_start = if matches!(
             provider,
-            ProviderKind::Codex | ProviderKind::DeepSeek | ProviderKind::OhMyPi | ProviderKind::Pi
+            ProviderKind::Codex
+                | ProviderKind::DeepSeek
+                | ProviderKind::OhMyPi
+                | ProviderKind::Pi
+                | ProviderKind::PiRust
         ) && driver.is_none()
         {
             match self.driver_start_request_for_session(&source, source_workspace_path.clone()) {
@@ -2055,7 +2112,10 @@ impl Padu {
         } = match result {
             Ok(prepared) => prepared,
             Err(error) => {
-                if matches!(provider, ProviderKind::Pi | ProviderKind::OhMyPi) {
+                if matches!(
+                    provider,
+                    ProviderKind::Pi | ProviderKind::PiRust | ProviderKind::OhMyPi
+                ) {
                     // A failed restore after one of these creates a fork can
                     // leave the resident RPC process on that fork. Recreate it
                     // lazily from the source cursor on its next prompt.
@@ -2171,7 +2231,7 @@ impl Padu {
             return;
         };
 
-        let input = cx.new(|cx| ComposerInput::new(window, cx).padding_x(px(12.0), cx));
+        let input = cx.new(|cx| ComposerInput::new(window, cx).padding_x(12.0, cx));
         input.update(cx, |input, cx| input.set_content(initial_message, cx));
         cx.subscribe(
             &input,
@@ -2185,7 +2245,9 @@ impl Padu {
                     this.submit_message_edit_prompt(prompt.clone(), cx)
                 }
                 ComposerEvent::SteerQueued => {}
-                ComposerEvent::Edited => cx.notify(),
+                ComposerEvent::Edited => {
+                    this.transcript_body.update(cx, |_, cx| cx.notify());
+                }
                 ComposerEvent::Focus => {}
                 ComposerEvent::BackspaceOnEmpty => {}
             },
@@ -2371,6 +2433,7 @@ impl Padu {
                     | ProviderKind::DeepSeek
                     | ProviderKind::OhMyPi
                     | ProviderKind::Pi
+                    | ProviderKind::PiRust
             )
             && driver.is_none()
         {
@@ -2740,6 +2803,7 @@ impl Padu {
             })
             .map(|(session_id, _)| *session_id)
             .collect::<Vec<_>>();
+        let reaped = !idle.is_empty();
         for session_id in idle {
             // Idle reaping is an explicit daemon-runtime release. Merely
             // dropping a client attachment must not stop work observed by a
@@ -2747,6 +2811,9 @@ impl Padu {
             if let Some(runtime) = self.runtimes.remove(&session_id) {
                 runtime.driver.close();
             }
+        }
+        if reaped {
+            self.evict_cold_session_details(MAX_HYDRATED_SESSIONS);
         }
     }
 
@@ -3629,8 +3696,8 @@ impl Padu {
     pub(super) fn drain_event_pump(&mut self, cx: &mut Context<Self>) -> EventPumpSchedule {
         // `|` on purpose: a busy provider must not starve the other result
         // queues just because its own drain reported a change first.
-        if self.drain_driver_events(cx)
-            | self.drain_provider_probe_events()
+        let driver = self.drain_driver_events(cx);
+        let other_changed = self.drain_provider_probe_events()
             | self.drain_provider_version_events()
             | self.drain_provider_detection_events()
             | self.drain_agy_install_progress_events()
@@ -3638,9 +3705,24 @@ impl Padu {
             | self.drain_computer_permission_events()
             | self.drain_plan_usage_events()
             | self.drain_task_state_sync_events(cx)
-            | self.drain_card_updated_events(cx)
-        {
+            | self.drain_card_updated_events(cx);
+        if driver.global || other_changed {
             cx.notify();
+        } else if driver.any() {
+            // Pure streaming deltas only invalidate the panes they actually
+            // touch instead of fanning a root notify out to the sidebar,
+            // header, and right panel at 8.3 Hz.
+            if driver.transcript_body {
+                self.transcript_body.update(cx, |_, cx| cx.notify());
+            }
+            if driver.sidebar {
+                self.sidebar_pane.update(cx, |_, cx| cx.notify());
+            }
+            // The working bar rides the pulse clock when motion is enabled, so
+            // it only needs explicit stream-driven notifies under reduce-motion.
+            if driver.working_bar && cx.reduce_motion() {
+                self.working_indicator.update(cx, |_, cx| cx.notify());
+            }
         }
         if std::mem::take(&mut self.workspace_queries_stale) {
             self.invalidate_workspace_queries(cx);
@@ -3698,9 +3780,9 @@ impl Padu {
         changed
     }
 
-    pub(super) fn drain_driver_events(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn drain_driver_events(&mut self, cx: &mut Context<Self>) -> DriverDrainOutcome {
         let session_ids = self.runtimes.keys().copied().collect::<Vec<_>>();
-        let mut changed = false;
+        let mut outcome = DriverDrainOutcome::default();
         let mut persisted_state_changed = false;
         let mut force_save = false;
         let mut selected_changed = false;
@@ -3708,11 +3790,26 @@ impl Padu {
             let Some(mut runtime) = self.runtimes.remove(&session_id) else {
                 continue;
             };
+            let prev_session_shape = self
+                .state
+                .sessions
+                .iter()
+                .find(|session| session.id == session_id)
+                .map(|session| {
+                    (
+                        session.status,
+                        session.messages.is_empty() && session.turns.is_empty(),
+                        session.has_started(),
+                    )
+                });
             let follow_up_remeasure = std::mem::take(&mut runtime.stream_remeasure_pending);
             Self::collect_runtime_events(&mut runtime);
             let mut runtime_changed = false;
             let mut background_changed = false;
             let mut markdown_changed = false;
+            let mut saw_text_delta = false;
+            let mut saw_reasoning_delta = false;
+            let mut saw_global_event = false;
             let mut keep_runtime = true;
             while let Some(event) = runtime.pending_events.front() {
                 let kind = stream_delta_kind(event);
@@ -3729,6 +3826,17 @@ impl Padu {
                     event,
                     DriverEvent::BackgroundWork(BackgroundWorkEvent::OutputDelta { .. })
                 );
+                let stream_only_event = matches!(
+                    event,
+                    DriverEvent::TextDelta(_)
+                        | DriverEvent::ReasoningDelta(_)
+                        | DriverEvent::RuntimeEventCursorAdvanced(_)
+                );
+                saw_text_delta |= matches!(event, DriverEvent::TextDelta(_));
+                saw_reasoning_delta |= matches!(event, DriverEvent::ReasoningDelta(_));
+                if !stream_only_event && !background_output_delta {
+                    saw_global_event = true;
+                }
                 force_save |= matches!(
                     event,
                     DriverEvent::Connected { .. }
@@ -3768,8 +3876,39 @@ impl Padu {
             runtime.stream_remeasure_pending = markdown_changed;
             if keep_runtime {
                 self.runtimes.insert(session_id, runtime);
+            } else {
+                saw_global_event = true;
             }
-            changed |= runtime_changed || background_changed;
+            let next_session_shape = self
+                .state
+                .sessions
+                .iter()
+                .find(|session| session.id == session_id)
+                .map(|session| {
+                    (
+                        session.status,
+                        session.messages.is_empty() && session.turns.is_empty(),
+                        session.has_started(),
+                    )
+                });
+            if prev_session_shape != next_session_shape {
+                saw_global_event = true;
+            }
+            if saw_global_event || background_changed {
+                outcome.global = true;
+            } else {
+                if saw_reasoning_delta && self.maybe_refresh_sidebar_thinking_preview(session_id) {
+                    outcome.sidebar = true;
+                }
+                if self.state.selected_session == Some(session_id) {
+                    if saw_text_delta || saw_reasoning_delta || follow_up_remeasure {
+                        outcome.transcript_body = true;
+                    }
+                    if saw_text_delta || saw_reasoning_delta {
+                        outcome.working_bar = true;
+                    }
+                }
+            }
             persisted_state_changed |= runtime_changed;
             if self.state.selected_session == Some(session_id)
                 && (runtime_changed || follow_up_remeasure)
@@ -3787,7 +3926,7 @@ impl Padu {
                     self.drain_queued_message(session_id, cx);
                 }
             }
-            changed = true;
+            outcome.global = true;
         }
 
         if persisted_state_changed {
@@ -3801,7 +3940,21 @@ impl Padu {
         {
             self.save();
         }
-        changed || selected_changed
+        outcome
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct DriverDrainOutcome {
+    pub(super) global: bool,
+    pub(super) transcript_body: bool,
+    pub(super) sidebar: bool,
+    pub(super) working_bar: bool,
+}
+
+impl DriverDrainOutcome {
+    pub(super) fn any(self) -> bool {
+        self.global || self.transcript_body || self.sidebar || self.working_bar
     }
 }
 

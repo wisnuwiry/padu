@@ -12,6 +12,8 @@ use gpui::{KeyDownEvent, WindowButton};
 use super::Padu;
 use crate::theme::Theme;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+use crate::theme::sp;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::ui::{icon, tooltip::Tooltip};
 
 const CLIENT_FRAME_INSET: f32 = 10.0;
@@ -168,10 +170,10 @@ impl Padu {
                     .tab_stop(false)
                     .h_full()
                     .flex_none()
-                    .px(px(10.0))
+                    .px(sp(10.0))
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .children(controls)
                     .into_any_element(),
             )
@@ -237,7 +239,7 @@ fn client_window_button(
         .track_focus(&focus)
         .tab_index(0)
         .tab_stop(true)
-        .size(px(26.0))
+        .size(sp(26.0))
         .flex_none()
         .rounded_full()
         .flex()

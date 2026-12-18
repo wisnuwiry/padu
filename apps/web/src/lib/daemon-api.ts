@@ -45,6 +45,7 @@ import type {
   WorkspaceResult,
 } from '@padu/client'
 import { normalizeSessionTitle, promptFallbackTitle } from '@padu/client/event-reducer'
+import { sidebarPreviewText } from '@padu/client/sidebar-preview'
 
 export type TaskState = Extract<ResponsePayload, { type: 'taskState' }>
 export type DaemonDirectory = Extract<WorkspaceResult, { type: 'directory' }>
@@ -485,6 +486,17 @@ export async function setSessionPinned(
   return response.session
 }
 
+export async function markSessionSeen(
+  client: PaduClient,
+  sessionId: string,
+): Promise<AgentSession> {
+  const response = expectResponse(
+    await client.request({ type: 'markSessionSeen' }, sessionId),
+    'sessionMetadataUpdated',
+  )
+  return response.session
+}
+
 export async function setSessionArchived(
   client: PaduClient,
   sessionId: string,
@@ -492,6 +504,18 @@ export async function setSessionArchived(
 ): Promise<AgentSession> {
   const response = expectResponse(
     await client.request({ type: 'setSessionArchived', archived }, sessionId),
+    'sessionMetadataUpdated',
+  )
+  return response.session
+}
+
+export async function renameSession(
+  client: PaduClient,
+  sessionId: string,
+  title: string,
+): Promise<AgentSession> {
+  const response = expectResponse(
+    await client.request({ type: 'renameSession', title }, sessionId),
     'sessionMetadataUpdated',
   )
   return response.session
@@ -974,6 +998,7 @@ export function beginTurn(
     status: 'connecting',
     updated_at: now,
     last_reply_at: now,
+    last_user_preview: sidebarPreviewText(visiblePrompt || providerPrompt) || session.last_user_preview,
     messages: [
       ...session.messages,
       {

@@ -3,4 +3,4 @@
 /**
  * What a returned group contains.
  */
-export type SidebarGroupKind = "pinned" | "updated" | "project" | "projectless";
+export type SidebarGroupKind = "pinned" | "updated" | "project" | "projectless" | "needsYou" | "running" | "unread" | "reviewed";

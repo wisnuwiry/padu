@@ -171,7 +171,7 @@ pub(crate) fn fade_safe_tab_offset(
     viewport_left: Pixels,
     viewport_right: Pixels,
 ) -> Pixels {
-    let inset = px(TAB_SCROLL_FADE_WIDTH);
+    let inset = sx(TAB_SCROLL_FADE_WIDTH);
     let mut offset = current_offset;
     let visible_left = item_left + offset;
     let visible_right = item_right + offset;
@@ -266,7 +266,7 @@ pub(crate) fn tab_scroll_fade(
     .when(matches!(side, TabScrollFadeSide::Right), |element| {
         element.right_0()
     })
-    .w(px(TAB_SCROLL_FADE_WIDTH))
+    .w(sp(TAB_SCROLL_FADE_WIDTH))
 }
 
 impl Padu {
@@ -315,6 +315,34 @@ impl Padu {
         };
         let state = self.take_active_right_panel_state();
         self.right_panel_session_states.insert(session_id, state);
+        self.trim_cold_right_panel_editors(MAX_CACHED_RIGHT_PANEL_EDITOR_SESSIONS);
+    }
+
+    /// Evicts clean file-editor entities from the coldest stashed sessions.
+    /// Dirty editors with unsaved user edits are never dropped; clean editors
+    /// lazily re-open via `ensure_right_panel_file_editor` when revisited.
+    pub(crate) fn trim_cold_right_panel_editors(&mut self, keep_limit: usize) {
+        let mut sessions_with_editors: Vec<(u64, Uuid)> = self
+            .right_panel_session_states
+            .iter()
+            .filter(|(id, state)| {
+                Some(**id) != self.state.selected_session && !state.file_editors.is_empty()
+            })
+            .map(|(id, _)| {
+                let last_used = self.session_detail_lru.get(id).copied().unwrap_or(0);
+                (last_used, *id)
+            })
+            .collect();
+        if sessions_with_editors.len() <= keep_limit {
+            return;
+        }
+        sessions_with_editors.sort_unstable_by_key(|(last_used, _)| *last_used);
+        let to_trim = sessions_with_editors.len() - keep_limit;
+        for (_, session_id) in sessions_with_editors.into_iter().take(to_trim) {
+            if let Some(state) = self.right_panel_session_states.get_mut(&session_id) {
+                state.file_editors.retain(|_, editor| editor.dirty);
+            }
+        }
     }
 
     pub(crate) fn restore_right_panel_state(&mut self, session_id: Uuid, cx: &mut Context<Self>) {

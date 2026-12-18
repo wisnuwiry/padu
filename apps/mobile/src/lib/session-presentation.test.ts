@@ -182,7 +182,7 @@ describe('mobile session presentation', () => {
     ]);
   });
 
-  test('hides intermediate text parts — only the terminal answer stays visible', () => {
+  test('folds intermediate text with the activity before the final answer', () => {
     const current = session({
       turns: [turn({ id: 'turn', status: 'completed', started_at: 10, completed_at: 40 })],
       messages: [

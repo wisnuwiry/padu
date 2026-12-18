@@ -1,4 +1,5 @@
 import type { AgentSession } from '@padu/client';
+import { sidebarAssistantExcerpt } from '@padu/client/sidebar-preview';
 import { router } from 'expo-router';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -15,26 +16,33 @@ import {
 
 /** One task in the list: title, project, agent, and its live status. */
 export function SessionRow({
+  branch,
   item,
   onLongPress,
   onPress,
+  previewLines = 0,
   selected = false,
 }: {
+  branch?: string | null;
   item: SessionListItem;
   onLongPress: () => void;
   /** Overrides the default push navigation — used by the wide two-pane. */
   onPress?: () => void;
+  /** Shared line count for both excerpts. Zero keeps the compact row. */
+  previewLines?: number;
   /** Highlights the row when its session sits in the side detail pane. */
   selected?: boolean;
 }) {
   const theme = useTheme();
   const session = item.session;
   const status = statusPresentation(session, theme);
+  const userPreview = previewLines > 0 ? session.last_user_preview : null;
+  const assistantPreview = previewLines > 0 ? sidebarAssistantExcerpt(session, session) : null;
   const handlePress = onPress ?? (() => router.push({ pathname: '/session/[id]', params: { id: session.id } }));
   return (
     <Pressable
       accessibilityHint="Long press for actions"
-      accessibilityLabel={`${displaySessionTitle(session)}, ${item.projectName}${session.pinned_at != null ? ', pinned' : ''}${status ? `, ${status.label}` : ''}`}
+      accessibilityLabel={`${displaySessionTitle(session)}, ${item.projectName}${branch ? `, ${branch}` : ''}${session.pinned_at != null ? ', pinned' : ''}${status ? `, ${status.label}` : ''}`}
       accessibilityRole="button"
       accessibilityState={{ selected }}
       delayLongPress={350}
@@ -56,9 +64,23 @@ export function SessionRow({
           {displaySessionTitle(session)}
         </Text>
         <View style={styles.metadata}>
-          <Text numberOfLines={1} style={[styles.metaText, { color: theme.textSecondary }]}>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.metaText,
+              { color: theme.textSecondary },
+              branch ? styles.projectName : null,
+            ]}>
             {item.projectName}
           </Text>
+          {branch ? (
+            <>
+              <Text style={[styles.bullet, { color: theme.textGhost }]}>·</Text>
+              <Text numberOfLines={1} style={[styles.metaText, styles.branchName, { color: theme.textTertiary }]}>
+                {branch}
+              </Text>
+            </>
+          ) : null}
           <Text style={[styles.bullet, { color: theme.textGhost }]}>·</Text>
           <View style={styles.providerBadge}>
             <ProviderIcon
@@ -71,6 +93,24 @@ export function SessionRow({
             </Text>
           </View>
         </View>
+        {userPreview ? (
+          <View style={styles.previewRow}>
+            <Text style={[styles.previewLabel, { color: theme.textGhost }]}>You:</Text>
+            <Text numberOfLines={previewLines} style={[styles.preview, { color: theme.textTertiary }]}>
+              {userPreview}
+            </Text>
+          </View>
+        ) : null}
+        {assistantPreview ? (
+          <View style={styles.previewRow}>
+            <Text style={[styles.previewLabel, { color: theme.textGhost }]}>AI:</Text>
+            <Text
+              numberOfLines={previewLines}
+              style={[styles.preview, { color: session.status === 'working' || session.status === 'connecting' ? theme.textSecondary : theme.textTertiary }]}>
+              {assistantPreview}
+            </Text>
+          </View>
+        ) : null}
       </View>
       <View style={styles.trailing}>
         <Text style={[styles.time, { color: theme.textTertiary }]}>
@@ -120,7 +160,12 @@ const styles = StyleSheet.create({
   copy: { flex: 1, justifyContent: 'center' },
   title: { fontSize: 15.5, fontWeight: '600', letterSpacing: -0.15, lineHeight: 20 },
   metadata: { alignItems: 'center', flexDirection: 'row', marginTop: 6, minWidth: 0 },
+  previewRow: { flexDirection: 'row', gap: 4, marginTop: Spacing.one },
+  previewLabel: { fontSize: 12.5, lineHeight: 16 },
+  preview: { flex: 1, fontSize: 12.5, lineHeight: 16 },
   metaText: { flexShrink: 1, fontSize: 12.5 },
+  projectName: { flexGrow: 0, maxWidth: '46%' },
+  branchName: { flexShrink: 1 },
   bullet: { fontSize: 12, marginHorizontal: 6 },
   providerBadge: { alignItems: 'center', flexDirection: 'row', gap: 5 },
   trailing: { alignItems: 'flex-end', gap: 6, justifyContent: 'center', minWidth: 64 },

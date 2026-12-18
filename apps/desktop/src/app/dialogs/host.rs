@@ -1,6 +1,6 @@
 //! Modal editor for creating and editing remote daemon host profiles.
 
-use gpui::{KeyBinding, actions};
+use gpui::actions;
 
 use padu_client::persistence::{
     CloudflareHostConfig, HostKind, HostProfile, SshHostConfig, TailscaleHostConfig,
@@ -20,16 +20,22 @@ const DIALOG_INPUT_CONTEXT: &str = "HostDialog > TextInput";
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("enter", ConfirmHostDialog, Some(DIALOG_INPUT_CONTEXT)),
-        KeyBinding::new("enter", ConfirmHostDialog, Some(DIALOG_CONTEXT)),
-        KeyBinding::new(
+        crate::key_binding(cx, "enter", ConfirmHostDialog, Some(DIALOG_INPUT_CONTEXT)),
+        crate::key_binding(cx, "enter", ConfirmHostDialog, Some(DIALOG_CONTEXT)),
+        crate::key_binding(
+            cx,
             "secondary-enter",
             ConfirmHostDialog,
             Some(DIALOG_INPUT_CONTEXT),
         ),
-        KeyBinding::new("secondary-enter", ConfirmHostDialog, Some(DIALOG_CONTEXT)),
-        KeyBinding::new("escape", DismissHostDialog, Some(DIALOG_INPUT_CONTEXT)),
-        KeyBinding::new("escape", DismissHostDialog, Some(DIALOG_CONTEXT)),
+        crate::key_binding(
+            cx,
+            "secondary-enter",
+            ConfirmHostDialog,
+            Some(DIALOG_CONTEXT),
+        ),
+        crate::key_binding(cx, "escape", DismissHostDialog, Some(DIALOG_INPUT_CONTEXT)),
+        crate::key_binding(cx, "escape", DismissHostDialog, Some(DIALOG_CONTEXT)),
     ]);
 }
 
@@ -671,7 +677,7 @@ impl Padu {
             tr!("host.save_and_connect")
         };
 
-        let mut fields = div().flex().flex_col().gap(px(12.0)).child(labelled_field(
+        let mut fields = div().flex().flex_col().gap(sp(12.0)).child(labelled_field(
             tr!("host.name"),
             theme.text_secondary,
             text_field_box(&theme, false, name_input),
@@ -743,16 +749,17 @@ impl Padu {
                 this.close_host_dialog(window, cx);
             }))
             .id("host-dialog-card")
-            .w(px(500.0))
-            .rounded(px(14.0))
+            .w(sp(500.0))
+            .max_w(gpui::relative(0.92))
+            .rounded(sp(14.0))
             .border_1()
             .border_color(theme.border_strong)
             .bg(theme.raised)
             .shadow_lg()
-            .p(px(20.0))
+            .p(sp(20.0))
             .flex()
             .flex_col()
-            .gap(px(16.0))
+            .gap(sp(16.0))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             // Header
             .child(
@@ -771,8 +778,8 @@ impl Padu {
                         div()
                             .id("close-host-dialog")
                             .tab_index(0)
-                            .size(px(24.0))
-                            .rounded(px(6.0))
+                            .size(sp(24.0))
+                            .rounded(sp(6.0))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -792,14 +799,14 @@ impl Padu {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(12.0))
+                    .gap(sp(12.0))
                     .child(section_label(tr!("host.connection_section"), &theme))
                     .child(fields),
             )
             // Footer Actions
             .child(
                 div()
-                    .pt(px(4.0))
+                    .pt(sp(4.0))
                     .flex()
                     .items_center()
                     .justify_between()
@@ -818,7 +825,7 @@ impl Padu {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(sp(8.0))
                             .child(
                                 Button::new("cancel-host-dialog", tr!("common.cancel"))
                                     .button_style(ButtonStyle::Ghost)
@@ -888,7 +895,7 @@ fn labelled_field(label: impl Into<SharedString>, label_color: Hsla, control: Di
     div()
         .flex()
         .flex_col()
-        .gap(px(4.0))
+        .gap(sp(4.0))
         .child(
             div()
                 .text_size(sp(12.5))
@@ -901,9 +908,9 @@ fn labelled_field(label: impl Into<SharedString>, label_color: Hsla, control: Di
 
 fn text_field_box(theme: &Theme, invalid: bool, input: Entity<TextInput>) -> Div {
     div()
-        .h(px(32.0))
-        .px(px(10.0))
-        .rounded(px(7.0))
+        .h(sp(32.0))
+        .px(sp(10.0))
+        .rounded(sp(7.0))
         .border_1()
         .border_color(if invalid { theme.accent } else { theme.border })
         .bg(theme.surface)

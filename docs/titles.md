@@ -61,6 +61,8 @@ What differs is how the title reaches that event:
 1. **Pushed on the provider's own stream.** The agent sends a title event and
    the driver forwards it. Nothing to poll, nothing to schedule. OpenCode, Pi,
    Oh My Pi, Antigravity, Kimi Code, DeepSeek, and Codex's native paths work this way.
+   Pi Rust is the exception among the Pi family: no title event was observed, so
+   it falls back to the first prompt in the native session.
 2. **Polled from a native store.** The agent writes the title to disk (or to a
    store reachable by CLI) but never puts it on the wire. The driver polls with
    [`NativeTitleRefresh`](../crates/padu-core/src/driver/title_refresh.rs) on a
@@ -90,6 +92,7 @@ title near when the provider writes it, and long enough to survive a slow start.
 | Grok Build | Grok | `summary.json` on disk | poll at turn end | [title_refresh.rs:53](../crates/padu-core/src/driver/title_refresh.rs#L53) |
 | OpenCode | OpenCode | SSE stream | `session.updated` | [opencode.rs:894](../crates/padu-core/src/driver/opencode.rs#L894) |
 | Pi | Pi | NDJSON stream | connect, `session_info_changed` | [pi.rs:472](../crates/padu-core/src/driver/pi.rs#L472), [pi.rs:1214](../crates/padu-core/src/driver/pi.rs#L1214) |
+| Pi Rust | — | native session file | first prompt fallback | [pi_session.rs](../crates/padu-core/src/pi_session.rs) |
 | Oh My Pi | Oh My Pi | NDJSON stream | connect, `session_info_update` | [pi.rs:472](../crates/padu-core/src/driver/pi.rs#L472), [pi.rs:1214](../crates/padu-core/src/driver/pi.rs#L1214) |
 | DeepSeek | Harness | stream + projections | `session/title`, projection replay | [deepseek.rs:782](../crates/padu-core/src/driver/deepseek.rs#L782), [deepseek.rs:1139](../crates/padu-core/src/driver/deepseek.rs#L1139) |
 | Antigravity | Antigravity | ACP stream | `session_info_update` | [acp.rs:1305](../crates/padu-core/src/driver/acp.rs#L1305) |
@@ -217,6 +220,9 @@ All three push titles on their own streams, so there is nothing to schedule.
   ([pi.rs:69](../crates/padu-core/src/driver/pi.rs#L69)). Either may send an
   empty value, which becomes `AutoTitleUpdated(None)` and clears the title back
   to the fallback.
+- **Pi Rust** — neither `/data/sessionName` nor a title event was observed on
+  the Rust port's RPC stream, so the native session parser takes the first user
+  prompt as the title.
 - **DeepSeek** — the Harness `session/title` event, plus a `title` projection
   replayed from history at connect, so a reattached session gets its title
   without waiting for a new one.

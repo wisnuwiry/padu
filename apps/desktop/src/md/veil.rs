@@ -121,10 +121,6 @@ impl ElementVeil {
             })
             .collect()
     }
-
-    fn is_fading(&self) -> bool {
-        !self.chunks.is_empty()
-    }
 }
 
 /// Fade state for one Markdown body, keyed by the renderer's stable text
@@ -170,10 +166,6 @@ impl RowVeil {
             return Vec::new();
         }
         self.elements.entry(element).or_default().advance(text, now)
-    }
-
-    pub fn is_fading(&self) -> bool {
-        self.elements.values().any(ElementVeil::is_fading)
     }
 }
 

@@ -100,6 +100,15 @@ impl Selection {
         self.anchor.as_ref()
     }
 
+    /// Resolved spans in document order, for geometry-derived overlays.
+    pub fn spans(&self) -> &[Span] {
+        &self.spans
+    }
+
+    pub fn dragging(&self) -> bool {
+        self.dragging
+    }
+
     /// Replace the resolved spans. True when they changed and a repaint is due.
     pub fn set_spans(&mut self, spans: Vec<Span>) -> bool {
         if self.spans == spans {

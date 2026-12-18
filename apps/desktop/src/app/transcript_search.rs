@@ -374,7 +374,7 @@ impl Padu {
         if viewport.size.height <= Pixels::ZERO {
             return;
         }
-        let margin = px(24.0);
+        let margin = sx(24.0);
         if match_bounds.top() >= viewport.top() + margin
             && match_bounds.bottom() <= viewport.bottom() - margin
         {
@@ -416,7 +416,8 @@ impl Padu {
                 total = format!("{}{suffix}", search.matches.len())
             )))
         };
-        let bar_width = (chat_viewport_width - 24.0).clamp(260.0, 430.0);
+        let scale = crate::theme::ui_scale();
+        let bar_width = (chat_viewport_width / scale - 24.0).clamp(260.0, 430.0);
         let input_width = (bar_width - 154.0).max(104.0);
         let query = search.query.clone();
         let previous_focus = self.transcript_control_focus("transcript-find-previous", cx);
@@ -455,32 +456,32 @@ impl Padu {
                 .id("transcript-search-bar")
                 .key_context("FindBar")
                 .absolute()
-                .top(px(8.0))
-                .right(px(12.0))
-                .w(px(bar_width))
+                .top(sp(8.0))
+                .right(sp(12.0))
+                .w(sp(bar_width))
                 .max_w_full()
-                .rounded(px(8.0))
+                .rounded(sp(8.0))
                 .border_1()
                 .border_color(theme.border_strong)
                 .bg(theme.raised)
                 .shadow_xs()
-                .px(px(6.0))
-                .py(px(6.0))
+                .px(sp(6.0))
+                .py(sp(6.0))
                 .flex()
                 .items_center()
-                .gap(px(5.0))
+                .gap(sp(5.0))
                 // The transcript canvas takes focus on mouse down so Cmd/Ctrl-F
                 // routes here instead of to a stale editor focus. Keep that
                 // parent listener from stealing focus back from this field.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     TextField::new("transcript-find-query", query)
-                        .w(px(input_width))
+                        .w(sp(input_width))
                         .flex_none(),
                 )
                 .child(
                     div()
-                        .min_w(px(62.0))
+                        .min_w(sp(62.0))
                         .flex_1()
                         .text_size(sp(12.5))
                         .whitespace_nowrap()

@@ -56,7 +56,22 @@ pinned_at?: number | null,
 /**
  * When the session was archived, according to the daemon clock.
  */
-archived_at?: number | null, provider_cursor: ProviderResumeCursor | null,
+archived_at?: number | null,
+/**
+ * Plain-text excerpt of the latest user message, for the status sidebar.
+ * Written when the user submits, not on each streamed token.
+ */
+last_user_preview?: string | null,
+/**
+ * Plain-text excerpt of the latest assistant message. Live thinking is
+ * drawn from memory and is not stored here.
+ */
+last_assistant_preview?: string | null,
+/**
+ * `last_reply_at` last observed while this session was selected. A newer
+ * reply that finished in the background is waiting to be reviewed.
+ */
+last_seen_reply_at?: number | null, provider_cursor: ProviderResumeCursor | null,
 /**
  * Slash commands the provider reported for this session's live process,
  * kept so a resumed session still completes them before its next

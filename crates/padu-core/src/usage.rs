@@ -2,23 +2,25 @@
 //! Claude's OAuth credential (macOS keychain first, then
 //! `~/.claude/.credentials.json`) calls `api.anthropic.com/api/oauth/usage`; Codex's
 //! `~/.codex/auth.json` token calls the ChatGPT backend's usage endpoint;
-//! OpenCode Go's API key calls `opencode.ai/zen/go/v1/usage`; Grok answers
-//! the `x.ai/billing` extension request on a short-lived `grok agent stdio`
-//! probe. Payload shapes were verified against live responses or the
-//! providers' own schemas, not guessed.
+//! OpenCode Go's API key calls `opencode.ai/zen/go/v1/usage`; Cursor and
+//! Grok Build share one account, so both read the Cursor CLI's access token
+//! (macOS keychain first, then `auth.json`) and call DashboardService on
+//! `api2.cursor.sh`. A Grok install that is not signed into that account
+//! still falls back to the older `x.ai/billing` probe. Payload shapes were
+//! verified against live responses or the providers' own schemas, not guessed.
 //!
 //! Everything in this module blocks on subprocesses and the network and must
 //! run on the background executor. Render reads only the parsed snapshot the
 //! app entity stores.
 
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::process::Stdio;
 
 #[cfg(target_os = "macos")]
 use std::process::Command;
 use std::time::Duration;
 
-use anyhow::{Context as _, anyhow};
+use anyhow::{Context as _, anyhow, bail};
 use serde_json::{Value, json};
 
 const CLAUDE_USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
@@ -39,8 +41,24 @@ const CURL_PATH: &str = r"C:\Windows\System32\curl.exe";
 
 const CODEX_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const OPENCODE_GO_USAGE_URL: &str = "https://opencode.ai/zen/go/v1/usage";
+const CURSOR_API_ENDPOINT: &str = "https://api2.cursor.sh";
+const CURSOR_KEYCHAIN_ACCOUNT: &str = "cursor-user";
+const CURSOR_KEYCHAIN_SERVICE: &str = "cursor-access-token";
 
 pub use padu_protocol::usage::{PlanUsage, PlanWindow, format_tokens, reset_label};
+
+/// Cursor CLI has no stored access token. Display is the translated sign-in
+/// hint; callers match on the type when a legacy Grok probe should run instead.
+#[derive(Debug)]
+pub struct CursorNotSignedIn;
+
+impl std::fmt::Display for CursorNotSignedIn {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&tr!("usage_error.cursor_not_signed_in"))
+    }
+}
+
+impl std::error::Error for CursorNotSignedIn {}
 
 struct OauthCredentials {
     access_token: String,
@@ -357,6 +375,7 @@ fn parse_opencode_go_plan_usage(body: &Value) -> Option<PlanUsage> {
         // second code change, and the row hides until then.
         account_label: usage_body_account_label(body),
         windows,
+        ..PlanUsage::default()
     })
 }
 
@@ -527,7 +546,395 @@ fn parse_grok_billing(billing: &Value) -> anyhow::Result<PlanUsage> {
             .find(|value| !value.is_empty())
             .map(str::to_owned),
         windows,
+        ..PlanUsage::default()
     })
+}
+
+/// Fetch the Cursor account quota shared by Cursor CLI and Grok Build.
+/// Blocking: keychain or auth file, then DashboardService. Never call from
+/// the UI thread. [`CursorNotSignedIn`] means there is no token to call with.
+pub fn fetch_cursor_plan_usage() -> anyhow::Result<PlanUsage> {
+    let Some(token) = read_cursor_access_token() else {
+        return Err(CursorNotSignedIn.into());
+    };
+    let endpoint = cursor_api_endpoint();
+    let usage = cursor_dashboard_rpc(&endpoint, "GetCurrentPeriodUsage", &token)?;
+    let plan = cursor_dashboard_rpc(&endpoint, "GetPlanInfo", &token).ok();
+    let hard_limit = cursor_dashboard_rpc(&endpoint, "GetHardLimit", &token).ok();
+    Ok(parse_cursor_plan_usage(
+        &usage,
+        plan.as_ref(),
+        hard_limit.as_ref(),
+    ))
+}
+
+fn cursor_api_endpoint() -> String {
+    std::env::var("CURSOR_API_ENDPOINT")
+        .ok()
+        .map(|endpoint| endpoint.trim().trim_end_matches('/').to_owned())
+        .filter(|endpoint| !endpoint.is_empty())
+        .unwrap_or_else(|| CURSOR_API_ENDPOINT.to_owned())
+}
+
+fn cursor_dashboard_rpc(endpoint: &str, method: &str, token: &str) -> anyhow::Result<Value> {
+    let url = format!("{endpoint}/aiserver.v1.DashboardService/{method}");
+    let (status, body) = http_post(
+        &url,
+        &[
+            format!("Authorization: Bearer {token}"),
+            "Content-Type: application/json".to_owned(),
+            "Connect-Protocol-Version: 1".to_owned(),
+        ],
+        "{}",
+    )?;
+    let parsed = serde_json::from_str::<Value>(&body).ok();
+    let code = parsed
+        .as_ref()
+        .and_then(|value| value.get("code"))
+        .and_then(Value::as_str);
+    if status == 401
+        || status == 403
+        || code == Some("unauthenticated")
+        || code == Some("permission_denied")
+    {
+        bail!(tr!("usage_error.cursor_auth_rejected", status = status));
+    }
+    if status != 200 {
+        bail!(tr!("usage_error.http_status", status = status));
+    }
+    parsed.context(tr!("usage_error.invalid_json"))
+}
+
+/// Same credential order as `cursor-agent`: macOS Keychain unless the file
+/// store is forced, then the platform auth file.
+fn read_cursor_access_token() -> Option<String> {
+    let force_file = std::env::var("AGENT_CLI_CREDENTIAL_STORE")
+        .ok()
+        .is_some_and(|store| store == "file");
+    if !force_file {
+        #[cfg(target_os = "macos")]
+        if let Some(token) = keychain_cursor_token() {
+            return Some(token);
+        }
+    }
+    let path = cursor_auth_file()?;
+    let payload = std::fs::read_to_string(path).ok()?;
+    let value: Value = serde_json::from_str(&payload).ok()?;
+    access_token_from_cursor_auth(&value)
+}
+
+fn access_token_from_cursor_auth(value: &Value) -> Option<String> {
+    if value.get("signedOut").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    value
+        .get("accessToken")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned)
+}
+
+fn cursor_auth_file() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    {
+        let root = std::env::var_os("APPDATA")
+            .map(std::path::PathBuf::from)
+            .or_else(|| dirs::home_dir().map(|home| home.join("AppData/Roaming")))?;
+        return Some(root.join("Cursor/auth.json"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return Some(dirs::home_dir()?.join(".cursor/auth.json"));
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let root = std::env::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| dirs::home_dir().map(|home| home.join(".config")))?;
+        Some(root.join("cursor/auth.json"))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn keychain_cursor_token() -> Option<String> {
+    let mut child = Command::new("/usr/bin/security")
+        .args([
+            "find-generic-password",
+            "-a",
+            CURSOR_KEYCHAIN_ACCOUNT,
+            "-s",
+            CURSOR_KEYCHAIN_SERVICE,
+            "-w",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("padu-cursor-keychain".into())
+        .spawn(move || {
+            let mut buffer = String::new();
+            let _ = stdout.read_to_string(&mut buffer);
+            let _ = tx.send(buffer);
+        })
+        .ok()?;
+    let token = match rx.recv_timeout(Duration::from_secs(3)) {
+        Ok(token) => {
+            let _ = child.wait();
+            token
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+    };
+    let token = token.trim();
+    (!token.is_empty()).then(|| token.to_owned())
+}
+
+/// Normalize DashboardService responses the way `cursor-agent /usage` does.
+/// `usage` is `GetCurrentPeriodUsage`, `plan` is `GetPlanInfo`, `hard_limit`
+/// is `GetHardLimit`. Missing optional calls pass `None`.
+fn parse_cursor_plan_usage(
+    usage: &Value,
+    plan: Option<&Value>,
+    hard_limit: Option<&Value>,
+) -> PlanUsage {
+    let plan_info = plan.and_then(|plan| plan.get("planInfo"));
+    let plan_name = plan_info
+        .and_then(|info| info.get("planName"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or("Cursor");
+    let resets_at = json_epoch_secs(usage.get("billingCycleEnd"))
+        .or_else(|| json_epoch_secs(plan_info.and_then(|info| info.get("billingCycleEnd"))));
+
+    let included = usage.get("planUsage").map(|plan_usage| {
+        let limit = json_f64(plan_usage.get("limit")).unwrap_or(0.0);
+        let included_spend = json_f64(plan_usage.get("includedSpend")).unwrap_or(0.0);
+        let raw_total = json_f64(plan_usage.get("totalPercentUsed")).unwrap_or_else(|| {
+            if limit > 0.0 {
+                included_spend / limit * 100.0
+            } else {
+                0.0
+            }
+        });
+        let has_split = plan_usage.get("autoPercentUsed").is_some()
+            || plan_usage.get("apiPercentUsed").is_some()
+            || usage
+                .get("autoBucketModels")
+                .and_then(Value::as_array)
+                .is_some_and(|models| !models.is_empty());
+        let bucket = |key: &str| {
+            has_split.then(|| clamp_percent(json_f64(plan_usage.get(key)).unwrap_or(0.0)))
+        };
+        padu_protocol::usage::IncludedQuota {
+            used_percent: clamp_percent(raw_total),
+            auto_used_percent: bucket("autoPercentUsed"),
+            api_used_percent: bucket("apiPercentUsed"),
+            resets_at,
+        }
+    });
+
+    let mut windows = Vec::new();
+    if let Some(included) = &included {
+        windows.push(PlanWindow {
+            label: tr!("usage.included_quota"),
+            percent: included.used_percent,
+            resets_at: included.resets_at,
+        });
+        if let Some(percent) = included.auto_used_percent {
+            windows.push(PlanWindow {
+                label: tr!("usage.auto_bucket"),
+                percent,
+                resets_at: included.resets_at,
+            });
+        }
+        if let Some(percent) = included.api_used_percent {
+            windows.push(PlanWindow {
+                label: tr!("usage.api_bucket"),
+                percent,
+                resets_at: included.resets_at,
+            });
+        }
+    }
+
+    PlanUsage {
+        plan_label: Some(plan_name.to_owned()),
+        account_label: None,
+        windows,
+        included,
+        on_demand: Some(cursor_on_demand(usage, hard_limit)),
+    }
+}
+
+fn cursor_on_demand(
+    usage: &Value,
+    hard_limit: Option<&Value>,
+) -> padu_protocol::usage::OnDemandQuota {
+    use padu_protocol::usage::{OnDemandKind, OnDemandQuota};
+
+    let spend = usage.get("spendLimitUsage");
+    let used_dollars = cents_to_dollars(
+        json_f64(spend.and_then(|spend| spend.get("individualUsed"))).unwrap_or(0.0),
+    );
+    let individual_limit = json_f64(spend.and_then(|spend| spend.get("individualLimit")));
+    let individual_remaining = json_f64(spend.and_then(|spend| spend.get("individualRemaining")));
+    let individual = individual_limit.map(|limit_cents| {
+        if limit_cents > 0.0 {
+            let limit_dollars = cents_to_dollars(limit_cents);
+            OnDemandQuota {
+                kind: OnDemandKind::Fixed,
+                used_dollars,
+                limit_dollars: Some(limit_dollars),
+                remaining_dollars: Some(match individual_remaining {
+                    Some(remaining) => cents_to_dollars(remaining.max(0.0)),
+                    None => (limit_dollars - used_dollars).max(0.0),
+                }),
+            }
+        } else {
+            OnDemandQuota {
+                kind: OnDemandKind::Disabled,
+                used_dollars,
+                limit_dollars: None,
+                remaining_dollars: None,
+            }
+        }
+    });
+
+    let team = spend
+        .and_then(|spend| spend.get("limitType"))
+        .and_then(Value::as_str)
+        == Some("team");
+    if team {
+        if let Some(individual) = individual {
+            return individual;
+        }
+        if let Some(hard_limit) = hard_limit {
+            return if hard_limit
+                .get("noUsageBasedAllowed")
+                .and_then(Value::as_bool)
+                == Some(true)
+                || json_f64(hard_limit.get("hardLimit")).unwrap_or(0.0) <= 0.0
+            {
+                OnDemandQuota {
+                    kind: OnDemandKind::Disabled,
+                    used_dollars,
+                    limit_dollars: None,
+                    remaining_dollars: None,
+                }
+            } else {
+                OnDemandQuota {
+                    kind: OnDemandKind::Unlimited,
+                    used_dollars,
+                    limit_dollars: None,
+                    remaining_dollars: None,
+                }
+            };
+        }
+        let pooled = json_f64(spend.and_then(|spend| spend.get("pooledLimit"))).unwrap_or(0.0);
+        return OnDemandQuota {
+            kind: if pooled > 0.0 {
+                OnDemandKind::Unlimited
+            } else {
+                OnDemandKind::Unavailable
+            },
+            used_dollars,
+            limit_dollars: None,
+            remaining_dollars: None,
+        };
+    }
+
+    if hard_limit.is_none() {
+        return individual.unwrap_or(OnDemandQuota {
+            kind: OnDemandKind::Unavailable,
+            used_dollars,
+            limit_dollars: None,
+            remaining_dollars: None,
+        });
+    }
+    let hard_limit = hard_limit.unwrap_or(&Value::Null);
+    if hard_limit
+        .get("noUsageBasedAllowed")
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        return OnDemandQuota {
+            kind: OnDemandKind::Disabled,
+            used_dollars,
+            limit_dollars: None,
+            remaining_dollars: None,
+        };
+    }
+    let limit_value = json_f64(hard_limit.get("hardLimit")).unwrap_or(0.0);
+    if limit_value >= 2_147_483_647.0 {
+        return OnDemandQuota {
+            kind: OnDemandKind::Unlimited,
+            used_dollars,
+            limit_dollars: None,
+            remaining_dollars: None,
+        };
+    }
+    if limit_value > 0.0 {
+        return OnDemandQuota {
+            kind: OnDemandKind::Fixed,
+            used_dollars,
+            limit_dollars: Some(limit_value),
+            remaining_dollars: Some((limit_value - used_dollars).max(0.0)),
+        };
+    }
+    OnDemandQuota {
+        kind: OnDemandKind::Disabled,
+        used_dollars,
+        limit_dollars: None,
+        remaining_dollars: None,
+    }
+}
+
+fn cents_to_dollars(cents: f64) -> f64 {
+    cents.round() / 100.0
+}
+
+fn clamp_percent(value: f64) -> f64 {
+    value.clamp(0.0, 100.0)
+}
+
+fn json_f64(value: Option<&Value>) -> Option<f64> {
+    let value = value?;
+    if let Some(number) = value.as_f64() {
+        return number.is_finite().then_some(number);
+    }
+    if let Some(number) = value.as_i64() {
+        return Some(number as f64);
+    }
+    if let Some(number) = value.as_u64() {
+        return Some(number as f64);
+    }
+    value
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .and_then(|text| text.parse::<f64>().ok())
+        .filter(|number| number.is_finite())
+}
+
+fn json_epoch_secs(value: Option<&Value>) -> Option<i64> {
+    let number = json_f64(value)?;
+    if number <= 0.0 {
+        return None;
+    }
+    let seconds = if number >= 100_000_000_000.0 {
+        number / 1000.0
+    } else {
+        number
+    };
+    Some(seconds.trunc() as i64)
 }
 
 /// Map the ChatGPT backend's usage response (primary/secondary windows in
@@ -566,6 +973,7 @@ fn parse_codex_plan_usage(body: &Value) -> Option<PlanUsage> {
         // Quota endpoint only; the caller overlays identity from auth.json.
         account_label: None,
         windows,
+        ..PlanUsage::default()
     })
 }
 
@@ -711,8 +1119,25 @@ fn parse_credentials(payload: &str) -> anyhow::Result<OauthCredentials> {
 /// on stdin, never on argv, so bearer tokens cannot show up in the process
 /// table. Shared with the usage-history rate-table fetch.
 pub fn http_get(url: &str, headers: &[String]) -> anyhow::Result<(u16, String)> {
+    http_curl(url, None, headers, None, 15)
+}
+
+fn http_post(url: &str, headers: &[String], body: &str) -> anyhow::Result<(u16, String)> {
+    http_curl(url, Some("POST"), headers, Some(body), 8)
+}
+
+/// Headers and the body travel to curl as a config on stdin, never on argv,
+/// so bearer tokens cannot show up in the process table.
+fn http_curl(
+    url: &str,
+    method: Option<&str>,
+    headers: &[String],
+    body: Option<&str>,
+    timeout_secs: u64,
+) -> anyhow::Result<(u16, String)> {
+    let timeout = timeout_secs.to_string();
     let mut child = crate::command_env::plain_command(CURL_PATH)
-        .args(["-sS", "--max-time", "15", "-D", "-", "-K", "-", url])
+        .args(["-sS", "--max-time", &timeout, "-D", "-", "-K", "-", url])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -723,8 +1148,17 @@ pub fn http_get(url: &str, headers: &[String]) -> anyhow::Result<(u16, String)> 
             .stdin
             .as_mut()
             .ok_or_else(|| anyhow!(tr!("usage_error.curl_stdin_unavailable")))?;
+        if let Some(method) = method {
+            writeln!(stdin, "request = \"{}\"", curl_config_escape(method))
+                .context(tr!("usage_error.configure_curl"))?;
+        }
         for header in headers {
-            writeln!(stdin, "header = \"{header}\"").context(tr!("usage_error.configure_curl"))?;
+            writeln!(stdin, "header = \"{}\"", curl_config_escape(header))
+                .context(tr!("usage_error.configure_curl"))?;
+        }
+        if let Some(body) = body {
+            writeln!(stdin, "data = \"{}\"", curl_config_escape(body))
+                .context(tr!("usage_error.configure_curl"))?;
         }
     }
     let output = child
@@ -744,21 +1178,33 @@ pub fn http_get(url: &str, headers: &[String]) -> anyhow::Result<(u16, String)> 
     split_status_and_body(&String::from_utf8_lossy(&output.stdout))
 }
 
-/// `-D -` prefixes the body with the response headers; the status code is on
-/// the first line and the body follows the blank separator line.
+fn curl_config_escape(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// `-D -` writes response headers to the same stream as the body. A proxy
+/// CONNECT tunnel prefixes `HTTP/1.1 200 Connection established`, and a 1xx
+/// or redirect can do the same, so the origin status is the header block
+/// whose following bytes are the body rather than another status line.
 fn split_status_and_body(raw: &str) -> anyhow::Result<(u16, String)> {
-    let status = raw
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|code| code.parse::<u16>().ok())
-        .ok_or_else(|| anyhow!(tr!("usage_error.curl_no_status")))?;
-    let body = raw
-        .split_once("\r\n\r\n")
-        .or_else(|| raw.split_once("\n\n"))
-        .map(|(_, body)| body)
-        .unwrap_or_default();
-    Ok((status, body.to_owned()))
+    let normalized = raw.replace("\r\n", "\n");
+    let mut rest = normalized.as_str();
+    while let Some((headers, after)) = rest.split_once("\n\n") {
+        let status_line = headers.lines().next().unwrap_or("");
+        let Some(status) = status_line
+            .split_whitespace()
+            .nth(1)
+            .and_then(|code| code.parse::<u16>().ok())
+        else {
+            break;
+        };
+        if after.starts_with("HTTP/") {
+            rest = after;
+            continue;
+        }
+        return Ok((status, after.to_owned()));
+    }
+    Err(anyhow!(tr!("usage_error.curl_no_status")))
 }
 
 fn parse_plan_usage(body: &Value, credentials: &OauthCredentials) -> PlanUsage {
@@ -775,6 +1221,7 @@ fn parse_plan_usage(body: &Value, credentials: &OauthCredentials) -> PlanUsage {
         // `fetch_claude_plan_usage` overlays the account email when reachable.
         account_label: None,
         windows,
+        ..PlanUsage::default()
     }
 }
 
@@ -1093,6 +1540,23 @@ mod tests {
                 .unwrap();
         assert_eq!(status, 200);
         assert_eq!(body, "{\"a\":1}");
+
+        // HTTPS proxies answer CONNECT before the origin status. Treating
+        // that first 200 as the response makes the real headers fail JSON
+        // parsing.
+        let (status, body) = split_status_and_body(
+            "HTTP/1.1 200 Connection established\r\n\r\nHTTP/2 200 \r\ncontent-type: application/json\r\n\r\n{\"a\":1}",
+        )
+        .unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(body, "{\"a\":1}");
+
+        let (status, body) = split_status_and_body(
+            "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"a\":1}\n\n",
+        )
+        .unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(body, "{\"a\":1}\n\n");
     }
 
     #[test]
@@ -1320,5 +1784,112 @@ mod tests {
         // depends on the machine's zone, so assert only the shape.
         let far = reset_label(now + 3 * 24 * 3600, now);
         assert!(far.starts_with("Resets ") && !far.contains(" in "), "{far}");
+    }
+
+    #[test]
+    fn cursor_team_usage_keeps_split_buckets_and_individual_on_demand() {
+        let usage = parse_cursor_plan_usage(
+            &serde_json::json!({
+                "billingCycleStart": "1794268848000",
+                "billingCycleEnd": "1796860848000",
+                "planUsage": {
+                    "totalSpend": 57293,
+                    "includedSpend": 2000,
+                    "limit": 2000,
+                    "autoPercentUsed": 36.6,
+                    "apiPercentUsed": 94.3,
+                    "totalPercentUsed": 45.8
+                },
+                "spendLimitUsage": {
+                    "individualLimit": 17200,
+                    "individualRemaining": 17200,
+                    "limitType": "team"
+                },
+                "autoBucketModels": ["default", "grok-4.7"]
+            }),
+            Some(&serde_json::json!({
+                "planInfo": {"planName": "Team", "billingCycleEnd": "1796860848000"}
+            })),
+            Some(&serde_json::json!({"hardLimit": 250000})),
+        );
+        assert_eq!(usage.plan_label.as_deref(), Some("Team"));
+        let included = usage.included.expect("included allowance");
+        assert!((included.used_percent - 45.8).abs() < 0.01);
+        assert!((included.auto_used_percent.unwrap_or(0.0) - 36.6).abs() < 0.01);
+        assert!((included.api_used_percent.unwrap_or(0.0) - 94.3).abs() < 0.01);
+        assert_eq!(included.resets_at, Some(1_796_860_848));
+        let on_demand = usage.on_demand.expect("on-demand");
+        assert_eq!(on_demand.kind, padu_protocol::usage::OnDemandKind::Fixed);
+        assert_eq!(on_demand.limit_dollars, Some(172.0));
+        assert_eq!(on_demand.remaining_dollars, Some(172.0));
+        assert_eq!(on_demand.used_dollars, 0.0);
+    }
+
+    #[test]
+    fn cursor_omitted_zero_percents_after_reset_read_as_full_remaining() {
+        let usage = parse_cursor_plan_usage(
+            &serde_json::json!({
+                "billingCycleEnd": "1799452848000",
+                "planUsage": {"limit": 2000},
+                "autoBucketModels": ["default"]
+            }),
+            Some(&serde_json::json!({"planInfo": {"planName": "Team"}})),
+            None,
+        );
+        let included = usage.included.expect("included allowance");
+        assert_eq!(included.used_percent, 0.0);
+        assert_eq!(included.auto_used_percent, Some(0.0));
+        assert_eq!(included.api_used_percent, Some(0.0));
+        assert_eq!(
+            padu_protocol::usage::format_remaining_percent(included.used_percent),
+            "100%"
+        );
+    }
+
+    #[test]
+    fn cursor_personal_hard_limit_maps_dollars_and_the_unlimited_sentinel() {
+        let fixed = parse_cursor_plan_usage(
+            &serde_json::json!({"planUsage": {"totalPercentUsed": 10}}),
+            None,
+            Some(&serde_json::json!({"hardLimit": 50})),
+        );
+        let on_demand = fixed.on_demand.expect("fixed on-demand");
+        assert_eq!(on_demand.kind, padu_protocol::usage::OnDemandKind::Fixed);
+        assert_eq!(on_demand.limit_dollars, Some(50.0));
+
+        let unlimited = parse_cursor_plan_usage(
+            &serde_json::json!({"planUsage": {"totalPercentUsed": 10}}),
+            None,
+            Some(&serde_json::json!({"hardLimit": 2147483647})),
+        );
+        assert_eq!(
+            unlimited.on_demand.expect("unlimited").kind,
+            padu_protocol::usage::OnDemandKind::Unlimited
+        );
+
+        let disabled = parse_cursor_plan_usage(
+            &serde_json::json!({"planUsage": {"totalPercentUsed": 10}}),
+            None,
+            Some(&serde_json::json!({"noUsageBasedAllowed": true, "hardLimit": 50})),
+        );
+        assert_eq!(
+            disabled.on_demand.expect("disabled").kind,
+            padu_protocol::usage::OnDemandKind::Disabled
+        );
+    }
+
+    #[test]
+    fn cursor_auth_file_ignores_a_signed_out_blob() {
+        assert_eq!(
+            access_token_from_cursor_auth(&serde_json::json!({
+                "signedOut": true,
+                "accessToken": "secret"
+            })),
+            None
+        );
+        assert_eq!(
+            access_token_from_cursor_auth(&serde_json::json!({"accessToken": " secret "})),
+            Some("secret".to_owned())
+        );
     }
 }

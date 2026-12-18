@@ -56,9 +56,9 @@ fn render_background_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) 
             .relative()
             .w_full()
             .aspect_ratio(188.0 / 142.0)
-            .min_h(px(240.0))
+            .min_h(sp(240.0))
             .overflow_hidden()
-            .rounded(px(Theme::control_radius()))
+            .rounded(sp(Theme::control_radius()))
             .bg(theme.surface)
             .border_1()
             .border_color(theme.border)
@@ -67,18 +67,18 @@ fn render_background_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) 
                     image.clone(),
                     settings,
                     &theme,
-                    Some(px(Theme::control_radius())),
+                    Some(sx(Theme::control_radius())),
                 ),
             )
             .child(
                 div()
                     .relative()
                     .h_full()
-                    .p(px(16.0))
+                    .p(sp(16.0))
                     .flex()
                     .flex_col()
                     .justify_end()
-                    .gap(px(3.0))
+                    .gap(sp(3.0))
                     .child(render_preview_message(
                         MessageRole::User,
                         tr!("settings.background_preview_user"),
@@ -95,14 +95,15 @@ fn render_background_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) 
             .w_full()
             .flex()
             .items_start()
-            .gap(px(16.0))
+            .gap(sp(16.0))
             .child(
                 div()
-                    .w(px(190.0))
+                    .w(sp(190.0))
+                    .max_w(gpui::relative(0.42))
                     .flex_none()
                     .flex()
                     .flex_col()
-                    .gap(px(12.0))
+                    .gap(sp(12.0))
                     .child(background_adjuster(
                         "background-opacity",
                         tr!("settings.background_opacity"),
@@ -142,7 +143,7 @@ fn render_background_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) 
                             .w_full()
                             .flex()
                             .flex_col()
-                            .gap(px(4.0))
+                            .gap(sp(4.0))
                             .child(
                                 div()
                                     .text_size(sp(12.0))
@@ -158,14 +159,14 @@ fn render_background_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) 
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(10.0))
+                    .gap(sp(10.0))
                     .child(preview)
                     .child(
                         div()
                             .w_full()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(sp(8.0))
                             .child(change.flex_1().w_full())
                             .child(remove.flex_1().w_full()),
                     ),
@@ -188,8 +189,8 @@ fn render_background_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) 
         div()
             .id("conversation-background-empty")
             .w_full()
-            .min_h(px(160.0))
-            .rounded(px(Theme::control_radius()))
+            .min_h(sp(160.0))
+            .rounded(sp(Theme::control_radius()))
             .bg(theme.surface)
             .border_1()
             .border_color(theme.border)
@@ -202,14 +203,14 @@ fn render_background_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) 
 
     bezel_theme
         .group_box()
-        .mt(px(15.0))
+        .mt(sp(15.0))
         .w_full()
-        .px(px(20.0))
-        .py(px(16.0))
+        .px(sp(20.0))
+        .py(sp(16.0))
         .flex()
         .flex_col()
         .items_start()
-        .gap(px(12.0))
+        .gap(sp(12.0))
         .child(
             div()
                 .w_full()
@@ -222,7 +223,7 @@ fn render_background_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) 
                 )
                 .child(
                     div()
-                        .mt(px(5.0))
+                        .mt(sp(5.0))
                         .text_size(sp(12.5))
                         .line_height(sp(18.0))
                         .text_color(theme.text_secondary)
@@ -233,11 +234,38 @@ fn render_background_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) 
         .into_any_element()
 }
 
-fn font_size_slider(
+#[derive(Clone, Copy)]
+enum SliderFormat {
+    Pixels,
+    Percent,
+    LineHeight,
+    Spacing,
+}
+
+impl SliderFormat {
+    fn label(self, value: f32) -> String {
+        match self {
+            Self::Pixels => font_size_label(value),
+            Self::Percent => format!("{value:.0}%"),
+            Self::LineHeight => format!("{value:.2}×"),
+            Self::Spacing => format!("{value:.1}×"),
+        }
+    }
+}
+
+fn snap_slider_value(value: f32, min: f32, max: f32, step: f32) -> f32 {
+    let steps = ((value.clamp(min, max) - min) / step).round();
+    let snapped = (min + steps * step).clamp(min, max);
+    (snapped * 1000.0).round() / 1000.0
+}
+
+fn setting_slider(
     id_prefix: &'static str,
     value: f32,
     min: f32,
     max: f32,
+    step: f32,
+    format: SliderFormat,
     theme: Theme,
     bezel_theme: &bezel::theme::Theme,
     on_change: impl Fn(f32, &mut Window, &mut App) + 'static,
@@ -274,7 +302,7 @@ fn font_size_slider(
         })
         .on_drag_move(move |event: &DragMoveEvent<SliderDrag>, window, cx| {
             if let Some(fraction) = slider_fraction(event, drag_id.clone(), cx) {
-                let next = (min + fraction * (max - min)).round().clamp(min, max);
+                let next = snap_slider_value(min + fraction * (max - min), min, max, step);
                 drag_move_on_change(next, window, cx);
             }
         })
@@ -285,19 +313,21 @@ fn font_size_slider(
                     if bounds.size.width > px(0.0) {
                         let fraction = ((event.position.x - bounds.left()) / bounds.size.width)
                             .clamp(0.0, 1.0);
-                        let next = (min + fraction * (max - min)).round().clamp(min, max);
+                        let next = snap_slider_value(min + fraction * (max - min), min, max, step);
                         mouse_down_on_change(next, window, cx);
                     }
                 }
             },
         );
 
+    let step_label = format.label(value);
     div()
-        .w(px(180.0))
+        .w(sp(180.0))
+        .max_w(gpui::relative(0.55))
         .flex_none()
         .flex()
         .flex_col()
-        .gap(px(6.0))
+        .gap(sp(6.0))
         .child(
             div()
                 .flex()
@@ -306,7 +336,7 @@ fn font_size_slider(
                 .text_size(sp(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
-                .child(font_size_label(value)),
+                .child(step_label),
         )
         .child(
             div()
@@ -314,12 +344,12 @@ fn font_size_slider(
                 .w_full()
                 .tab_index(0)
                 .cursor_pointer()
-                .rounded(px(4.0))
+                .rounded(sp(4.0))
                 .focus_visible(|style| style.bg(theme.overlay))
                 .on_key_down(move |event: &KeyDownEvent, window, cx| {
                     let next = match event.keystroke.key.as_str() {
-                        "left" | "down" => Some((value - 1.0).max(min)),
-                        "right" | "up" => Some((value + 1.0).min(max)),
+                        "left" | "down" => Some(snap_slider_value(value - step, min, max, step)),
+                        "right" | "up" => Some(snap_slider_value(value + step, min, max, step)),
                         "home" => Some(min),
                         "end" => Some(max),
                         _ => None,
@@ -332,6 +362,28 @@ fn font_size_slider(
                 .child(slider_control),
         )
         .into_any_element()
+}
+
+fn font_size_slider(
+    id_prefix: &'static str,
+    value: f32,
+    min: f32,
+    max: f32,
+    theme: Theme,
+    bezel_theme: &bezel::theme::Theme,
+    on_change: impl Fn(f32, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    setting_slider(
+        id_prefix,
+        value,
+        min,
+        max,
+        1.0,
+        SliderFormat::Pixels,
+        theme,
+        bezel_theme,
+        on_change,
+    )
 }
 
 fn background_adjuster(
@@ -396,14 +448,14 @@ fn background_adjuster(
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(4.0))
+        .gap(sp(4.0))
         .child(
             div()
                 .w_full()
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap(px(8.0))
+                .gap(sp(8.0))
                 .child(
                     div()
                         .text_size(sp(12.0))
@@ -424,7 +476,7 @@ fn background_adjuster(
                 .w_full()
                 .tab_index(0)
                 .cursor_pointer()
-                .rounded(px(4.0))
+                .rounded(sp(4.0))
                 .focus_visible(|style| style.bg(theme.overlay))
                 .on_key_down(move |event: &KeyDownEvent, _, cx| {
                     let next = match event.keystroke.key.as_str() {
@@ -463,9 +515,10 @@ fn render_theme_section(
             ThemePreference::Dark => "themes/dark.svg",
         };
         let preview = div()
-            .w(px(130.0))
+            .w(sp(130.0))
+            .max_w(gpui::relative(0.28))
             .aspect_ratio(188.0 / 142.0)
-            .rounded(px(6.0))
+            .rounded(sp(6.0))
             .overflow_hidden()
             .border_1()
             .border_color(theme.border)
@@ -476,7 +529,7 @@ fn render_theme_section(
             .child(
                 img(preview_path)
                     .size_full()
-                    .rounded(px(6.0))
+                    .rounded(sp(6.0))
                     .object_fit(ObjectFit::Contain),
             )
             .into_any_element();
@@ -502,13 +555,13 @@ fn render_theme_section(
 
     div()
         .w_full()
-        .min_h(px(60.0))
-        .px(px(20.0))
-        .py(px(16.0))
+        .min_h(sp(60.0))
+        .px(sp(20.0))
+        .py(sp(16.0))
         .flex()
         .flex_col()
         .items_start()
-        .gap(px(12.0))
+        .gap(sp(12.0))
         .child(
             div()
                 .w_full()
@@ -521,7 +574,7 @@ fn render_theme_section(
                 )
                 .child(
                     div()
-                        .mt(px(5.0))
+                        .mt(sp(5.0))
                         .text_size(sp(12.5))
                         .line_height(sp(18.0))
                         .text_color(theme.text_secondary)
@@ -572,8 +625,8 @@ fn render_color_scheme_section(
             .tab_index(0)
             .cursor_pointer()
             .tooltip(Tooltip::text(scheme_name))
-            .size(px(26.0))
-            .p(px(2.0))
+            .size(sp(26.0))
+            .p(sp(2.0))
             .rounded_full()
             .border_2()
             .when(is_selected, |el| el.border_color(accent_color))
@@ -600,13 +653,13 @@ fn render_color_scheme_section(
 
     div()
         .w_full()
-        .min_h(px(60.0))
-        .px(px(20.0))
-        .py(px(14.0))
+        .min_h(sp(60.0))
+        .px(sp(20.0))
+        .py(sp(14.0))
         .flex()
         .items_center()
         .justify_between()
-        .gap(px(24.0))
+        .gap(sp(24.0))
         .child(
             div()
                 .flex_1()
@@ -620,7 +673,7 @@ fn render_color_scheme_section(
                 )
                 .child(
                     div()
-                        .mt(px(5.0))
+                        .mt(sp(5.0))
                         .text_size(sp(12.5))
                         .line_height(sp(18.0))
                         .text_color(theme.text_secondary)
@@ -630,10 +683,13 @@ fn render_color_scheme_section(
         .child(
             div()
                 .flex_none()
+                .max_w(gpui::relative(0.55))
                 .flex()
                 .flex_row()
+                .flex_wrap()
+                .justify_end()
                 .items_center()
-                .gap(px(8.0))
+                .gap(sp(8.0))
                 .children(swatches),
         )
         .into_any_element()
@@ -643,12 +699,12 @@ fn render_color_scheme_section(
 fn code_setting_row(title: String, description: String, control: AnyElement, theme: Theme) -> Div {
     div()
         .w_full()
-        .min_h(px(60.0))
-        .px(px(20.0))
-        .py(px(12.0))
+        .min_h(sp(60.0))
+        .px(sp(20.0))
+        .py(sp(12.0))
         .flex()
         .items_center()
-        .gap(px(24.0))
+        .gap(sp(24.0))
         .child(
             div()
                 .flex_1()
@@ -662,7 +718,7 @@ fn code_setting_row(title: String, description: String, control: AnyElement, the
                 )
                 .child(
                     div()
-                        .mt(px(5.0))
+                        .mt(sp(5.0))
                         .text_size(sp(12.5))
                         .line_height(sp(18.0))
                         .text_color(theme.text_secondary)
@@ -682,7 +738,7 @@ fn render_code_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) -> Any
         "code-font-size",
         selected_code_font_size,
         11.0,
-        20.0,
+        padu_client::persistence::MAX_FONT_SIZE,
         theme,
         bezel_theme,
         move |size, _, cx| {
@@ -700,13 +756,13 @@ fn render_code_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) -> Any
 
     bezel_theme
         .group_box()
-        .mt(px(15.0))
+        .mt(sp(15.0))
         .w_full()
         .child(
             div()
                 .w_full()
-                .px(px(20.0))
-                .py(px(14.0))
+                .px(sp(20.0))
+                .py(sp(14.0))
                 .child(
                     div()
                         .text_size(sp(13.5))
@@ -716,21 +772,21 @@ fn render_code_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) -> Any
                 )
                 .child(
                     div()
-                        .mt(px(5.0))
+                        .mt(sp(5.0))
                         .text_size(sp(12.5))
                         .line_height(sp(18.0))
                         .text_color(theme.text_secondary)
                         .child(tr!("settings.code_description")),
                 ),
         )
-        .child(div().mx(px(20.0)).h(px(1.0)).bg(theme.border))
+        .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
         .child(code_setting_row(
             tr!("settings.code_font_size"),
             tr!("settings.code_font_size_description"),
             code_font_size_slider,
             theme,
         ))
-        .child(div().mx(px(20.0)).h(px(1.0)).bg(theme.border))
+        .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
         .child(code_setting_row(
             tr!("settings.code_word_wrap"),
             tr!("settings.code_word_wrap_description"),
@@ -751,13 +807,13 @@ fn render_sidebar_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) -> 
 
     bezel_theme
         .group_box()
-        .mt(px(15.0))
+        .mt(sp(15.0))
         .w_full()
         .child(
             div()
                 .w_full()
-                .px(px(20.0))
-                .py(px(14.0))
+                .px(sp(20.0))
+                .py(sp(14.0))
                 .child(
                     div()
                         .text_size(sp(13.5))
@@ -767,23 +823,23 @@ fn render_sidebar_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) -> 
                 )
                 .child(
                     div()
-                        .mt(px(5.0))
+                        .mt(sp(5.0))
                         .text_size(sp(12.5))
                         .line_height(sp(18.0))
                         .text_color(theme.text_secondary)
                         .child(tr!("settings.sidebar_description")),
                 ),
         )
-        .child(div().mx(px(20.0)).h(px(1.0)).bg(theme.border))
+        .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
         .child(
             div()
                 .w_full()
-                .min_h(px(60.0))
-                .px(px(20.0))
-                .py(px(12.0))
+                .min_h(sp(60.0))
+                .px(sp(20.0))
+                .py(sp(12.0))
                 .flex()
                 .items_center()
-                .gap(px(24.0))
+                .gap(sp(24.0))
                 .child(
                     div()
                         .flex_1()
@@ -797,7 +853,7 @@ fn render_sidebar_section(padu: &Padu, theme: Theme, cx: &mut Context<Padu>) -> 
                         )
                         .child(
                             div()
-                                .mt(px(5.0))
+                                .mt(sp(5.0))
                                 .text_size(sp(12.5))
                                 .line_height(sp(18.0))
                                 .text_color(theme.text_secondary)
@@ -822,8 +878,8 @@ impl Padu {
         let ui_font_size_slider = font_size_slider(
             "ui-font-size",
             selected_ui_font_size,
-            11.0,
-            20.0,
+            padu_client::persistence::MIN_FONT_SIZE,
+            padu_client::persistence::MAX_FONT_SIZE,
             theme,
             bezel_theme,
             move |size, window, cx| {
@@ -833,9 +889,70 @@ impl Padu {
             },
         );
 
+        let fold_work = self.state.fold_transcript_work;
+        let weak_fold = cx.entity().downgrade();
+        let fold_toggle =
+            Switch::new("fold-transcript-work-toggle", fold_work).on_toggle(move |fold, _, cx| {
+                let _ = weak_fold.update(cx, |this, cx| this.set_fold_transcript_work(fold, cx));
+            });
+
+        let selected_chat_content_width_percent = self.state.chat_content_width_percent;
+        let weak_chat_width = cx.entity().downgrade();
+        let chat_content_width_slider = setting_slider(
+            "chat-content-width",
+            selected_chat_content_width_percent,
+            padu_client::persistence::MIN_CHAT_CONTENT_WIDTH_PERCENT,
+            padu_client::persistence::MAX_CHAT_CONTENT_WIDTH_PERCENT,
+            1.0,
+            SliderFormat::Percent,
+            theme,
+            bezel_theme,
+            move |percent, _, cx| {
+                let _ = weak_chat_width.update(cx, |this, cx| {
+                    this.set_chat_content_width_percent(percent, cx);
+                });
+            },
+        );
+
+        let selected_chat_line_height = self.state.chat_line_height;
+        let weak_chat_line_height = cx.entity().downgrade();
+        let chat_line_height_slider = setting_slider(
+            "chat-line-height",
+            selected_chat_line_height,
+            padu_client::persistence::MIN_CHAT_LINE_HEIGHT,
+            padu_client::persistence::MAX_CHAT_LINE_HEIGHT,
+            0.05,
+            SliderFormat::LineHeight,
+            theme,
+            bezel_theme,
+            move |height, _, cx| {
+                let _ = weak_chat_line_height.update(cx, |this, cx| {
+                    this.set_chat_line_height(height, cx);
+                });
+            },
+        );
+
+        let selected_chat_paragraph_spacing = self.state.chat_paragraph_spacing;
+        let weak_chat_paragraph_spacing = cx.entity().downgrade();
+        let chat_paragraph_spacing_slider = setting_slider(
+            "chat-paragraph-spacing",
+            selected_chat_paragraph_spacing,
+            padu_client::persistence::MIN_CHAT_PARAGRAPH_SPACING,
+            padu_client::persistence::MAX_CHAT_PARAGRAPH_SPACING,
+            0.1,
+            SliderFormat::Spacing,
+            theme,
+            bezel_theme,
+            move |spacing, _, cx| {
+                let _ = weak_chat_paragraph_spacing.update(cx, |this, cx| {
+                    this.set_chat_paragraph_spacing(spacing, cx);
+                });
+            },
+        );
+
         let appearance_card = bezel_theme
             .group_box()
-            .mt(px(15.0))
+            .mt(sp(15.0))
             .w_full()
             .child(render_theme_section(
                 theme,
@@ -843,23 +960,23 @@ impl Padu {
                 theme_weak.clone(),
                 cx,
             ))
-            .child(div().mx(px(20.0)).h(px(1.0)).bg(theme.border))
+            .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
             .child(render_color_scheme_section(
                 theme,
                 self.color_scheme(),
                 theme_weak,
                 cx,
             ))
-            .child(div().mx(px(20.0)).h(px(1.0)).bg(theme.border))
+            .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
             .child(
                 div()
                     .w_full()
-                    .min_h(px(60.0))
-                    .px(px(20.0))
-                    .py(px(12.0))
+                    .min_h(sp(60.0))
+                    .px(sp(20.0))
+                    .py(sp(12.0))
                     .flex()
                     .items_center()
-                    .gap(px(24.0))
+                    .gap(sp(24.0))
                     .child(
                         div()
                             .flex_1()
@@ -873,7 +990,7 @@ impl Padu {
                             )
                             .child(
                                 div()
-                                    .mt(px(5.0))
+                                    .mt(sp(5.0))
                                     .text_size(sp(12.5))
                                     .line_height(sp(18.0))
                                     .text_color(theme.text_secondary)
@@ -882,21 +999,21 @@ impl Padu {
                     )
                     .child(
                         div()
-                            .w(px(180.0))
+                            .w(sp(180.0))
                             .flex_none()
                             .child(self.language_combobox.clone()),
                     ),
             )
-            .child(div().mx(px(20.0)).h(px(1.0)).bg(theme.border))
+            .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
             .child(
                 div()
                     .w_full()
-                    .min_h(px(60.0))
-                    .px(px(20.0))
-                    .py(px(12.0))
+                    .min_h(sp(60.0))
+                    .px(sp(20.0))
+                    .py(sp(12.0))
                     .flex()
                     .items_center()
-                    .gap(px(24.0))
+                    .gap(sp(24.0))
                     .child(
                         div()
                             .flex_1()
@@ -910,7 +1027,7 @@ impl Padu {
                             )
                             .child(
                                 div()
-                                    .mt(px(5.0))
+                                    .mt(sp(5.0))
                                     .text_size(sp(12.5))
                                     .line_height(sp(18.0))
                                     .text_color(theme.text_secondary)
@@ -919,6 +1036,109 @@ impl Padu {
                     )
                     .child(ui_font_size_slider),
             )
+            .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
+            .child(
+                div()
+                    .w_full()
+                    .min_h(sp(60.0))
+                    .px(sp(20.0))
+                    .py(sp(12.0))
+                    .flex()
+                    .items_center()
+                    .gap(sp(24.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_size(sp(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme.text)
+                                    .child(tr!("settings.chat_content_width")),
+                            )
+                            .child(
+                                div()
+                                    .mt(sp(5.0))
+                                    .text_size(sp(12.5))
+                                    .line_height(sp(18.0))
+                                    .text_color(theme.text_secondary)
+                                    .child(tr!("settings.chat_content_width_description")),
+                            ),
+                    )
+                    .child(chat_content_width_slider),
+            )
+            .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
+            .child(
+                div()
+                    .w_full()
+                    .min_h(sp(60.0))
+                    .px(sp(20.0))
+                    .py(sp(12.0))
+                    .flex()
+                    .items_center()
+                    .gap(sp(24.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_size(sp(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme.text)
+                                    .child(tr!("settings.chat_line_height")),
+                            )
+                            .child(
+                                div()
+                                    .mt(sp(5.0))
+                                    .text_size(sp(12.5))
+                                    .line_height(sp(18.0))
+                                    .text_color(theme.text_secondary)
+                                    .child(tr!("settings.chat_line_height_description")),
+                            ),
+                    )
+                    .child(chat_line_height_slider),
+            )
+            .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
+            .child(
+                div()
+                    .w_full()
+                    .min_h(sp(60.0))
+                    .px(sp(20.0))
+                    .py(sp(12.0))
+                    .flex()
+                    .items_center()
+                    .gap(sp(24.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_size(sp(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme.text)
+                                    .child(tr!("settings.chat_paragraph_spacing")),
+                            )
+                            .child(
+                                div()
+                                    .mt(sp(5.0))
+                                    .text_size(sp(12.5))
+                                    .line_height(sp(18.0))
+                                    .text_color(theme.text_secondary)
+                                    .child(tr!("settings.chat_paragraph_spacing_description")),
+                            ),
+                    )
+                    .child(chat_paragraph_spacing_slider),
+            )
+            .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
+            .child(code_setting_row(
+                tr!("settings.fold_transcript_work"),
+                tr!("settings.fold_transcript_work_description"),
+                fold_toggle.into_any_element(),
+                theme,
+            ))
             .into_any_element();
 
         div()
@@ -930,6 +1150,22 @@ impl Padu {
             .child(render_sidebar_section(self, theme, cx))
             .child(render_background_section(self, theme, cx))
             .into_any_element()
+    }
+
+    fn set_fold_transcript_work(&mut self, fold: bool, cx: &mut Context<Self>) {
+        if self.state.fold_transcript_work == fold {
+            return;
+        }
+        let previous = self
+            .state
+            .selected_session
+            .and_then(|session_id| self.snapshot_selected_transcript_rows(session_id));
+        self.state.fold_transcript_work = fold;
+        self.save();
+        if let Some(previous) = previous {
+            self.splice_transcript_rows_after_visibility_change(&previous);
+        }
+        cx.notify();
     }
 
     fn set_sidebar_show_provider(&mut self, show: bool, cx: &mut Context<Self>) {
@@ -948,10 +1184,57 @@ impl Padu {
         }
         self.state.ui_font_size = size;
         // Chrome is authored in `sp` rems; the rem size is the setting.
+        crate::theme::set_ui_font_size(size);
         window.set_rem_size(px(size));
+        // Bezel widgets paint from their own type ladder; keep it in step so
+        // comboboxes and badges grow with the rest of the chrome.
+        cx.set_base_text_size(
+            size * bezel::theme::TextStyle::Body.size()
+                / padu_client::persistence::DEFAULT_UI_FONT_SIZE,
+        );
         self.remeasure_font_sized_surfaces();
+        // Sidebar rows are measured at the old scale; drop the snapshot so the
+        // virtualized list rebuilds its row heights on the next frame.
+        self.sidebar_row_cache.borrow_mut().clear();
+        self.notes_list_state.reset(0);
+        self.usage_projects_rows.borrow_mut().clear();
+        self.usage_projects_list.reset(0);
         self.save();
         window.refresh();
+        cx.notify();
+    }
+
+    fn set_chat_content_width_percent(&mut self, percent: f32, cx: &mut Context<Self>) {
+        let percent = padu_client::persistence::sanitized_chat_content_width_percent(percent);
+        if self.state.chat_content_width_percent == percent {
+            return;
+        }
+        self.state.chat_content_width_percent = percent;
+        self.transcript_layout_width.set(Pixels::ZERO);
+        self.reset_transcript_rows(self.transcript_row_count());
+        self.save();
+        cx.notify();
+    }
+
+    fn set_chat_line_height(&mut self, height: f32, cx: &mut Context<Self>) {
+        let height = padu_client::persistence::sanitized_chat_line_height(height);
+        if self.state.chat_line_height == height {
+            return;
+        }
+        self.state.chat_line_height = height;
+        self.remeasure_font_sized_surfaces();
+        self.save();
+        cx.notify();
+    }
+
+    fn set_chat_paragraph_spacing(&mut self, spacing: f32, cx: &mut Context<Self>) {
+        let spacing = padu_client::persistence::sanitized_chat_paragraph_spacing(spacing);
+        if self.state.chat_paragraph_spacing == spacing {
+            return;
+        }
+        self.state.chat_paragraph_spacing = spacing;
+        self.remeasure_font_sized_surfaces();
+        self.save();
         cx.notify();
     }
 

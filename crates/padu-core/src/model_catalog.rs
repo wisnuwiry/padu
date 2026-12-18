@@ -96,13 +96,14 @@ pub fn fallback_models(provider: ProviderKind) -> Vec<ProviderModel> {
         // model the user configured. An invented fallback would offer a model
         // the CLI rejects, so discovery is authoritative.
         ProviderKind::Grok => Vec::new(),
-        // Pi, Oh My Pi, and Kimi Code all take their catalog from the user's
+        // Pi, Pi Rust, Oh My Pi, and Kimi Code take their catalog from the user's
         // configured LLM providers. A fabricated fallback would make
         // unavailable models look selectable.
         ProviderKind::CommandCode
         | ProviderKind::Kimi
         | ProviderKind::OhMyPi
         | ProviderKind::Pi
+        | ProviderKind::PiRust
         | ProviderKind::Qoder => Vec::new(),
     }
 }
@@ -146,6 +147,7 @@ pub fn discover_catalog(
         ProviderKind::Kimi => (discover_kimi_models(binary), None),
         ProviderKind::CommandCode => (discover_command_code_models(binary), None),
         ProviderKind::Pi => (discover_pi_models(binary, PiDialect::Pi), None),
+        ProviderKind::PiRust => (discover_pi_models(binary, PiDialect::PiRust), None),
         ProviderKind::OhMyPi => (discover_pi_models(binary, PiDialect::OhMyPi), None),
         ProviderKind::Qoder => (discover_qoder_models(binary), None),
     };
@@ -789,13 +791,14 @@ fn parse_kimi_models(catalog: &Value, default_model: Option<&str>) -> Vec<Provid
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum PiDialect {
     Pi,
+    PiRust,
     OhMyPi,
 }
 
 impl PiDialect {
     fn probe_args(self) -> &'static [&'static str] {
         match self {
-            Self::Pi => &[
+            Self::Pi | Self::PiRust => &[
                 "--mode",
                 "rpc",
                 "--no-session",
@@ -819,9 +822,12 @@ impl PiDialect {
 
 fn discover_pi_models(binary: &Path, dialect: PiDialect) -> Vec<ProviderModel> {
     let mut command = crate::command_env::command(binary);
-    if dialect == PiDialect::Pi {
+    if matches!(dialect, PiDialect::Pi | PiDialect::PiRust) {
         // Oh My Pi has no such opt-out; it gates its update check on a setting.
         command.env("PI_SKIP_VERSION_CHECK", "1");
+    }
+    if dialect == PiDialect::PiRust {
+        let _ = crate::driver::configure_pi_rust_environment(&mut command);
     }
     let command = command
         .args(dialect.probe_args())
@@ -969,6 +975,11 @@ fn pi_reasoning_options(dialect: PiDialect, model: &Value) -> Vec<ProviderModelO
             let mapped = level_map.and_then(|map| map.get(*level));
             if matches!(*level, "xhigh" | "max") {
                 mapped.is_some_and(|value| !value.is_null())
+                    // Pi Rust's RPC catalog omits thinkingLevelMap even when the
+                    // model config defines one. Its CLI accepts every thinking
+                    // level, so keep the full ladder available instead of
+                    // hiding xhigh/max from the selector.
+                    || (dialect == PiDialect::PiRust && level_map.is_none())
             } else {
                 mapped.is_none_or(|value| !value.is_null())
             }
@@ -1234,6 +1245,10 @@ fn recv_pi_rpc_response(rx: &Receiver<Value>, id: &str, timeout: Duration) -> Op
         let value = rx.recv_timeout(remaining).ok()?;
         if value.get("id").and_then(Value::as_str) == Some(id) {
             return (value.get("success").and_then(Value::as_bool) == Some(true)).then_some(value);
+        }
+        // A fatal startup frame has no request id; do not wait out the timeout.
+        if value.get("type").and_then(Value::as_str) == Some("error") {
+            return None;
         }
     }
 }
@@ -1872,6 +1887,85 @@ done
         let _ = std::fs::remove_file(binary);
     }
 
+    #[test]
+    fn pi_rust_reasoning_options_include_max_when_map_is_omitted() {
+        let model = json!({
+            "provider": "futu",
+            "id": "deepseek-v4.1-flash-1214",
+            "name": "DeepSeek V4.1 Flash 1214",
+            "reasoning": true
+        });
+        let efforts = |dialect| {
+            pi_reasoning_options(dialect, &model)
+                .into_iter()
+                .map(|option| option.id)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            efforts(PiDialect::PiRust),
+            ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        );
+        assert_eq!(
+            efforts(PiDialect::Pi),
+            ["off", "minimal", "low", "medium", "high"]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pi_rust_discovery_reads_the_rust_rpc_catalog() {
+        let binary = write_fake_model_cli(
+            "pi-rust",
+            r#"#!/bin/sh
+for argument in "$@"; do
+  if [ "$argument" = "--approve" ] || [ "$argument" = "--yolo" ]; then
+    exit 1
+  fi
+done
+while IFS= read -r request; do
+  case "$request" in
+    *padu-models*)
+      printf '%s\n' '{"id":"padu-models","type":"response","success":true,"data":{"models":[{"provider":"futu","id":"hy4-flash","name":"Hy4 flash","reasoning":true}]}}'
+      ;;
+    *padu-state*)
+      printf '%s\n' '{"id":"padu-state","type":"response","success":true,"data":{"model":{"provider":"futu","id":"hy4-flash"},"thinkingLevel":"high"}}'
+      ;;
+  esac
+done
+"#,
+        );
+
+        let models = discover_pi_models(&binary, PiDialect::PiRust);
+
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "futu/hy4-flash");
+        assert_eq!(models[0].name, "Hy4 flash");
+        assert!(models[0].is_default);
+        assert_eq!(models[0].default_reasoning_effort.as_deref(), Some("high"));
+        let _ = std::fs::remove_file(binary);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pi_discovery_does_not_wait_out_a_fatal_startup_frame() {
+        let binary = write_fake_model_cli(
+            "pi-startup-error",
+            r#"#!/bin/sh
+printf '%s\n' '{"type":"error","code":"extension","phase":"startup","message":"extension failed"}'
+sleep 30
+"#,
+        );
+
+        let started = std::time::Instant::now();
+        assert!(discover_pi_models(&binary, PiDialect::PiRust).is_empty());
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "a fatal startup frame should fail the probe immediately"
+        );
+        let _ = std::fs::remove_file(binary);
+    }
+
     /// Oh My Pi replaced Pi's `thinkingLevelMap` with the list of efforts a
     /// model honors. `off` is never in that list but is always accepted.
     #[test]
@@ -1953,6 +2047,23 @@ done
                     .collect::<Vec<_>>()
                     .join(",")
             );
+        }
+    }
+
+    /// Ignored by default because it needs an installed, configured `rpi`.
+    #[test]
+    #[ignore = "requires an installed, configured rpi"]
+    fn pi_rust_catalog_against_the_real_cli() {
+        let binary = crate::command_env::find_executable("rpi").expect("rpi is not installed");
+        let (models, _) = discover_catalog(ProviderKind::PiRust, &binary);
+        assert!(!models.is_empty(), "Pi Rust reported no models");
+        assert_eq!(
+            models.iter().filter(|model| model.is_default).count(),
+            1,
+            "exactly one model should be marked default"
+        );
+        for model in models.iter().take(5) {
+            println!("  {} — {}", model.id, model.name);
         }
     }
 }

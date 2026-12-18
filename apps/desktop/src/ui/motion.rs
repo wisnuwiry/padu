@@ -64,14 +64,6 @@ pub fn pulse_lease(view: EntityId, cx: &mut App) {
     pulse_lease_with_stride(view, 1, cx);
 }
 
-/// [`pulse_lease`] at every second tick (~15 fps), for animations whose view
-/// is expensive to rebuild and whose motion survives the coarser step — a
-/// notify re-renders the view's whole subtree, so cadence is priced per
-/// tick, not per animation.
-pub fn pulse_lease_slow(view: EntityId, cx: &mut App) {
-    pulse_lease_with_stride(view, 2, cx);
-}
-
 fn pulse_lease_with_stride(view: EntityId, stride: u32, cx: &mut App) {
     let clock = cx.default_global::<PulseClock>();
     let until = Instant::now() + PULSE_LEASE;

@@ -24,6 +24,7 @@ import {
   updateTask,
   persistSession,
   removeSession,
+  renameSession,
   setSessionArchived,
   setSessionPinned,
 } from '@/lib/daemon-api'
@@ -41,6 +42,7 @@ const DEFAULT_PROVIDER_MODELS: Record<string, string[]> = {
   grok: ['grok-2', 'grok-beta'],
   kimi: ['moonshot-v1-auto', 'moonshot-v1-128k'],
   pi: ['default'],
+  piRust: ['default'],
 }
 
 const COLUMNS: { id: TaskStatus; labelKey: string; color: string }[] = [
@@ -210,7 +212,9 @@ export function BoardPage() {
           onRemoveSession={async (id) => {
             if (client) await removeSession(client, id)
           }}
-          onRenameSession={async () => {}}
+          onRenameSession={async (id, title) => {
+            if (client) await renameSession(client, id, title)
+          }}
           onSetSessionArchived={async (id, archived) => {
             if (client) await setSessionArchived(client, id, archived)
           }}

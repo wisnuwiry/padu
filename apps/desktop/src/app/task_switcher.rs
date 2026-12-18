@@ -47,8 +47,8 @@ impl TaskSwitcherUi {
             recent_session_ids: Vec::new(),
             focus,
             previous_focus: None,
-            list: ListState::new(0, ListAlignment::Top, px(CARD_HEIGHT * 2.0))
-                .with_uniform_item_height(px(CARD_HEIGHT)),
+            list: ListState::new(0, ListAlignment::Top, sx(CARD_HEIGHT * 2.0))
+                .with_uniform_item_height(sx(CARD_HEIGHT)),
             columns: 1,
             generation: 0,
         }
@@ -85,7 +85,7 @@ impl TaskSwitcherUi {
 
     fn reset_list(&self) {
         let rows = self.ordered_session_ids.len().div_ceil(self.columns.max(1));
-        self.list.reset_with_uniform_height(rows, px(CARD_HEIGHT));
+        self.list.reset_with_uniform_height(rows, sx(CARD_HEIGHT));
     }
 
     fn reveal_highlight(&self) {
@@ -158,8 +158,10 @@ fn initial_highlight_index(
 
 fn task_switcher_column_count(count: usize, viewport_width: f32) -> usize {
     let count = count.min(MAX_TASKS);
-    let usable = (viewport_width - WINDOW_MARGIN - GRID_INSET * 2.0).max(CARD_WIDTH);
-    let fitting = (usable / CARD_WIDTH).floor() as usize;
+    let scale = crate::theme::ui_scale();
+    let card_width = CARD_WIDTH * scale;
+    let usable = (viewport_width - (WINDOW_MARGIN + GRID_INSET * 2.0) * scale).max(card_width);
+    let fitting = (usable / card_width).floor() as usize;
     let minimum_for_two_rows = count.div_ceil(MAX_ROWS);
     count
         .min(fitting.max(minimum_for_two_rows).max(1))
@@ -168,8 +170,11 @@ fn task_switcher_column_count(count: usize, viewport_width: f32) -> usize {
 
 fn task_switcher_grid_height(count: usize, columns: usize, viewport_height: f32) -> f32 {
     let rows = count.div_ceil(columns.max(1));
-    let content_height = rows as f32 * CARD_HEIGHT + GRID_INSET * 2.0;
-    content_height.min((viewport_height - WINDOW_MARGIN).max(CARD_HEIGHT + GRID_INSET * 2.0))
+    let scale = crate::theme::ui_scale();
+    let card_height = CARD_HEIGHT * scale;
+    let inset = GRID_INSET * scale;
+    let content_height = rows as f32 * card_height + inset * 2.0;
+    content_height.min((viewport_height - WINDOW_MARGIN * scale).max(card_height + inset * 2.0))
 }
 
 fn task_switcher_title(session: &AgentSession) -> String {
@@ -448,7 +453,7 @@ impl Padu {
         let start = row_index.saturating_mul(columns);
         let end = (start + columns).min(self.task_switcher.ordered_session_ids.len());
         div()
-            .h(px(CARD_HEIGHT))
+            .h(sx(CARD_HEIGHT))
             .w_full()
             .flex_none()
             .flex()
@@ -493,11 +498,11 @@ impl Padu {
             .unwrap_or_else(|| provider.display_name());
 
         let preview = div()
-            .w(px(PREVIEW_WIDTH))
-            .h(px(PREVIEW_HEIGHT))
+            .w(sp(PREVIEW_WIDTH))
+            .h(sp(PREVIEW_HEIGHT))
             .flex_none()
-            .p(px(12.0))
-            .rounded(px(12.0))
+            .p(sp(12.0))
+            .rounded(sp(12.0))
             .border_1()
             .border_color(theme.border_strong)
             .bg(theme.inset)
@@ -505,11 +510,11 @@ impl Padu {
             .flex_col()
             .child(
                 div()
-                    .h(px(18.0))
+                    .h(sp(18.0))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(7.0))
+                    .gap(sp(7.0))
                     .child(icon(
                         provider_icon(provider),
                         14.0,
@@ -536,12 +541,12 @@ impl Padu {
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .gap(px(6.0))
+                    .gap(sp(6.0))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(7.0))
+                            .gap(sp(7.0))
                             .child(icon("icons/folder.svg", 16.0, theme.text_tertiary))
                             .child(
                                 div()
@@ -564,11 +569,11 @@ impl Padu {
             )
             .child(
                 div()
-                    .h(px(16.0))
+                    .h(sp(16.0))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(sp(5.0))
                     .when_some(branch.clone(), |row, branch| {
                         row.child(icon("icons/git-branch.svg", 11.5, theme.text_tertiary))
                             .child(
@@ -595,16 +600,16 @@ impl Padu {
             .id(SharedString::from(format!(
                 "task-switcher-card-{session_id}"
             )))
-            .w(px(CARD_WIDTH))
-            .h(px(CARD_HEIGHT))
+            .w(sx(CARD_WIDTH))
+            .h(sx(CARD_HEIGHT))
             .flex_none()
-            .px(px(CARD_INSET))
-            .pt(px(CARD_INSET))
-            .pb(px(CARD_BOTTOM_INSET))
-            .rounded(px(16.0))
+            .px(sp(CARD_INSET))
+            .pt(sp(CARD_INSET))
+            .pb(sp(CARD_BOTTOM_INSET))
+            .rounded(sp(16.0))
             .flex()
             .flex_col()
-            .gap(px(PREVIEW_TITLE_GAP))
+            .gap(sp(PREVIEW_TITLE_GAP))
             .cursor_pointer()
             .when(highlighted, |card| card.bg(theme.overlay_strong))
             .hover(|card| card.bg(theme.overlay))
@@ -630,11 +635,11 @@ impl Padu {
             .child(preview)
             .child(
                 div()
-                    .h(px(18.0))
+                    .h(sp(18.0))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(sp(8.0))
                     .child(icon(
                         provider_icon(provider),
                         16.0,
@@ -701,11 +706,11 @@ impl Padu {
             .id("task-switcher")
             .key_context("TaskSwitcher")
             .track_focus(&focus)
-            .w(px(container_width))
+            .w(sp(container_width))
             .h(px(container_height))
-            .p(px(GRID_INSET))
+            .p(sp(GRID_INSET))
             .overflow_hidden()
-            .rounded(px(CONTAINER_RADIUS))
+            .rounded(sp(CONTAINER_RADIUS))
             .border_1()
             .border_color(theme.border_strong)
             .bg(theme.raised)

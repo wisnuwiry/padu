@@ -808,7 +808,8 @@ impl Padu {
         // Both rows share one input width, sized to the pane the way Zed
         // computes its search input width, so the find and replace fields
         // stay exactly aligned at any panel size.
-        let input_width = (pane_width - FIND_BAR_CONTROLS_WIDTH).clamp(96.0, 380.0);
+        let scale = crate::theme::ui_scale();
+        let input_width = (pane_width / scale - FIND_BAR_CONTROLS_WIDTH).clamp(96.0, 380.0);
         let query_empty = search.query.read(cx).content().is_empty();
         let has_matches = !search.matches.is_empty();
         let replace_shown = search.replace_visible && writable;
@@ -834,7 +835,7 @@ impl Padu {
         let find_row = div()
             .flex()
             .items_center()
-            .gap(px(4.0))
+            .gap(sp(4.0))
             .child(
                 self.find_input_box(
                     "find-query",
@@ -886,7 +887,7 @@ impl Padu {
             )
             .child(
                 div()
-                    .min_w(px(56.0))
+                    .min_w(sp(56.0))
                     .flex_none()
                     .text_size(sp(12.5))
                     .whitespace_nowrap()
@@ -899,8 +900,8 @@ impl Padu {
             )
             .child(
                 div()
-                    .w(px(1.0))
-                    .h(px(16.0))
+                    .w(sp(1.0))
+                    .h(sp(16.0))
                     .flex_none()
                     .bg(theme.border_strong),
             )
@@ -934,7 +935,7 @@ impl Padu {
             div()
                 .flex()
                 .items_center()
-                .gap(px(4.0))
+                .gap(sp(4.0))
                 .child(self.find_input_box(
                     "find-replace",
                     &search.replace,
@@ -978,16 +979,16 @@ impl Padu {
                 .cursor_default()
                 .flex()
                 .items_start()
-                .py(px(6.0))
-                .pl(px(4.0))
-                .pr(px(10.0))
+                .py(sp(6.0))
+                .pl(sp(4.0))
+                .pr(sp(10.0))
                 .child(
                     div()
                         .id("find-toggle-replace")
-                        .w(px(18.0))
-                        .h(px(24.0))
+                        .w(sp(18.0))
+                        .h(sp(24.0))
                         .flex_none()
-                        .rounded(px(4.0))
+                        .rounded(sp(4.0))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1028,8 +1029,8 @@ impl Padu {
                         .flex_1()
                         .flex()
                         .flex_col()
-                        .gap(px(4.0))
-                        .pl(px(2.0))
+                        .gap(sp(4.0))
+                        .pl(sp(2.0))
                         .child(find_row)
                         .children(replace_row),
                 )
@@ -1052,12 +1053,12 @@ impl Padu {
         let focused = input.read(cx).is_visually_focused(window);
         div()
             .id(id)
-            .w(px(width))
+            .w(sp(width))
             .flex_none()
-            .min_h(px(24.0))
-            .px(px(5.0))
-            .py(px(2.0))
-            .rounded(px(5.0))
+            .min_h(sp(24.0))
+            .px(sp(5.0))
+            .py(sp(2.0))
+            .rounded(sp(5.0))
             .border_1()
             .border_color(if invalid {
                 theme.danger
@@ -1069,7 +1070,7 @@ impl Padu {
             .bg(theme.inset)
             .flex()
             .items_center()
-            .gap(px(2.0))
+            .gap(sp(2.0))
             .text_size(sp(12.5))
             .line_height(sp(16.0))
             .child(div().min_w_0().flex_1().child(input.clone()))
@@ -1095,9 +1096,9 @@ fn find_toggle(
 ) -> Stateful<Div> {
     div()
         .id(id)
-        .size(px(18.0))
+        .size(sp(18.0))
         .flex_none()
-        .rounded(px(4.0))
+        .rounded(sp(4.0))
         .flex()
         .items_center()
         .justify_center()
@@ -1140,9 +1141,9 @@ fn find_bar_button(
 ) -> Stateful<Div> {
     div()
         .id(id)
-        .size(px(22.0))
+        .size(sp(22.0))
         .flex_none()
-        .rounded(px(5.0))
+        .rounded(sp(5.0))
         .flex()
         .items_center()
         .justify_center()

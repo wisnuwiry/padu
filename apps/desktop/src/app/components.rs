@@ -3,22 +3,6 @@ use super::*;
 use chrono::{Datelike, Days};
 use std::path::Path;
 
-pub(super) fn pulse_dot(size: f32, color: Hsla) -> AnyElement {
-    motion::pulse(Duration::from_millis(1600), move |phase| {
-        div()
-            .w(px(size))
-            .h(px(size))
-            .flex_none()
-            .rounded_full()
-            .bg(color)
-            .opacity(pulsating_between(0.3, 1.0)(phase))
-            .into_any_element()
-    })
-    // Mounted for whole activities; its pane must not tick at full rate.
-    .every(2)
-    .into_any_element()
-}
-
 /// Three dots chasing a brightness wave, the transcript's "still working"
 /// signal. Each dot rides the shared pulse clock with a phase offset, so the
 /// bright spot travels left to right. Under reduce-motion the clock holds the
@@ -30,12 +14,12 @@ pub(super) fn working_wave_dots(color: Hsla) -> AnyElement {
         div()
             .flex()
             .items_center()
-            .gap(px(3.5))
+            .gap(sp(3.5))
             .children((0..3).map(|index| {
                 let dot_phase = (phase + 1.0 - index as f32 * DOT_PHASE_STEP) % 1.0;
                 let wave = ((dot_phase * std::f32::consts::TAU).sin() + 1.0) / 2.0;
                 div()
-                    .size(px(4.5))
+                    .size(sp(4.5))
                     .flex_none()
                     .rounded_full()
                     .bg(color)
@@ -43,11 +27,35 @@ pub(super) fn working_wave_dots(color: Hsla) -> AnyElement {
             }))
             .into_any_element()
     })
-    // Mounted for the whole turn: this is what sets the transcript pane's
-    // tick floor, and every tick rebuilds each visible row. The 1400 ms wave
-    // reads identically at half cadence.
-    .every(2)
+    // Mounted on the working-indicator view, not the transcript list. The
+    // 1400 ms wave reads smoothly at ~10 Hz while cutting root redraws by a third.
+    .every(3)
     .into_any_element()
+}
+
+/// Static working indicator for sidebar session rows. Shares the transcript
+/// bar's three-dot visual language inside a subtle tinted pill so active tasks
+/// read immediately as running without leasing the pulse clock.
+pub(super) fn sidebar_working_badge(color: Hsla) -> AnyElement {
+    const DOT_OPACITIES: [f32; 3] = [1.0, 0.55, 0.25];
+    div()
+        .flex_none()
+        .h(sp(15.0))
+        .px(sp(4.5))
+        .rounded_full()
+        .bg(color.opacity(0.14))
+        .flex()
+        .items_center()
+        .gap(sp(2.0))
+        .children(DOT_OPACITIES.into_iter().map(|alpha| {
+            div()
+                .size(sp(3.5))
+                .flex_none()
+                .rounded_full()
+                .bg(color)
+                .opacity(alpha)
+        }))
+        .into_any_element()
 }
 
 pub(crate) use crate::ui::kbd_badge;
@@ -219,8 +227,8 @@ pub(super) fn render_message_footer(
         theme.text_ghost
     };
     let timestamp = div()
-        .h(px(27.0))
-        .px(px(4.0))
+        .h(sp(27.0))
+        .px(sp(4.0))
         .flex()
         .items_center()
         .text_size(sp(12.5))
@@ -234,9 +242,9 @@ pub(super) fn render_message_footer(
     let note_padu = padu.clone();
     let copy_button = div()
         .id(SharedString::from(format!("copy-message-{message_id}")))
-        .w(px(27.0))
-        .h(px(27.0))
-        .rounded(px(8.0))
+        .w(sp(27.0))
+        .h(sp(27.0))
+        .rounded(sp(8.0))
         .flex()
         .items_center()
         .justify_center()
@@ -266,9 +274,9 @@ pub(super) fn render_message_footer(
         .id(SharedString::from(format!(
             "add-response-to-note-{message_id}"
         )))
-        .w(px(27.0))
-        .h(px(27.0))
-        .rounded(px(8.0))
+        .w(sp(27.0))
+        .h(sp(27.0))
+        .rounded(sp(8.0))
         .flex()
         .items_center()
         .justify_center()
@@ -287,9 +295,9 @@ pub(super) fn render_message_footer(
         .id(SharedString::from(format!(
             "chat-message-action-{message_id}"
         )))
-        .w(px(27.0))
-        .h(px(27.0))
-        .rounded(px(8.0))
+        .w(sp(27.0))
+        .h(sp(27.0))
+        .rounded(sp(8.0))
         .flex()
         .items_center()
         .justify_center()
@@ -313,16 +321,16 @@ pub(super) fn render_message_footer(
         });
     let mut footer = div()
         .w_full()
-        .h(px(27.0))
+        .h(sp(27.0))
         .flex()
         .items_center()
-        .gap(px(1.0))
+        .gap(sp(1.0))
         .when(!force_visible && !is_menu_open, |element| {
             element
                 .invisible()
                 .group_hover(group_name, |element| element.visible())
         })
-        .when(!align_right, |element| element.ml(-px(7.0)))
+        .when(!align_right, |element| element.ml(sp(-7.0)))
         .when(align_right, |element| element.justify_end());
 
     if align_right {
@@ -345,9 +353,9 @@ pub(super) fn render_message_footer(
             };
             let fork_button = div()
                 .id(SharedString::from(format!("fork-response-{message_id}")))
-                .w(px(27.0))
-                .h(px(27.0))
-                .rounded(px(8.0))
+                .w(sp(27.0))
+                .h(sp(27.0))
+                .rounded(sp(8.0))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -389,9 +397,9 @@ pub(super) fn render_message_footer(
                 .id(SharedString::from(format!(
                     "user-message-action-{message_id}"
                 )))
-                .w(px(27.0))
-                .h(px(27.0))
-                .rounded(px(8.0))
+                .w(sp(27.0))
+                .h(sp(27.0))
+                .rounded(sp(8.0))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -445,11 +453,11 @@ fn render_embedded_notes(
         return None;
     }
     let mut column = div()
-        .max_w(px(540.0))
+        .max_w(sp(540.0))
         .flex()
         .flex_col()
         .items_start()
-        .gap(px(6.0));
+        .gap(sp(6.0));
     for note in notes {
         let title = if note.title.is_empty() {
             tr!("notes.untitled")
@@ -470,17 +478,17 @@ fn render_embedded_notes(
         column = column.child(
             div()
                 .id(SharedString::from(format!("embedded-note-{}", note.id)))
-                .min_w(px(180.0))
-                .max_w(px(540.0))
-                .rounded(px(8.0))
+                .min_w(sp(180.0))
+                .max_w(sp(540.0))
+                .rounded(sp(8.0))
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.inset)
-                .px(px(10.0))
-                .py(px(7.0))
+                .px(sp(10.0))
+                .py(sp(7.0))
                 .flex()
                 .items_center()
-                .gap(px(8.0))
+                .gap(sp(8.0))
                 .cursor_pointer()
                 .track_focus(&preview_focus)
                 .tab_index(0)
@@ -497,7 +505,7 @@ fn render_embedded_notes(
                         .flex_1()
                         .flex()
                         .flex_col()
-                        .gap(px(2.0))
+                        .gap(sp(2.0))
                         .child(
                             div()
                                 .text_size(sp(14.0))
@@ -565,11 +573,11 @@ fn render_sent_message_attachments(
         return None;
     }
     let mut row = div()
-        .max_w(px(540.0))
+        .max_w(sp(540.0))
         .flex()
         .flex_wrap()
         .justify_end()
-        .gap(px(8.0));
+        .gap(sp(8.0));
     for (index, attachment) in attachments.iter().enumerate() {
         let Some(menu) = attachment_menus.get(index) else {
             continue;
@@ -591,9 +599,9 @@ fn render_sent_message_attachments(
                 .id(SharedString::from(format!(
                     "message-{message_id}-attachment-{index}"
                 )))
-                .w(px(96.0))
-                .h(px(80.0))
-                .rounded(px(9.0))
+                .w(sp(96.0))
+                .h(sp(80.0))
+                .rounded(sp(9.0))
                 .overflow_hidden()
                 .border_1()
                 .border_color(theme.border)
@@ -607,15 +615,15 @@ fn render_sent_message_attachments(
                 .id(SharedString::from(format!(
                     "message-{message_id}-attachment-{index}"
                 )))
-                .h(px(26.0))
-                .rounded(px(6.0))
+                .h(sp(26.0))
+                .rounded(sp(6.0))
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.inset)
-                .px(px(7.0))
+                .px(sp(7.0))
                 .flex()
                 .items_center()
-                .gap(px(5.0))
+                .gap(sp(5.0))
                 .track_focus(menu.trigger_focus_handle())
                 .tab_index(0)
                 .focus_visible(|style| style.border_color(theme.accent))
@@ -694,7 +702,7 @@ fn render_sent_message_attachments(
                 .child(icon(icon_path, 14.0, theme.text_tertiary).flex_none())
                 .child(
                     div()
-                        .max_w(px(220.0))
+                        .max_w(sp(220.0))
                         .truncate()
                         .text_size(sp(12.0))
                         .text_color(theme.text)
@@ -759,10 +767,10 @@ pub(super) fn render_preview_message(
                     .self_end()
                     .max_w(gpui::relative(0.82))
                     .min_w_0()
-                    .rounded(px(12.0))
+                    .rounded(sp(12.0))
                     .bg(theme.raised)
-                    .px(px(12.0))
-                    .py(px(8.0))
+                    .px(sp(12.0))
+                    .py(sp(8.0))
                     .child(body),
             )
             .into_any_element(),
@@ -770,7 +778,7 @@ pub(super) fn render_preview_message(
             .w_full()
             .min_w_0()
             .max_w(gpui::relative(0.86))
-            .py(px(4.0))
+            .py(sp(4.0))
             .child(body)
             .into_any_element(),
         MessageRole::System => div().w_full().child(body).into_any_element(),
@@ -814,7 +822,7 @@ pub(super) fn render_message(params: MessageRender, cx: &mut App) -> AnyElement 
                 .flex()
                 .flex_col()
                 .items_end()
-                .gap(px(3.0))
+                .gap(sp(3.0))
                 .group(group_name.clone());
             if let Some(attachments) = render_sent_message_attachments(
                 message_id,
@@ -838,27 +846,27 @@ pub(super) fn render_message(params: MessageRender, cx: &mut App) -> AnyElement 
                 column = column.child(
                     div()
                         .w_full()
-                        .max_w(px(540.0))
-                        .rounded(px(12.0))
+                        .max_w(sp(540.0))
+                        .rounded(sp(12.0))
                         .bg(theme.raised)
-                        .pt(px(9.0))
-                        .pb(px(8.0))
+                        .pt(sp(9.0))
+                        .pb(sp(8.0))
                         .child(edit_input)
                         .child(
                             div()
-                                .mt(px(7.0))
-                                .px(px(12.0))
+                                .mt(sp(7.0))
+                                .px(sp(12.0))
                                 .flex()
                                 .justify_end()
-                                .gap(px(6.0))
+                                .gap(sp(6.0))
                                 .child(
                                     div()
                                         .id(SharedString::from(format!(
                                             "cancel-message-edit-{message_id}"
                                         )))
-                                        .h(px(26.0))
-                                        .px(px(10.0))
-                                        .rounded(px(7.0))
+                                        .h(sp(26.0))
+                                        .px(sp(10.0))
+                                        .rounded(sp(7.0))
                                         .border_1()
                                         .border_color(theme.border)
                                         .bg(theme.overlay)
@@ -880,9 +888,9 @@ pub(super) fn render_message(params: MessageRender, cx: &mut App) -> AnyElement 
                                         .id(SharedString::from(format!(
                                             "submit-message-edit-{message_id}"
                                         )))
-                                        .h(px(26.0))
-                                        .px(px(11.0))
-                                        .rounded(px(7.0))
+                                        .h(sp(26.0))
+                                        .px(sp(11.0))
+                                        .rounded(sp(7.0))
                                         .bg(if can_submit {
                                             theme.inverse
                                         } else {
@@ -919,13 +927,13 @@ pub(super) fn render_message(params: MessageRender, cx: &mut App) -> AnyElement 
                     let body = render_markdown_message_body(&content, markdown, theme, ctx);
                     column = column.child(
                         div()
-                            .max_w(px(540.0))
+                            .max_w(sp(540.0))
                             .min_w_0()
-                            .when(has_fenced_code, |bubble| bubble.min_w(px(320.0)))
-                            .rounded(px(12.0))
+                            .when(has_fenced_code, |bubble| bubble.min_w(sp(320.0)))
+                            .rounded(sp(12.0))
                             .bg(theme.raised)
-                            .px(px(12.0))
-                            .py(px(8.0))
+                            .px(sp(12.0))
+                            .py(sp(8.0))
                             .text_size(sp(14.0))
                             .line_height(sp(20.0))
                             .child(body),
@@ -956,8 +964,8 @@ pub(super) fn render_message(params: MessageRender, cx: &mut App) -> AnyElement 
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .py(px(4.0))
-                .gap(px(3.0))
+                .py(sp(4.0))
+                .gap(sp(3.0))
                 .group(group_name.clone())
                 .child(body);
             // Turn-backed responses render one footer after every ordered row
@@ -985,8 +993,8 @@ pub(super) fn render_message(params: MessageRender, cx: &mut App) -> AnyElement 
         }
         MessageRole::System => div().w_full().flex().justify_center().child(
             div()
-                .px(px(10.0))
-                .py(px(4.0))
+                .px(sp(10.0))
+                .py(sp(4.0))
                 .rounded_full()
                 .bg(theme.overlay)
                 .text_size(sp(12.5))

@@ -680,6 +680,11 @@ function UserInputPanel({
   function toggle(label: string) {
     void Haptics.selectionAsync();
     setCustomAnswers((values) => ({ ...values, [question.id]: '' }));
+    if (!question.multiSelect && !last && !submitting) {
+      setSelections((values) => ({ ...values, [question.id]: [label] }));
+      setIndex((value) => value + 1);
+      return;
+    }
     setSelections((values) => {
       const previous = values[question.id] ?? [];
       return {

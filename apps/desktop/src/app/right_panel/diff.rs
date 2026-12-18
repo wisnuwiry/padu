@@ -1,4 +1,4 @@
-use gpui::{KeyBinding, actions};
+use gpui::actions;
 
 use super::*;
 
@@ -20,60 +20,81 @@ const REVIEW_DIFF_TREE_CONTEXT: &str = "ReviewDiffTree";
 
 pub fn init_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("secondary-r", RefreshReviewDiff, Some(REVIEW_DIFF_CONTEXT)),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
+            "secondary-r",
+            RefreshReviewDiff,
+            Some(REVIEW_DIFF_CONTEXT),
+        ),
+        crate::key_binding(
+            cx,
             "secondary-r",
             RefreshReviewDiff,
             Some(REVIEW_DIFF_TREE_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-t",
             ToggleReviewDiffLayout,
             Some(REVIEW_DIFF_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-t",
             ToggleReviewDiffLayout,
             Some(REVIEW_DIFF_TREE_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-\\",
             ToggleReviewDiffFiles,
             Some(REVIEW_DIFF_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-\\",
             ToggleReviewDiffFiles,
             Some(REVIEW_DIFF_TREE_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-c",
             ToggleReviewDiffAllFiles,
             Some(REVIEW_DIFF_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-c",
             ToggleReviewDiffAllFiles,
             Some(REVIEW_DIFF_TREE_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-k",
             ToggleReviewDiffFileCollapse,
             Some(REVIEW_DIFF_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-k",
             ToggleReviewDiffFileCollapse,
             Some(REVIEW_DIFF_TREE_CONTEXT),
         ),
-        KeyBinding::new("/", FocusReviewDiffFilter, Some(REVIEW_DIFF_CONTEXT)),
-        KeyBinding::new("/", FocusReviewDiffFilter, Some(REVIEW_DIFF_TREE_CONTEXT)),
-        KeyBinding::new(
+        crate::key_binding(cx, "/", FocusReviewDiffFilter, Some(REVIEW_DIFF_CONTEXT)),
+        crate::key_binding(
+            cx,
+            "/",
+            FocusReviewDiffFilter,
+            Some(REVIEW_DIFF_TREE_CONTEXT),
+        ),
+        crate::key_binding(
+            cx,
             "secondary-shift-o",
             ToggleReviewDiffTree,
             Some(REVIEW_DIFF_CONTEXT),
         ),
-        KeyBinding::new(
+        crate::key_binding(
+            cx,
             "secondary-shift-o",
             ToggleReviewDiffTree,
             Some(REVIEW_DIFF_TREE_CONTEXT),
@@ -234,7 +255,7 @@ impl Padu {
         let source = dropdown_menu(
             MenuChip::new("right-panel-diff-source")
                 .label(source_label)
-                .height(px(28.0))
+                .height(28.0)
                 .background(theme.surface)
                 .selected(handle.is_open()),
             "right-panel-diff-source-menu",
@@ -358,12 +379,12 @@ impl Padu {
         );
 
         div()
-            .h(px(44.0))
+            .h(sp(44.0))
             .flex_none()
-            .px(px(12.0))
+            .px(sp(12.0))
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(sp(8.0))
             .border_b_1()
             .border_color(theme.border)
             .child(source)
@@ -427,8 +448,8 @@ impl Padu {
             .id(id)
             .track_focus(&focus)
             .tab_index(0)
-            .size(px(28.0))
-            .rounded(px(7.0))
+            .size(sp(28.0))
+            .rounded(sp(7.0))
             .flex_none()
             .flex()
             .items_center()
@@ -602,7 +623,7 @@ impl Padu {
                     .h_full()
                     .min_w_0()
                     .flex_1()
-                    .px(px(12.0))
+                    .px(sp(12.0))
                     .flex()
                     .items_center()
                     .bg(theme.overlay)
@@ -641,31 +662,31 @@ impl Padu {
                             }))
                     });
                 div()
-                    .h(px(32.0))
+                    .h(sp(32.0))
                     .w_full()
                     .min_w_0()
                     .flex()
                     .items_center()
-                    .text_size(px(12.5))
+                    .text_size(sp(12.5))
                     .text_color(theme.text_tertiary)
                     .child(gutter)
                     .child(label)
                     .into_any_element()
             }
             crate::review_diff::LineKind::HunkHeader => div()
-                .min_h(px(24.0))
+                .min_h(sp(24.0))
                 .w_full()
                 .min_w_0()
                 .flex()
                 .items_stretch()
                 .font_family(md::render::MONO_FAMILY)
-                .text_size(px(12.5))
-                .line_height(px(16.0))
+                .text_size(sp(12.5))
+                .line_height(sp(16.0))
                 .text_color(theme.text_tertiary)
                 .child(
                     div()
                         .w(px(gutter_width))
-                        .min_h(px(24.0))
+                        .min_h(sp(24.0))
                         .self_stretch()
                         .flex_none()
                         .border_r_1()
@@ -674,11 +695,11 @@ impl Padu {
                 )
                 .child(
                     div()
-                        .min_h(px(24.0))
+                        .min_h(sp(24.0))
                         .min_w_0()
                         .flex_1()
-                        .px(px(12.0))
-                        .py(px(4.0))
+                        .px(sp(12.0))
+                        .py(sp(4.0))
                         .flex()
                         .items_start()
                         .overflow_hidden()
@@ -689,32 +710,32 @@ impl Padu {
                 )
                 .into_any_element(),
             crate::review_diff::LineKind::Meta => div()
-                .min_h(px(24.0))
+                .min_h(sp(24.0))
                 .w_full()
                 .min_w_0()
                 .flex()
                 .items_stretch()
                 .font_family(md::render::MONO_FAMILY)
-                .text_size(px(12.5))
-                .line_height(px(16.0))
+                .text_size(sp(12.5))
+                .line_height(sp(16.0))
                 .text_color(theme.text_tertiary)
                 .child(
                     div()
                         .w(px(gutter_width))
-                        .min_h(px(24.0))
+                        .min_h(sp(24.0))
                         .self_stretch()
                         .flex_none(),
                 )
                 .child(
                     div()
-                        .min_h(px(24.0))
+                        .min_h(sp(24.0))
                         .min_w_0()
                         .flex_1()
-                        .py(px(4.0))
+                        .py(sp(4.0))
                         .overflow_hidden()
                         .when(style.wrap, |label| label.whitespace_normal())
                         .when(!style.wrap, |label| label.whitespace_nowrap())
-                        .pr(px(10.0))
+                        .pr(sp(10.0))
                         .child(line.content.clone()),
                 )
                 .into_any_element(),
@@ -758,11 +779,11 @@ impl Padu {
             .tab_index(0)
             .w_full()
             .min_w_0()
-            .h(px(36.0))
-            .px(px(12.0))
+            .h(sp(36.0))
+            .px(sp(12.0))
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(sp(8.0))
             .border_b_1()
             .border_color(theme.border)
             .bg(theme.surface)
@@ -792,7 +813,7 @@ impl Padu {
                     .min_w_0()
                     .flex_1()
                     .truncate()
-                    .text_size(px(12.5))
+                    .text_size(sp(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text_secondary)
                     .tooltip(Tooltip::text(file.path.clone()))
@@ -800,13 +821,13 @@ impl Padu {
             )
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .text_size(sp(12.5))
                     .text_color(theme.success)
                     .child(format!("+{}", file.additions)),
             )
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .text_size(sp(12.5))
                     .text_color(theme.danger)
                     .child(format!("-{}", file.deletions)),
             )
@@ -819,8 +840,8 @@ impl Padu {
                         .id(button_id)
                         .track_focus(&button_focus)
                         .tab_index(0)
-                        .size(px(22.0))
-                        .rounded(px(6.0))
+                        .size(sp(22.0))
+                        .rounded(sp(6.0))
                         .flex_none()
                         .flex()
                         .items_center()
@@ -893,7 +914,7 @@ impl Padu {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .when(compact_half, |button| button.h(px(16.0)).flex_none())
+            .when(compact_half, |button| button.h(sp(16.0)).flex_none())
             .when(border_bottom, |button| {
                 button.border_b_1().border_color(theme.border)
             })
@@ -956,8 +977,8 @@ impl Padu {
             move |_, _, window, _| md::render::install_selection_input(window, &selection),
         )
         .absolute()
-        .w(px(0.0))
-        .h(px(0.0))
+        .w(sp(0.0))
+        .h(sp(0.0))
     }
 
     pub(crate) fn render_right_panel_diff_tree(
@@ -976,12 +997,12 @@ impl Padu {
             .flex_col()
             .child(
                 div()
-                    .h(px(44.0))
+                    .h(sp(44.0))
                     .flex_none()
-                    .px(px(8.0))
+                    .px(sp(8.0))
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(sp(4.0))
                     .border_b_1()
                     .border_color(theme.border)
                     .child(
@@ -1090,7 +1111,7 @@ impl Padu {
                             },
                         )
                         .size_full()
-                        .py(px(4.0)),
+                        .py(sp(4.0)),
                     )
                     .child(scrollbar::vertical(
                         &self.right_panel_diff_tree_list_state,
@@ -1106,7 +1127,7 @@ impl Padu {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(row) = self.right_panel_diff_tree_rows.borrow().get(index).cloned() else {
-            return div().h(px(30.0)).into_any_element();
+            return div().h(sp(30.0)).into_any_element();
         };
         let theme = Theme::current(cx);
         let cursor = tree_focused && self.right_panel_diff_tree_cursor == Some(index);
@@ -1118,24 +1139,24 @@ impl Padu {
                 expanded,
             } => div()
                 .w_full()
-                .h(px(30.0))
-                .min_h(px(30.0))
+                .h(sp(30.0))
+                .min_h(sp(30.0))
                 .flex_none()
-                .px(px(6.0))
+                .px(sp(6.0))
                 .flex()
                 .items_center()
                 .child(
                     div()
                         .id(SharedString::from(format!("review-diff-directory-{path}")))
-                        .h(px(26.0))
+                        .h(sp(26.0))
                         .flex_1()
                         .min_w_0()
-                        .pl(px(7.0 + depth as f32 * 14.0))
-                        .pr(px(7.0))
-                        .rounded(px(5.0))
+                        .pl(sp(7.0 + depth as f32 * 14.0))
+                        .pr(sp(7.0))
+                        .rounded(sp(5.0))
                         .flex()
                         .items_center()
-                        .gap(px(6.0))
+                        .gap(sp(6.0))
                         .cursor_pointer()
                         .when(cursor, |row| row.bg(theme.overlay_strong))
                         .when(!cursor, |row| row.hover(|row| row.bg(theme.overlay)))
@@ -1169,10 +1190,10 @@ impl Padu {
                 .into_any_element(),
             ReviewDiffTreeRow::File { file_index, depth } => {
                 let Some(snapshot) = self.right_panel_diff_snapshot.as_ref() else {
-                    return div().h(px(30.0)).into_any_element();
+                    return div().h(sp(30.0)).into_any_element();
                 };
                 let Some(file) = snapshot.files.get(file_index) else {
-                    return div().h(px(30.0)).into_any_element();
+                    return div().h(sp(30.0)).into_any_element();
                 };
                 let path = file.path.clone();
                 let name = if self.right_panel_diff_file_layout == DiffFileLayout::Flat {
@@ -1189,30 +1210,30 @@ impl Padu {
                 };
                 div()
                     .w_full()
-                    .h(px(30.0))
-                    .min_h(px(30.0))
+                    .h(sp(30.0))
+                    .min_h(sp(30.0))
                     .flex_none()
-                    .px(px(6.0))
+                    .px(sp(6.0))
                     .flex()
                     .items_center()
                     .child(
                         div()
                             .id(SharedString::from(format!("review-diff-tree-file-{path}")))
-                            .h(px(26.0))
+                            .h(sp(26.0))
                             .flex_1()
                             .min_w_0()
-                            .pl(px(
+                            .pl(sp(
                                 if self.right_panel_diff_file_layout == DiffFileLayout::Flat {
                                     7.0
                                 } else {
                                     23.0 + depth as f32 * 14.0
                                 },
                             ))
-                            .pr(px(7.0))
-                            .rounded(px(5.0))
+                            .pr(sp(7.0))
+                            .rounded(sp(5.0))
                             .flex()
                             .items_center()
-                            .gap(px(6.0))
+                            .gap(sp(6.0))
                             .cursor_pointer()
                             .when(selected && cursor, |row| row.bg(theme.overlay_strong))
                             .when(selected ^ cursor, |row| row.bg(theme.overlay))
@@ -1239,10 +1260,10 @@ impl Padu {
                             )
                             .child(
                                 div()
-                                    .w(px(18.0))
-                                    .h(px(18.0))
+                                    .w(sp(18.0))
+                                    .h(sp(18.0))
                                     .flex_none()
-                                    .rounded(px(4.0))
+                                    .rounded(sp(4.0))
                                     .border_1()
                                     .border_color(status_color.opacity(0.65))
                                     .flex()
@@ -1515,7 +1536,7 @@ impl Padu {
         *self.right_panel_diff_tree_rows.borrow_mut() = rows;
         self.right_panel_diff_tree_cursor = cursor;
         self.right_panel_diff_tree_list_state
-            .reset_with_uniform_height(row_count, px(30.0));
+            .reset_with_uniform_height(row_count, sx(30.0));
     }
 
     pub(crate) fn set_right_panel_diff_file_layout(

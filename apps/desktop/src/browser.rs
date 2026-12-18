@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
+use crate::theme::sp;
 use bezel::{
     gpui::{
         self, AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -22,7 +23,7 @@ use bezel::{
         widgets::{ButtonStyle, Buttons as _},
     },
 };
-use browser::{ConsoleMessage, DataStore, WebView, WebViewEvent};
+use browser::{ConsoleLevel, ConsoleMessage, DataStore, WebView, WebViewEvent};
 
 /// Claimed on the address field, so `enter` loads what it holds.
 pub const ADDRESS_CONTEXT: &str = "BrowserAddress";
@@ -181,14 +182,14 @@ pub fn home(cx: &App) -> String {
     )
 }
 
-pub fn bindings() -> Vec<KeyBinding> {
+pub fn bindings(cx: &App) -> Vec<KeyBinding> {
     vec![
-        KeyBinding::new("enter", Go, Some(ADDRESS_CONTEXT)),
-        KeyBinding::new("shift-enter", Go, Some(ADDRESS_CONTEXT)),
-        KeyBinding::new("enter", Go, Some("CydoniaAddress")),
-        KeyBinding::new("secondary-r", Reload, Some(CONTEXT)),
-        KeyBinding::new("f5", Reload, Some(CONTEXT)),
-        KeyBinding::new("secondary-shift-r", HardReload, Some(CONTEXT)),
+        crate::key_binding(cx, "enter", Go, Some(ADDRESS_CONTEXT)),
+        crate::key_binding(cx, "shift-enter", Go, Some(ADDRESS_CONTEXT)),
+        crate::key_binding(cx, "enter", Go, Some("CydoniaAddress")),
+        crate::key_binding(cx, "secondary-r", Reload, Some(CONTEXT)),
+        crate::key_binding(cx, "f5", Reload, Some(CONTEXT)),
+        crate::key_binding(cx, "secondary-shift-r", HardReload, Some(CONTEXT)),
     ]
 }
 
@@ -501,6 +502,19 @@ impl Browser {
                 cx.emit(OpenTab(url.clone()));
                 return;
             }
+            WebViewEvent::Magnified => {}
+            WebViewEvent::Error(message) => {
+                let log = cx.default_global::<Logs>().0.entry(self.id).or_default();
+                if log.len() == LOG_LIMIT {
+                    log.pop_front();
+                }
+                log.push_back(ConsoleMessage {
+                    level: ConsoleLevel::Error,
+                    text: message.clone(),
+                    source: String::new(),
+                });
+                return;
+            }
         }
         cx.emit(Changed);
         cx.notify();
@@ -520,8 +534,8 @@ impl Browser {
     /// Open the reload button's menu at `at`.
     fn open_reload_menu(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let items = vec![
-            Item::action("Reload").with_shortcut_in(&Reload, CONTEXT, window),
-            Item::action("Hard Reload").with_shortcut_in(&HardReload, CONTEXT, window),
+            Item::action("Reload").with_shortcut_in(&Reload, CONTEXT, window, cx),
+            Item::action("Hard Reload").with_shortcut_in(&HardReload, CONTEXT, window, cx),
         ];
         self.menu.open(
             (),
@@ -673,9 +687,9 @@ impl Render for Browser {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap(px(2.))
-                    .px(px(6.))
-                    .py(px(4.))
+                    .gap(sp(2.0))
+                    .px(sp(6.0))
+                    .py(sp(4.0))
                     .border_b_1()
                     .border_color(theme.border)
                     .child(match can_back {
@@ -820,8 +834,8 @@ mod tests {
     }
 
     #[gpui::test]
-    fn test_browser_bindings_contain_address_keys() {
-        let all_bindings = bindings();
+    fn test_browser_bindings_contain_address_keys(cx: &mut TestAppContext) {
+        let all_bindings = cx.update(|cx| bindings(cx));
         assert!(all_bindings.iter().any(|b| b.action().as_any().is::<Go>()));
         assert!(
             all_bindings

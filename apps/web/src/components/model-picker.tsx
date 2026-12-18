@@ -31,7 +31,7 @@ export function ModelPicker({
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [tab, setTab] = useState<PickerTab>(session.provider)
+  const [tab, setTab] = useState<PickerTab>('favorites')
   const [highlight, setHighlight] = useState<number | null>(null)
   const [favorites, setFavorites] = useState<string[]>(() => {
     if (typeof window === 'undefined') return []
@@ -90,10 +90,14 @@ export function ModelPicker({
   const resetPickerState = useCallback(() => {
     setQuery('')
     setHighlight(null)
+    if (session.messages.length === 0) {
+      setTab('favorites')
+      return
+    }
     const providerEnabled = usableProviders.some(({ id }) => id === session.provider)
     const fallback = providerEnabled ? session.provider : (usableProviders[0]?.id ?? 'favorites')
     setTab(fallback)
-  }, [session.provider, usableProviders])
+  }, [session.messages.length, session.provider, usableProviders])
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
@@ -111,9 +115,9 @@ export function ModelPicker({
 
   useEffect(() => {
     if (!open) {
-      setTab(session.provider)
+      setTab(session.messages.length === 0 ? 'favorites' : session.provider)
     }
-  }, [open, session.provider])
+  }, [open, session.messages.length, session.provider])
 
   useEffect(() => {
     if (!open || tab === 'favorites') return
