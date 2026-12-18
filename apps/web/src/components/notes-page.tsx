@@ -26,10 +26,9 @@ import {
   createNote,
   deleteNote,
   getNote,
-  hydrateSession,
   listNotes,
-  persistSession,
   removeSession,
+  renameSession,
   setSessionArchived,
   setSessionPinned,
   updateNote,
@@ -212,9 +211,7 @@ function NotesShell() {
           }}
           onRenameSession={async (sessionId, title) => {
             if (!client) throw new Error(t('errors.daemon_disconnected'))
-            const hydrated = await hydrateSession(client, sessionId)
-            if (!hydrated) throw new Error(t('errors.task_not_found'))
-            await persistSession(client, { ...hydrated, title, updated_at: Math.floor(Date.now() / 1_000) })
+            await renameSession(client, sessionId, title)
             await taskState.refetch()
           }}
           onSearch={() => goSession(undefined)}
@@ -1036,7 +1033,7 @@ function readSidebarWidth(): number {
   const raw = window.localStorage.getItem('padu.sidebarWidth')
   if (raw === null) return 252
   const stored = Number(raw)
-  return Number.isFinite(stored) ? Math.min(420, Math.max(180, stored)) : 252
+  return Number.isFinite(stored) ? Math.min(560, Math.max(180, stored)) : 252
 }
 
 function readSidebarVisible(): boolean {

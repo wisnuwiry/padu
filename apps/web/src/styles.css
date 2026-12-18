@@ -345,7 +345,11 @@ html.dark[data-color-scheme="neutral"],
     --dot-color: var(--dot-approval);
   }
 
-  .padu-session-dot:is([data-dot="selected"], [data-dot="approval"]) {
+  .padu-session-dot[data-dot="unread"] {
+    --dot-color: var(--dot-unread);
+  }
+
+  .padu-session-dot:is([data-dot="selected"], [data-dot="approval"], [data-dot="unread"]) {
     background: var(--dot-color);
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--dot-color) 35%, transparent),

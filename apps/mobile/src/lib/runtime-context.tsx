@@ -29,12 +29,28 @@ import {
   persistSession,
   probeProvider,
   removeDaemonSession,
+  renameDaemonSession,
   setSessionArchived,
   setSessionPinned,
   type TaskState,
 } from './daemon-api';
 import { persistentStorageSync } from './composer-preferences-store';
 import { useDaemon } from './daemon-context';
+
+let selectedSessionId: string | null = null;
+
+/** The session open on screen. A turn that settles there is already seen. */
+export function noteSelectedSession(id: string | null) {
+  selectedSessionId = id;
+}
+
+function seenIfOpen(session: AgentSession): AgentSession {
+  if (selectedSessionId !== session.id) return session;
+  if (session.last_reply_at == null || session.last_seen_reply_at === session.last_reply_at) {
+    return session;
+  }
+  return { ...session, last_seen_reply_at: session.last_reply_at };
+}
 import {
   applySessionOptions,
   beginTurn,
@@ -277,7 +293,8 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         }
       }
       const result = reduceRuntimeEvent(current, event, clock, entry.lastDriverError);
-      cacheSession(result.session);
+      const nextSession = seenIfOpen(result.session);
+      cacheSession(nextSession);
       schedulePersist(session.id);
       if (result.permission !== undefined) {
         setPermissions((values) => ({ ...values, [session.id]: result.permission ?? undefined }));
@@ -290,7 +307,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         const timer = persistTimers.current.get(session.id);
         if (timer) clearTimeout(timer);
         persistTimers.current.delete(session.id);
-        void persistOrdered(result.session)
+        void persistOrdered(nextSession)
           .then(() => queryClient.invalidateQueries({ queryKey: daemonKeys.taskState(profileId) }))
           .then(() => drainQueue(session.id))
           .catch((cause) => {
@@ -416,13 +433,13 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         daemonKeys.session(profileId, current.id),
       ) ?? current;
       const cursor = latest.runtime_event_cursor;
-      const failed = reduceRuntimeEvent(latest, {
+      const failed = seenIfOpen(reduceRuntimeEvent(latest, {
         sessionId: latest.id,
         runtimeId: runtime?.runtimeId ?? Crypto.randomUUID(),
         epoch: cursor?.epoch ?? `mobile-${Date.now()}`,
         sequence: (cursor?.sequence ?? 0) + 1,
         event: { kind: 'turnFinished', payload: { success: false, summary: errorMessage(cause) } },
-      }, clock).session;
+      }, clock).session);
       cacheSession(failed);
       await persistOrdered(failed).catch(() => failed);
       throw cause;
@@ -567,16 +584,65 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   }, [cacheSession, daemon.activeProfile?.id, daemon.client, daemon.phase, loadFullSession, persistOrdered, removeRuntime]);
 
   const renameSession = useCallback(async (sessionId: string, title: string) => {
-    const current = await loadFullSession(sessionId);
+    const client = daemon.client;
+    const profileId = daemon.activeProfile?.id;
+    if (!client || !profileId || daemon.phase !== 'connected') {
+      throw new Error('Padu daemon is disconnected');
+    }
     const trimmed = title.trim();
-    const next = {
-      ...current,
-      title: trimmed || 'New task',
-      updated_at: clock.nowSeconds(),
-    };
-    cacheSession(next);
-    await persistOrdered(next);
-  }, [cacheSession, loadFullSession, persistOrdered]);
+    if (!trimmed) return;
+    const updatedAt = clock.nowSeconds();
+    const previousState = queryClient.getQueryData<TaskState>(daemonKeys.taskState(profileId));
+    const previousSession = queryClient.getQueryData<AgentSession>(
+      daemonKeys.session(profileId, sessionId),
+    );
+    queryClient.setQueryData<TaskState>(daemonKeys.taskState(profileId), (current) => (
+      current
+        ? {
+          ...current,
+          sessions: current.sessions.map((item) => item.id === sessionId
+            ? { ...item, title: trimmed, updated_at: updatedAt }
+            : item),
+        }
+        : current
+    ));
+    if (previousSession) {
+      queryClient.setQueryData(daemonKeys.session(profileId, sessionId), {
+        ...previousSession,
+        title: trimmed,
+        updated_at: updatedAt,
+      });
+    }
+    try {
+      const updated = await renameDaemonSession(client, sessionId, trimmed);
+      queryClient.setQueryData<TaskState>(daemonKeys.taskState(profileId), (current) => (
+        current
+          ? {
+            ...current,
+            sessions: current.sessions.map((item) => item.id === sessionId
+              ? { ...item, title: updated.title, updated_at: updated.updated_at }
+              : item),
+          }
+          : current
+      ));
+      if (previousSession || queryClient.getQueryData<AgentSession>(daemonKeys.session(profileId, sessionId))) {
+        queryClient.setQueryData<AgentSession>(
+          daemonKeys.session(profileId, sessionId),
+          (current) => current
+            ? { ...current, title: updated.title, updated_at: updated.updated_at }
+            : current,
+        );
+      }
+      void queryClient.invalidateQueries({ queryKey: daemonKeys.taskState(profileId) });
+      void queryClient.invalidateQueries({ queryKey: ['daemon', profileId, 'sidebar-groups'] });
+    } catch (cause) {
+      if (previousState) queryClient.setQueryData(daemonKeys.taskState(profileId), previousState);
+      if (previousSession) {
+        queryClient.setQueryData(daemonKeys.session(profileId, sessionId), previousSession);
+      }
+      throw cause;
+    }
+  }, [daemon.activeProfile?.id, daemon.client, daemon.phase, queryClient]);
 
   /** Pin / archive flags are daemon-owned metadata. Optimistically flip the
    * flag in both the task list and the hydrated session, then reconcile with

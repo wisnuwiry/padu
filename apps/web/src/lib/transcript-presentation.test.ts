@@ -25,6 +25,7 @@ import {
   shouldVirtualizeActivityText,
   turnAnswerStart,
   turnFoldLabel,
+  turnFoldPlan,
   userMessageRewindTurnCount,
   formatMessageTime,
   formatWorkingElapsed,
@@ -345,7 +346,7 @@ describe('desktop transcript language', () => {
     expect(formatMessageTime(seconds(2024, 7, 4, 11, 0), now, 'en-US')).toBe('Aug 4th 2024, 11:00 AM')
   })
 
-  test('puts one footer on the terminal answer and copies every visible part', () => {
+  test('puts one footer on the terminal answer and copies the trailing text', () => {
     const session = transcriptSession()
     const footers = assistantResponseFooters(session)
     expect([...footers.keys()]).toEqual([3])
@@ -353,6 +354,9 @@ describe('desktop transcript language', () => {
       content: 'First half.\n\nSecond half.',
       timestamp: 200,
     })
+    expect(assistantResponseFooters(session, false).get(3)?.content).toBe(
+      'Interim commentary.\n\nFirst half.\n\nSecond half.',
+    )
   })
 
   test('copies fenced code with the same language-marker handling as desktop', () => {
@@ -381,6 +385,36 @@ describe('desktop transcript language', () => {
     const rows = ['thought', 'answer one', 'answer two', 'tool']
     expect(turnAnswerStart(rows, (row) => row.startsWith('answer'))).toBe(1)
     expect(turnAnswerStart(['thought', 'tool'], () => false)).toBe(2)
+  })
+
+  test('folds everything before the trailing answer, and skips the fold when off', () => {
+    const rows = ['tool', 'plan', 'tool', 'answer']
+    const isAnswer = (row: string) => row === 'plan' || row === 'answer'
+    expect(turnFoldPlan(rows, isAnswer)).toEqual({
+      anchorIndex: 0,
+      hiddenIndexes: [0, 1, 2],
+    })
+
+    const spokenFirst = ['plan', 'tool', 'answer']
+    expect(turnFoldPlan(spokenFirst, isAnswer)).toEqual({
+      anchorIndex: 0,
+      hiddenIndexes: [0, 1],
+    })
+
+    expect(turnFoldPlan(
+      ['answer', 'tool after'],
+      (row) => row === 'answer',
+    )).toBeNull()
+
+    expect(turnFoldPlan(
+      ['first', '   ', 'final'],
+      (row) => row.trim().length > 0,
+    )).toEqual({
+      anchorIndex: 0,
+      hiddenIndexes: [0, 1],
+    })
+
+    expect(turnFoldPlan(rows, isAnswer, false)).toBeNull()
   })
 
   test('does not publish a footer while the turn is running', () => {

@@ -94,7 +94,7 @@ const MODEL_PICKER_MENU_ID: &str = "provider-model-picker";
 const BRANCH_PICKER_MENU_ID: &str = "workspace-branch-picker";
 const BRANCH_PICKER_ROW_HEIGHT: f32 = 26.0;
 const SIDEBAR_MIN_WIDTH: f32 = 180.0;
-const SIDEBAR_MAX_WIDTH: f32 = 420.0;
+const SIDEBAR_MAX_WIDTH: f32 = 560.0;
 const UPDATER_BUTTON_COLLAPSED_WIDTH: f32 = 20.0;
 const UPDATER_BUTTON_EXPANDED_WIDTH: f32 = 58.0;
 const RIGHT_PANEL_MIN_WIDTH: f32 = 280.0;
@@ -1696,9 +1696,6 @@ pub struct Padu {
     sidebar_show_more_focuses: RefCell<HashMap<SidebarGroup, FocusHandle>>,
     /// Stable keyboard focus for each virtualized sidebar session row.
     sidebar_session_focuses: RefCell<HashMap<Uuid, FocusHandle>>,
-    /// Tasks that finished a turn while another task was open and have not
-    /// been opened since. Runtime-only; opening a task clears its entry.
-    unread_completed_sessions: HashSet<Uuid>,
     sidebar_visible: bool,
     sidebar_width: f32,
     right_panel_visible: bool,
@@ -4035,7 +4032,6 @@ impl Padu {
                 sidebar_project_new_task_focuses: RefCell::new(HashMap::new()),
                 sidebar_show_more_focuses: RefCell::new(HashMap::new()),
                 sidebar_session_focuses: RefCell::new(HashMap::new()),
-                unread_completed_sessions: HashSet::new(),
                 sidebar_visible,
                 sidebar_width,
                 right_panel_visible,

@@ -25,9 +25,11 @@ import {
   persistSession,
   probeProvider,
   removeSession,
+  renameSession,
   sameProviderSession,
   selectableProjects,
   setSessionArchived,
+  markSessionSeen,
   setSessionPinned,
   updateAgentProfile,
   writeWorkspaceTextFile,
@@ -65,10 +67,14 @@ describe('session flags', () => {
 
     await setSessionPinned(client, 'session-1', true)
     await setSessionArchived(client, 'session-1', false)
+    await renameSession(client, 'session-1', 'Renamed task')
+    await markSessionSeen(client, 'session-1')
 
     expect(commands).toEqual([
       { command: { type: 'setSessionPinned', pinned: true }, sessionId: 'session-1' },
       { command: { type: 'setSessionArchived', archived: false }, sessionId: 'session-1' },
+      { command: { type: 'renameSession', title: 'Renamed task' }, sessionId: 'session-1' },
+      { command: { type: 'markSessionSeen' }, sessionId: 'session-1' },
     ])
   })
 })
@@ -79,6 +85,7 @@ describe('beginTurn', () => {
     const active = beginTurn(draft, 'Build the feature')
 
     expect(active.status).toBe('connecting')
+    expect(active.last_user_preview).toBe('Build the feature')
     expect(active.messages).toHaveLength(1)
     expect(active.messages[0]).toMatchObject({
       role: 'user',

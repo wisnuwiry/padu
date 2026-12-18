@@ -5,6 +5,7 @@ import type {
   MessageAttachment,
   ReviewDiffSource,
 } from '@padu/client'
+import { tokenSpeedSuffix } from '@padu/client/token-speed'
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
@@ -14,15 +15,16 @@ import { PreviewableImage } from '@/components/image-preview'
 import { FileTypeIcon, PaduIcon, type PaduIconName } from '@/components/padu-icon'
 import { Kbd } from '@/components/ui/kbd'
 import { useStoredBoolean } from '@/components/settings/shared'
-import { CODE_WORD_WRAP_KEY, codeOverflow } from '@/lib/appearance'
+import { CODE_WORD_WRAP_KEY, FOLD_TRANSCRIPT_WORK_KEY, codeOverflow } from '@/lib/appearance'
 import { readAttachmentImage } from '@/lib/attachments'
 import { useDaemon } from '@/lib/daemon-context'
 import { activitiesForBlock } from '@/lib/event-reducer'
 import { useI18n, type AppLocale } from '@/lib/i18n'
-import type {
-  BackgroundWorkItem,
-  BackgroundWorkKey,
-  BackgroundWorkStatus,
+import {
+  useRuntime,
+  type BackgroundWorkItem,
+  type BackgroundWorkKey,
+  type BackgroundWorkStatus,
 } from '@/lib/runtime-context'
 import {
   ACTIVITY_PREVIEW_LIMIT,
@@ -47,8 +49,8 @@ import {
   formatWorkingElapsed,
   reasoningTitle,
   shouldVirtualizeActivityText,
-  turnAnswerStart,
   turnFoldLabel,
+  turnFoldPlan,
   userMessageRewindTurnCount,
 } from '@/lib/transcript-presentation'
 import type { AssistantResponseFooter, Translator } from '@/lib/transcript-presentation'
@@ -162,13 +164,14 @@ export function Transcript({
   const activeTurnFrame = useRef<number | null>(null)
   const wasNearBottom = useRef(true)
   const expandedSession = useRef(session.id)
+  const [foldWork] = useStoredBoolean(FOLD_TRANSCRIPT_WORK_KEY, true)
   const [expandedTurns, setExpandedTurns] = useState<Set<string>>(new Set())
   const [atTop, setAtTop] = useState(true)
   const [atBottom, setAtBottom] = useState(true)
   const [railFits, setRailFits] = useState(false)
   const [activeTurnIndex, setActiveTurnIndex] = useState(() => Math.max(0, session.turns.length - 1))
   const [messageEdit, setMessageEdit] = useState<MessageEdit | null>(null)
-  const items = buildTranscriptItems(session, expandedTurns, new Set(rewindTurnCounts))
+  const items = buildTranscriptItems(session, expandedTurns, new Set(rewindTurnCounts), foldWork)
   const itemIndexesByMessage = new Map<string, number>()
   items.forEach((item, index) => {
     if (item.kind === 'message' && item.message.role === 'user') {
@@ -617,11 +620,12 @@ function buildTranscriptItems(
   session: AgentSession,
   expandedTurns: Set<string>,
   availableRewindTurnCounts: ReadonlySet<number>,
+  foldWork: boolean,
 ): TranscriptRenderItem[] {
   const turns = new Map(session.turns.map((turn) => [turn.id, turn]))
   const rawRows = transcriptRows(session)
-  const folds = turnFolds(session, rawRows)
-  const responseFooters = assistantResponseFooters(session)
+  const folds = turnFolds(session, rawRows, foldWork)
+  const responseFooters = assistantResponseFooters(session, foldWork)
   const inlineCheckpoints = new Map<number, NonNullable<AgentSession['turns'][number]['checkpoint']>>()
   const standaloneCheckpoints = new Map<string, NonNullable<AgentSession['turns'][number]['checkpoint']>>()
   const lastAssistantIndexByTurn = new Map<string, number>()
@@ -843,7 +847,7 @@ function TranscriptItemView({
       />
     )
   } else if (item.kind === 'working') {
-    content = <WorkingIndicator startedAt={item.startedAt} t={t} />
+    content = <WorkingIndicator startedAt={item.startedAt} sessionId={sessionId} t={t} />
   } else {
     content = (
       <MessageRow
@@ -954,7 +958,7 @@ function transcriptRows(session: AgentSession): TranscriptItem[] {
   return rows
 }
 
-function turnFolds(session: AgentSession, rows: TranscriptItem[]) {
+function turnFolds(session: AgentSession, rows: TranscriptItem[], foldWork: boolean) {
   const hidden = new Set<string>()
   const anchors = new Map<string, { turnId: string; turn: AgentSession['turns'][number] }>()
   const rowsByTurn = new Map<string, TranscriptItem[]>()
@@ -967,13 +971,14 @@ function turnFolds(session: AgentSession, rows: TranscriptItem[]) {
   for (const turn of session.turns) {
     if (turn.status === 'running') continue
     const turnRows = rowsByTurn.get(turn.id) ?? []
-    const answerStart = turnAnswerStart(turnRows, (row) => (
-      row.kind === 'message' && Boolean(row.message.content.trim())
-    ))
-    const work = turnRows.slice(0, answerStart)
-    if (!work.length) continue
-    anchors.set(work[0]!.key, { turnId: turn.id, turn })
-    for (const row of work) hidden.add(row.key)
+    const plan = turnFoldPlan(
+      turnRows,
+      (row) => row.kind === 'message' && Boolean(row.message.content.trim()),
+      foldWork,
+    )
+    if (!plan) continue
+    anchors.set(turnRows[plan.anchorIndex]!.key, { turnId: turn.id, turn })
+    for (const index of plan.hiddenIndexes) hidden.add(turnRows[index]!.key)
   }
   return { hidden, anchors }
 }
@@ -1004,17 +1009,24 @@ function TurnFold({
   )
 }
 
-function WorkingIndicator({ startedAt, t }: { startedAt: number; t: Translator }) {
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1_000))
+function WorkingIndicator({ startedAt, sessionId, t }: {
+  startedAt: number
+  sessionId: string
+  t: Translator
+}) {
+  const { tokenSpeedMeter } = useRuntime()
+  const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => {
     let timeout = 0
     const tick = () => {
-      setNow(Math.floor(Date.now() / 1_000))
+      setNowMs(Date.now())
       timeout = window.setTimeout(tick, 1_000 - (Date.now() % 1_000) + 8)
     }
     timeout = window.setTimeout(tick, 1_000 - (Date.now() % 1_000) + 8)
     return () => window.clearTimeout(timeout)
   }, [startedAt])
+  const elapsed = Math.max(0, Math.floor(nowMs / 1_000) - startedAt)
+  const speed = tokenSpeedSuffix(tokenSpeedMeter, sessionId, nowMs)
   return (
     <div className="flex h-[22px] items-center gap-2 text-[11.5px] text-[var(--text-tertiary)]">
       <span className="flex items-center gap-[3px]" aria-hidden="true">
@@ -1024,8 +1036,9 @@ function WorkingIndicator({ startedAt, t }: { startedAt: number; t: Translator }
       </span>
       <span className="font-medium">
         {t('transcript.working_for', {
-          duration: formatWorkingElapsed(Math.max(0, now - startedAt), t),
+          duration: formatWorkingElapsed(elapsed, t),
         })}
+        {speed}
       </span>
     </div>
   )

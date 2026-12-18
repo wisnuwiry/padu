@@ -157,6 +157,21 @@ interface RuntimeContextValue {
 
 const RuntimeContext = createContext<RuntimeContextValue | null>(null)
 
+let selectedSessionId: string | null = null
+
+/** The session currently open in the web app. A turn that settles there is already seen. */
+export function noteSelectedSession(id: string | null) {
+  selectedSessionId = id
+}
+
+function seenIfOpen(session: AgentSession): AgentSession {
+  if (selectedSessionId !== session.id) return session
+  if (session.last_reply_at == null || session.last_seen_reply_at === session.last_reply_at) {
+    return session
+  }
+  return { ...session, last_seen_reply_at: session.last_reply_at }
+}
+
 export function RuntimeProvider({ children }: { children: ReactNode }) {
   const { client, config, phase } = useDaemon()
   const { locale } = useI18n()
@@ -475,6 +490,9 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           }
         } else if (event.event.kind === 'turnFinished') {
           tokenSpeedMeter.current.clear(session.id)
+        } else if (event.event.kind === 'activity' || event.event.kind === 'richActivity') {
+          // A tool call ends the streaming reply; the next output starts a fresh average.
+          tokenSpeedMeter.current.clear(session.id)
         }
         if (event.event.kind === 'connected' || event.event.kind === 'turnStarted' || event.event.kind === 'turnFinished') {
           entry.lastDriverError = null
@@ -537,7 +555,8 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           }
         }
         const result = reduceRuntimeEvent(current, event, undefined, entry.lastDriverError)
-        cacheSession(result.session)
+        const nextSession = seenIfOpen(result.session)
+        cacheSession(nextSession)
         scheduleProjectionPersist(session.id)
         if (result.permission !== undefined) {
           setPermissions((previous) => ({
@@ -575,7 +594,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
               queryKey: daemonKeys.composerSources(config.address),
             }),
           ])
-          finishSettledTurn(result.session)
+          finishSettledTurn(nextSession)
         }
         if (result.removeRuntime) removeRuntime(session.id)
       })
@@ -795,13 +814,13 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         )
       } catch (error) {
         removeRuntime(session.id)
-        const failed = reduceRuntimeEvent(
+        const failed = seenIfOpen(reduceRuntimeEvent(
           session,
           syntheticEvent(session.id, runtime?.runtimeId ?? '', 'turnFinished', {
             success: false,
             summary: errorMessage(error),
           }),
-        ).session
+        ).session)
         cacheSession(failed)
         finishSettledTurn(failed)
         throw error
@@ -1429,6 +1448,9 @@ function mergeSessionSummary(previous: AgentSession, next: AgentSession): AgentS
     status: next.status,
     updated_at: next.updated_at,
     last_reply_at: next.last_reply_at,
+    last_user_preview: next.last_user_preview || previous.last_user_preview,
+    last_assistant_preview: next.last_assistant_preview || previous.last_assistant_preview,
+    last_seen_reply_at: Math.max(previous.last_seen_reply_at ?? 0, next.last_seen_reply_at ?? 0) || null,
     provider_cursor: next.provider_cursor,
     context_usage: next.context_usage,
     runtime_event_cursor: next.runtime_event_cursor,

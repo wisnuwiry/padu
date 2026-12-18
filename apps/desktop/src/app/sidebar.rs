@@ -149,6 +149,7 @@ pub(super) enum SidebarGroup {
     Updated(SessionDateGroup),
     Project(Uuid),
     Projectless,
+    Status(daemon_sidebar::SidebarGroupKind),
 }
 
 impl SidebarGroup {
@@ -158,6 +159,7 @@ impl SidebarGroup {
             Self::Updated(group) => format!("updated-{}", group.index()).into(),
             Self::Project(project_id) => format!("project-{project_id}").into(),
             Self::Projectless => "projectless".into(),
+            Self::Status(kind) => format!("status-{}", status_group_key(kind)).into(),
         }
     }
 
@@ -167,7 +169,31 @@ impl SidebarGroup {
             Self::Updated(group) => mix(fingerprint, group.index() as u64 + 1),
             Self::Project(project_id) => mix_uuid(mix(fingerprint, 0x100), project_id),
             Self::Projectless => mix(fingerprint, 0x200),
+            Self::Status(kind) => mix(fingerprint, 0x300 + status_group_key(kind) as u64),
         }
+    }
+}
+
+fn session_status_fingerprint(status: SessionStatus) -> u64 {
+    match status {
+        SessionStatus::Idle => 1,
+        SessionStatus::Connecting => 2,
+        SessionStatus::Working => 3,
+        SessionStatus::Waiting => 4,
+        SessionStatus::Failed => 5,
+    }
+}
+
+fn status_group_key(kind: daemon_sidebar::SidebarGroupKind) -> u8 {
+    match kind {
+        daemon_sidebar::SidebarGroupKind::NeedsYou => 1,
+        daemon_sidebar::SidebarGroupKind::Running => 2,
+        daemon_sidebar::SidebarGroupKind::Unread => 3,
+        daemon_sidebar::SidebarGroupKind::Reviewed => 4,
+        daemon_sidebar::SidebarGroupKind::Pinned
+        | daemon_sidebar::SidebarGroupKind::Updated
+        | daemon_sidebar::SidebarGroupKind::Project
+        | daemon_sidebar::SidebarGroupKind::Projectless => 0,
     }
 }
 
@@ -175,6 +201,20 @@ fn sidebar_grouping_label(grouping: SidebarGrouping) -> String {
     match grouping {
         SidebarGrouping::Project => tr!("sidebar.grouping_project"),
         SidebarGrouping::Updated => tr!("sidebar.grouping_updated"),
+        SidebarGrouping::Status => tr!("sidebar.grouping_status"),
+    }
+}
+
+fn status_group_label(kind: daemon_sidebar::SidebarGroupKind) -> String {
+    match kind {
+        daemon_sidebar::SidebarGroupKind::NeedsYou => tr!("sidebar.status_needs_you"),
+        daemon_sidebar::SidebarGroupKind::Running => tr!("sidebar.status_running"),
+        daemon_sidebar::SidebarGroupKind::Unread => tr!("sidebar.status_unread"),
+        daemon_sidebar::SidebarGroupKind::Reviewed => tr!("sidebar.status_reviewed"),
+        daemon_sidebar::SidebarGroupKind::Pinned => tr!("sidebar.pinned"),
+        daemon_sidebar::SidebarGroupKind::Updated => tr!("sidebar.today"),
+        daemon_sidebar::SidebarGroupKind::Project
+        | daemon_sidebar::SidebarGroupKind::Projectless => tr!("project.no_project_name"),
     }
 }
 
@@ -256,6 +296,45 @@ fn updater_button_available_content(
 /// virtualized sidebar list. Keep the gap inside the list row so measured and
 /// estimated heights stay identical for off-screen sessions.
 const SIDEBAR_SESSION_CARD_HEIGHT: f32 = 51.0;
+
+/// Status rows add two excerpts under the title. Each excerpt is `lines`
+/// high at the sidebar's 15px meta line.
+fn status_session_card_height(lines: u8) -> f32 {
+    60.0 + 30.0 * f32::from(lines.clamp(1, 3))
+}
+
+fn sidebar_preview_line(
+    label: SharedString,
+    text: String,
+    lines: u8,
+    text_color: gpui::Hsla,
+    label_color: gpui::Hsla,
+) -> Div {
+    div()
+        .min_w_0()
+        .flex()
+        .items_start()
+        .gap(sp(4.0))
+        .child(
+            div()
+                .flex_none()
+                .text_size(sp(12.5))
+                .line_height(sp(15.0))
+                .text_color(label_color)
+                .line_clamp(1)
+                .child(label),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(sp(12.5))
+                .line_height(sp(15.0))
+                .text_color(text_color)
+                .line_clamp(usize::from(lines))
+                .child(text),
+        )
+}
 const SIDEBAR_PROJECT_SESSION_CARD_HEIGHT: f32 = 34.0;
 const SIDEBAR_SESSION_ROW_GAP: f32 = 1.0;
 const SIDEBAR_SESSION_ROW_HEIGHT: f32 = SIDEBAR_SESSION_CARD_HEIGHT + SIDEBAR_SESSION_ROW_GAP;
@@ -290,7 +369,7 @@ pub(super) fn sidebar_session_dot_kind(
         SidebarSessionDotKind::Selected
     } else if status == SessionStatus::Waiting {
         SidebarSessionDotKind::NeedsApproval
-    } else if unread && status == SessionStatus::Idle {
+    } else if unread && matches!(status, SessionStatus::Idle | SessionStatus::Failed) {
         SidebarSessionDotKind::UnreadComplete
     } else {
         SidebarSessionDotKind::Default
@@ -611,6 +690,7 @@ fn daemon_revealed_older(counts: &HashMap<SidebarGroup, usize>) -> HashMap<Strin
                 SidebarGroup::Projectless => {
                     (daemon_sidebar::SidebarGroupKind::Projectless, None, None)
                 }
+                SidebarGroup::Status(kind) => (kind, None, None),
             };
             (
                 daemon_sidebar::sidebar_group_id(kind, date_group, project_id),
@@ -646,10 +726,13 @@ fn sidebar_group_for_view(group: &daemon_sidebar::SidebarGroupView) -> SidebarGr
             .map(SidebarGroup::Project)
             .unwrap_or(SidebarGroup::Projectless),
         daemon_sidebar::SidebarGroupKind::Projectless => SidebarGroup::Projectless,
+        daemon_sidebar::SidebarGroupKind::NeedsYou
+        | daemon_sidebar::SidebarGroupKind::Running
+        | daemon_sidebar::SidebarGroupKind::Unread
+        | daemon_sidebar::SidebarGroupKind::Reviewed => SidebarGroup::Status(group.kind),
     }
 }
 
-#[allow(dead_code)]
 fn persisted_sidebar_branch_label(workspace: &SessionWorkspace) -> Option<&str> {
     match workspace {
         SessionWorkspace::Local => None,
@@ -657,6 +740,20 @@ fn persisted_sidebar_branch_label(workspace: &SessionWorkspace) -> Option<&str> 
         SessionWorkspace::Worktree { branch, .. } => Some(branch.as_str()),
     }
     .filter(|branch| !branch.is_empty())
+}
+
+/// Branch shown beside the project name. A worktree uses the branch stored on
+/// the session; an ordinary checkout uses the cached HEAD for that project.
+fn sidebar_row_branch_label(
+    workspace: &SessionWorkspace,
+    project: Option<&Project>,
+    labels: &HashMap<PathBuf, SharedString>,
+) -> Option<SharedString> {
+    if let Some(branch) = persisted_sidebar_branch_label(workspace) {
+        return Some(SharedString::from(branch));
+    }
+    let project = project.filter(|project| !project.is_projectless())?;
+    labels.get(&project.path).cloned()
 }
 
 /// Compact "how long ago" for the sidebar: "just now", then one coarse unit —
@@ -698,19 +795,21 @@ fn sidebar_session_row_index(rows: &[SidebarRow], session_id: Uuid) -> Option<us
         .position(|row| *row == SidebarRow::Session(session_id))
 }
 
-fn sidebar_row_height(row: SidebarRow, grouping: SidebarGrouping) -> Pixels {
+fn sidebar_session_row_height(grouping: SidebarGrouping, preview_lines: u8) -> f32 {
+    match grouping {
+        SidebarGrouping::Project => SIDEBAR_PROJECT_SESSION_ROW_HEIGHT,
+        SidebarGrouping::Updated => SIDEBAR_SESSION_ROW_HEIGHT,
+        SidebarGrouping::Status => status_session_card_height(preview_lines) + SIDEBAR_SESSION_ROW_GAP,
+    }
+}
+
+fn sidebar_row_height(row: SidebarRow, grouping: SidebarGrouping, preview_lines: u8) -> Pixels {
     sx(match row {
         SidebarRow::Search => SIDEBAR_ACTION_ROW_HEIGHT,
         SidebarRow::Board => SIDEBAR_ACTION_ROW_HEIGHT,
         SidebarRow::Notes => SIDEBAR_ACTION_ROW_HEIGHT,
         SidebarRow::Header(_) => SIDEBAR_GROUP_HEADER_HEIGHT + SIDEBAR_GROUP_HEADER_BOTTOM_GAP,
-        SidebarRow::Session(_) => {
-            if grouping == SidebarGrouping::Project {
-                SIDEBAR_PROJECT_SESSION_ROW_HEIGHT
-            } else {
-                SIDEBAR_SESSION_ROW_HEIGHT
-            }
-        }
+        SidebarRow::Session(_) => sidebar_session_row_height(grouping, preview_lines),
         SidebarRow::ShowMore(_) => SIDEBAR_SHOW_MORE_ROW_HEIGHT,
         SidebarRow::GroupSpacer => SIDEBAR_GROUP_SPACER_HEIGHT,
         SidebarRow::PinnedSeparator => SIDEBAR_PINNED_SEPARATOR_HEIGHT,
@@ -722,12 +821,13 @@ fn sidebar_bottom_aligned_offset(
     target: usize,
     viewport_height: Pixels,
     grouping: SidebarGrouping,
+    preview_lines: u8,
 ) -> ListOffset {
     let mut item_ix = target;
-    let mut height = sidebar_row_height(rows[target], grouping);
+    let mut height = sidebar_row_height(rows[target], grouping, preview_lines);
     while item_ix > 0 && height < viewport_height {
         item_ix -= 1;
-        height += sidebar_row_height(rows[item_ix], grouping);
+        height += sidebar_row_height(rows[item_ix], grouping, preview_lines);
     }
     ListOffset {
         item_ix,
@@ -740,6 +840,7 @@ fn reveal_sidebar_list_row(
     rows: &[SidebarRow],
     index: usize,
     grouping: SidebarGrouping,
+    preview_lines: u8,
 ) {
     let viewport = list.viewport_bounds();
     if viewport.size.height <= Pixels::ZERO {
@@ -764,6 +865,7 @@ fn reveal_sidebar_list_row(
             index,
             viewport.size.height,
             grouping,
+            preview_lines,
         ));
     }
 }
@@ -996,6 +1098,7 @@ impl Padu {
         let weak = cx.entity().downgrade();
         let grouping = self.state.sidebar_grouping;
         let ordering = self.state.sidebar_ordering;
+        let preview_lines = self.state.sidebar_preview_lines.clamp(1, 3);
         let options = dropdown_menu(
             div()
                 .id("sidebar-options")
@@ -1018,13 +1121,15 @@ impl Padu {
             move |_| {
                 let grouping_weak = weak.clone();
                 let ordering_weak = weak.clone();
-                vec![
+                let preview_weak = weak.clone();
+                let mut items = vec![
                     MenuItem::submenu_with_value(
                         tr!("sidebar.grouping"),
                         sidebar_grouping_label(grouping),
                         move |_| {
                             let project_weak = grouping_weak.clone();
                             let updated_weak = grouping_weak.clone();
+                            let status_weak = grouping_weak.clone();
                             vec![
                                 MenuItem::new(tr!("sidebar.grouping_project"), move |_, cx| {
                                     let _ = project_weak.update(cx, |this, cx| {
@@ -1038,6 +1143,12 @@ impl Padu {
                                     });
                                 })
                                 .selected(grouping == SidebarGrouping::Updated),
+                                MenuItem::new(tr!("sidebar.grouping_status"), move |_, cx| {
+                                    let _ = status_weak.update(cx, |this, cx| {
+                                        this.set_sidebar_grouping(SidebarGrouping::Status, cx);
+                                    });
+                                })
+                                .selected(grouping == SidebarGrouping::Status),
                             ]
                         },
                     ),
@@ -1063,7 +1174,41 @@ impl Padu {
                             ]
                         },
                     ),
-                ]
+                ];
+                // Excerpts are drawn only in status grouping, so the line
+                // count is meaningless for project and updated.
+                if grouping == SidebarGrouping::Status {
+                    items.push(MenuItem::submenu_with_value(
+                        tr!("sidebar.preview_lines"),
+                        tr!("sidebar.preview_lines_n", count = preview_lines),
+                        move |_| {
+                            let weak_1 = preview_weak.clone();
+                            let weak_2 = preview_weak.clone();
+                            let weak_3 = preview_weak.clone();
+                            vec![
+                                MenuItem::new(tr!("sidebar.preview_lines_n", count = 1), move |_, cx| {
+                                    let _ = weak_1.update(cx, |this, cx| {
+                                        this.set_sidebar_preview_lines(1, cx);
+                                    });
+                                })
+                                .selected(preview_lines == 1),
+                                MenuItem::new(tr!("sidebar.preview_lines_n", count = 2), move |_, cx| {
+                                    let _ = weak_2.update(cx, |this, cx| {
+                                        this.set_sidebar_preview_lines(2, cx);
+                                    });
+                                })
+                                .selected(preview_lines == 2),
+                                MenuItem::new(tr!("sidebar.preview_lines_n", count = 3), move |_, cx| {
+                                    let _ = weak_3.update(cx, |this, cx| {
+                                        this.set_sidebar_preview_lines(3, cx);
+                                    });
+                                })
+                                .selected(preview_lines == 3),
+                            ]
+                        },
+                    ));
+                }
+                items
             },
         );
         let add_project = div()
@@ -1657,11 +1802,8 @@ impl Padu {
     /// Resolve every ordinary local project's branch in one background pass.
     /// The render path only computes an allocation-free source fingerprint;
     /// collection building and daemon requests happen once when that moves.
+    /// Rows read the cache and draw nothing until that pass lands.
     fn ensure_sidebar_branch_labels(&self, cx: &mut Context<Self>) {
-        if self.state.sidebar_grouping != SidebarGrouping::Project {
-            return;
-        }
-
         let mut fingerprint = 0xb4a7_c4e5_51de_ba11;
         for session in &self.state.sessions {
             if session.has_started() && matches!(&session.workspace, SessionWorkspace::Local) {
@@ -1837,6 +1979,9 @@ impl Padu {
                         )
                     }),
             )
+            .when_some(self.render_sidebar_quota_card(cx), |sidebar, card| {
+                sidebar.child(card)
+            })
             .child(self.render_sidebar_footer(cx))
             .children(self.sidebar_session_menu.render(
                 "sidebar-session-context-menu",
@@ -1857,6 +2002,7 @@ impl Padu {
                 &rows,
                 index,
                 self.state.sidebar_grouping,
+                self.state.sidebar_preview_lines,
             );
         }
     }
@@ -1878,6 +2024,7 @@ impl Padu {
             match self.state.sidebar_grouping {
                 SidebarGrouping::Project => 1,
                 SidebarGrouping::Updated => 2,
+                SidebarGrouping::Status => 3,
             },
         );
         fingerprint = mix(
@@ -1899,6 +2046,8 @@ impl Padu {
             );
             fingerprint = mix(fingerprint, u64::from(session.pinned_at.is_some()));
             fingerprint = mix(fingerprint, u64::from(session.archived_at.is_some()));
+            fingerprint = mix(fingerprint, session_status_fingerprint(session.status));
+            fingerprint = mix(fingerprint, u64::from(session.needs_review()));
             if self.state.sidebar_grouping == SidebarGrouping::Project {
                 fingerprint = mix(
                     fingerprint,
@@ -1909,7 +2058,10 @@ impl Padu {
                 );
             }
         }
-        if self.state.sidebar_grouping == SidebarGrouping::Project {
+        if matches!(
+            self.state.sidebar_grouping,
+            SidebarGrouping::Project | SidebarGrouping::Status
+        ) {
             for project in &self.state.projects {
                 fingerprint = mix_uuid(fingerprint, project.id);
             }
@@ -1978,6 +2130,9 @@ impl Padu {
             // Keep the header actions visible while there is no history.
             let group = match self.state.sidebar_grouping {
                 SidebarGrouping::Updated => SidebarGroup::Updated(SessionDateGroup::Today),
+                SidebarGrouping::Status => {
+                    SidebarGroup::Status(daemon_sidebar::SidebarGroupKind::Reviewed)
+                }
                 SidebarGrouping::Project => self
                     .state
                     .selected_project
@@ -2018,9 +2173,13 @@ impl Padu {
             .count();
         let old_count = cached.len();
         *cached = rows.to_vec();
+        let hint = sx(sidebar_session_row_height(
+            self.state.sidebar_grouping,
+            self.state.sidebar_preview_lines,
+        ));
         if old_count == 0 {
             self.sidebar_list_state
-                .reset_with_uniform_height(rows.len(), sx(SIDEBAR_SESSION_ROW_HEIGHT));
+                .reset_with_uniform_height(rows.len(), hint);
         } else {
             self.sidebar_list_state
                 .splice(prefix..old_count, rows.len() - prefix);
@@ -2028,7 +2187,7 @@ impl Padu {
             // uniform hint so the scrollbar keeps a correct total height.
             self.sidebar_list_state
                 .clone()
-                .with_uniform_item_height(sx(SIDEBAR_SESSION_ROW_HEIGHT));
+                .with_uniform_item_height(hint);
         }
     }
 
@@ -2103,6 +2262,7 @@ impl Padu {
                 .map(Project::display_name)
                 .unwrap_or_else(|| tr!("project.no_project_name")),
             SidebarGroup::Projectless => tr!("project.no_project_name"),
+            SidebarGroup::Status(kind) => status_group_label(kind),
         };
         let group_chevron = Some(
             icon("icons/chevron-down.svg", 14.0, theme.text_secondary)
@@ -2367,6 +2527,9 @@ impl Padu {
                 SidebarGroup::Pinned
             } else {
                 match self.state.sidebar_grouping {
+                    SidebarGrouping::Status => SidebarGroup::Status(
+                        daemon_sidebar::status_group_kind(target_session),
+                    ),
                     SidebarGrouping::Updated => {
                         let today = Local::now().date_naive();
                         let offset = Local::now().offset().local_minus_utc();
@@ -2478,8 +2641,35 @@ impl Padu {
             item_ix: 0,
             offset_in_item: Pixels::ZERO,
         });
+        self.reset_sidebar_list_heights();
         self.save();
         cx.notify();
+    }
+
+    fn set_sidebar_preview_lines(&mut self, lines: u8, cx: &mut Context<Self>) {
+        let lines = lines.clamp(1, 3);
+        if self.state.sidebar_preview_lines == lines {
+            return;
+        }
+        self.state.sidebar_preview_lines = lines;
+        self.sidebar_rows_fingerprint.set(None);
+        self.reset_sidebar_list_heights();
+        self.save();
+        cx.notify();
+    }
+
+    fn reset_sidebar_list_heights(&self) {
+        let count = self.sidebar_row_cache.borrow().len();
+        if count == 0 {
+            return;
+        }
+        self.sidebar_list_state.reset_with_uniform_height(
+            count,
+            sx(sidebar_session_row_height(
+                self.state.sidebar_grouping,
+                self.state.sidebar_preview_lines,
+            )),
+        );
     }
 
     fn set_sidebar_ordering(&mut self, ordering: SidebarOrdering, cx: &mut Context<Self>) {
@@ -2539,15 +2729,11 @@ impl Padu {
                 .iter()
                 .find(|session| session.id == session_id)
                 .is_some_and(|session| session.title != title);
-        if should_update
-            && self
-                .state
-                .session_mut(session_id)
-                .is_some_and(|session| session.set_title(&title))
-        {
-            self.save();
+        if should_update {
+            self.rename_session(session_id, title, cx);
+        } else {
+            cx.notify();
         }
-        cx.notify();
     }
 
     fn cancel_session_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2697,9 +2883,13 @@ impl Padu {
             .iter()
             .find(|project| project.id == session.project_id);
         let grouped_by_project = self.state.sidebar_grouping == SidebarGrouping::Project;
+        let status_grouping = self.state.sidebar_grouping == SidebarGrouping::Status;
+        let preview_lines = self.state.sidebar_preview_lines.clamp(1, 3);
         let left_padding = 6.0;
         let row_height = if grouped_by_project {
             SIDEBAR_PROJECT_SESSION_CARD_HEIGHT
+        } else if status_grouping {
+            status_session_card_height(preview_lines)
         } else {
             SIDEBAR_SESSION_CARD_HEIGHT
         };
@@ -2781,13 +2971,10 @@ impl Padu {
             .map(Project::display_name)
             .unwrap_or_else(|| tr!("project.no_project_name"));
 
-        let branch = match &session.workspace {
-            SessionWorkspace::Local => None,
-            SessionWorkspace::NewWorktree { base_branch } => base_branch.as_deref(),
-            SessionWorkspace::Worktree { branch, .. } => Some(branch.as_str()),
-        }
-        .filter(|branch| !branch.is_empty())
-        .map(SharedString::from);
+        let branch = {
+            let labels = self.sidebar_branch_labels.borrow();
+            sidebar_row_branch_label(&session.workspace, project, &labels)
+        };
 
         let model = session
             .model
@@ -2835,7 +3022,7 @@ impl Padu {
             host: SharedString::from(self.state.active_host_display_name(&tr!("host.local"))),
             provider_kind: session.provider,
             model,
-            branch,
+            branch: branch.clone(),
             runtime_mode: Some(SharedString::from(session.runtime_mode.label())),
             runtime_mode_icon: session.runtime_mode.icon(),
             status_text: hover_status_text,
@@ -2846,11 +3033,7 @@ impl Padu {
             goal,
         };
 
-        let dot_kind = sidebar_session_dot_kind(
-            selected,
-            session.status,
-            self.unread_completed_sessions.contains(&session.id),
-        );
+        let dot_kind = sidebar_session_dot_kind(selected, session.status, session.needs_review());
         let dot_color = match dot_kind {
             SidebarSessionDotKind::Selected => theme.accent,
             SidebarSessionDotKind::NeedsApproval => theme.session_dot_approval,
@@ -3015,9 +3198,16 @@ impl Padu {
                         .flex()
                         .items_center()
                         .gap(sp(5.0))
+                        .min_w_0()
+                        .overflow_hidden()
                         .text_size(sp(13.0))
                         .line_height(sp(15.0))
                         .when_some(detail_label, |element, label| {
+                            let name_color = if selected {
+                                theme.text_secondary
+                            } else {
+                                theme.text_tertiary
+                            };
                             element
                                 .child(
                                     div()
@@ -3027,26 +3217,25 @@ impl Padu {
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        .child(icon(
-                                            "icons/folder.svg",
-                                            12.5,
-                                            if selected {
-                                                theme.text_secondary
-                                            } else {
-                                                theme.text_tertiary
-                                            },
-                                        )),
+                                        // Centered on the line box, the folder tab sits
+                                        // above the cap height. One pixel down lines the
+                                        // tab up with the ascender.
+                                        .child(
+                                            icon("icons/folder.svg", 12.5, name_color)
+                                                .with_transformation(gpui::Transformation::translate(
+                                                    point(px(0.0), px(1.0)),
+                                                )),
+                                        ),
                                 )
                                 .child(
                                     div()
-                                        .flex_1()
                                         .min_w_0()
                                         .truncate()
-                                        .text_color(if selected {
-                                            theme.text_secondary
-                                        } else {
-                                            theme.text_tertiary
+                                        .when(branch.is_none(), |name| name.flex_1())
+                                        .when(branch.is_some(), |name| {
+                                            name.flex_shrink(1.0).max_w(gpui::relative(0.46))
                                         })
+                                        .text_color(name_color)
                                         .when(!selected, |el| {
                                             el.group_hover(row_group_id.clone(), |style| {
                                                 style.text_color(theme.text_secondary)
@@ -3054,6 +3243,24 @@ impl Padu {
                                         })
                                         .child(label),
                                 )
+                                .when(branch.is_some(), |element| {
+                                    element.child(
+                                        div()
+                                            .flex_none()
+                                            .text_color(theme.text_ghost)
+                                            .child("·"),
+                                    )
+                                })
+                                .when_some(branch.clone(), |element, branch_name| {
+                                    element.child(
+                                        div()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .truncate()
+                                            .text_color(name_color)
+                                            .child(branch_name),
+                                    )
+                                })
                         })
                         .when_some(time_label, |element, label| {
                             element.child(
@@ -3074,6 +3281,39 @@ impl Padu {
                             )
                         }),
                 )
+                .when(status_grouping, |element| {
+                    let user_preview = session.last_user_preview.clone();
+                    let assistant_preview = if working {
+                        session
+                            .sidebar_live_thinking_preview()
+                            .or_else(|| session.last_assistant_preview.clone())
+                    } else {
+                        session.last_assistant_preview.clone()
+                    };
+                    element
+                        .when_some(user_preview, |element, preview| {
+                            element.child(sidebar_preview_line(
+                                tr_cow!("sidebar.preview_you").into(),
+                                preview,
+                                preview_lines,
+                                theme.text_tertiary,
+                                theme.text_ghost,
+                            ))
+                        })
+                        .when_some(assistant_preview, |element, preview| {
+                            element.child(sidebar_preview_line(
+                                tr_cow!("sidebar.preview_agent").into(),
+                                preview,
+                                preview_lines,
+                                if working {
+                                    theme.text_secondary
+                                } else {
+                                    theme.text_tertiary
+                                },
+                                theme.text_ghost,
+                            ))
+                        })
+                })
         };
 
         let bezel_theme = bezel::theme::Theme::of(cx);
@@ -3795,6 +4035,31 @@ mod tests {
     }
 
     #[test]
+    fn local_sidebar_branch_uses_the_cached_checkout() {
+        let project = Project::from_path(PathBuf::from("/repo/padu"));
+        let labels = HashMap::from([(
+            project.path.clone(),
+            SharedString::from("release/local"),
+        )]);
+        assert_eq!(
+            sidebar_row_branch_label(&SessionWorkspace::Local, Some(&project), &labels).as_deref(),
+            Some("release/local")
+        );
+        let worktree = SessionWorkspace::Worktree {
+            path: PathBuf::from("/repo/padu-worktree"),
+            branch: "feature/sidebar".into(),
+        };
+        assert_eq!(
+            sidebar_row_branch_label(&worktree, Some(&project), &labels).as_deref(),
+            Some("feature/sidebar")
+        );
+        assert_eq!(
+            sidebar_row_branch_label(&SessionWorkspace::Local, None, &labels),
+            None
+        );
+    }
+
+    #[test]
     fn pending_session_replaces_sidebar_selection_immediately() {
         let current = Uuid::from_u128(1);
         let pending = Uuid::from_u128(2);
@@ -3827,8 +4092,13 @@ mod tests {
         rows.push(SidebarRow::GroupSpacer);
 
         let index = sidebar_session_row_index(&rows, target).unwrap();
-        let offset =
-            sidebar_bottom_aligned_offset(&rows, index, px(400.0), SidebarGrouping::Updated);
+        let offset = sidebar_bottom_aligned_offset(
+            &rows,
+            index,
+            px(400.0),
+            SidebarGrouping::Updated,
+            2,
+        );
 
         assert_eq!(index, 35);
         assert_eq!(offset.item_ix, 28);
@@ -3836,7 +4106,7 @@ mod tests {
         let visible_height = rows[offset.item_ix..=index]
             .iter()
             .copied()
-            .map(|r| sidebar_row_height(r, SidebarGrouping::Updated))
+            .map(|r| sidebar_row_height(r, SidebarGrouping::Updated, 2))
             .fold(Pixels::ZERO, |height, row| height + row)
             - offset.offset_in_item;
         assert_eq!(visible_height, px(400.0));

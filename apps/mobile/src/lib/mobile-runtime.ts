@@ -5,6 +5,7 @@ import type {
   RuntimeMode,
   SequencedEvent,
 } from '@padu/client';
+import { sidebarPreviewText } from '@padu/client/sidebar-preview';
 
 export interface MobileRuntimeClock {
   nowSeconds: () => number;
@@ -36,6 +37,7 @@ export function beginTurn(
     status: 'connecting',
     updated_at: now,
     last_reply_at: now,
+    last_user_preview: sidebarPreviewText(visiblePrompt) || session.last_user_preview,
     messages: [
       ...session.messages,
       {

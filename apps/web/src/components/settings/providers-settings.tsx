@@ -613,7 +613,7 @@ function providerCheckedLabel(updatedAt: number, t: Translator) {
 /// Everything else renders no account line — unknown means hidden, never a
 /// placeholder. Mirrors the desktop's `PLAN_USAGE_PROVIDERS` refresh on row
 /// expand.
-const PLAN_USAGE_PROVIDERS: ProviderKind[] = ['claude', 'codex', 'openCode', 'grok']
+const PLAN_USAGE_PROVIDERS: ProviderKind[] = ['claude', 'codex', 'openCode', 'cursor', 'grok']
 
 /// Providers without conversation rollback or fork. Mirrors
 /// `ProviderKind::supports_conversation_rollback` /

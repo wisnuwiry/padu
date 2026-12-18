@@ -1,5 +1,6 @@
 import type { AgentSession, PaduClient, Project } from '@padu/client'
 import { ContextMenu } from '@base-ui/react/context-menu'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Virtuoso } from 'react-virtuoso'
 import { toast } from 'sonner'
@@ -11,11 +12,14 @@ import { Kbd } from '@/components/ui/kbd'
 import { Tooltip } from '@/components/ui/tooltip'
 import { PanelResizeHandle } from '@/components/panel-resize-handle'
 import { PaduIcon, ProviderIcon, providerMeta } from '@/components/padu-icon'
+import { QuotaCard } from '@/components/quota-card'
 import { DeleteSessionDialog } from '@/components/delete-session-dialog'
 import { useStoredBoolean } from '@/components/settings/shared'
 import { displayHost } from '@/lib/connection'
-import { displayTitle, hydrateSession, type TaskState } from '@/lib/daemon-api'
+import { daemonKeys, displayTitle, hydrateSession, type TaskState } from '@/lib/daemon-api'
 import { useDaemon } from '@/lib/daemon-context'
+import { useProjectBranchLabels } from '@/hooks/use-daemon-data'
+import { isProjectlessProject } from '@/lib/project-presentation'
 import { useI18n } from '@/lib/i18n'
 import { useCopyFeedback } from '@/hooks/use-copy-feedback'
 import { usePrimaryShortcut } from '@/lib/platform'
@@ -23,6 +27,7 @@ import {
   daemonGroupsToSessionGroups,
   localUtcOffsetSecs,
   nextSidebarUpdateDelay,
+  readSidebarPreviewLines,
   sessionTimeLabel,
   sidebarRows,
   type DateGroup,
@@ -33,6 +38,7 @@ import {
 } from '@/lib/sidebar-presentation'
 import type { SidebarGroupView } from '@padu/client'
 import { fetchSidebarGroups } from '@/lib/daemon-api'
+import { sidebarAssistantExcerpt, sessionNeedsReview, sidebarSessionBranch } from '@padu/client/sidebar-preview'
 import { cn } from '@/lib/utils'
 import paduAppIconUrl from '../../../landing/public/app-icon.png'
 
@@ -119,10 +125,11 @@ export function Sidebar({
   const [grouping, setGrouping] = useState<SidebarGrouping>(() => {
     if (typeof window !== 'undefined') {
       const saved = window.localStorage.getItem('padu:sidebar_grouping')
-      if (saved === 'project' || saved === 'updated') return saved
+      if (saved === 'project' || saved === 'updated' || saved === 'status') return saved
     }
     return 'project'
   })
+  const [previewLines, setPreviewLines] = useState(() => readSidebarPreviewLines())
   const [ordering, setOrdering] = useState<SidebarOrdering>(() => {
     if (typeof window !== 'undefined') {
       const saved = window.localStorage.getItem('padu:sidebar_ordering')
@@ -144,6 +151,26 @@ export function Sidebar({
   const [nowSeconds, setNowSeconds] = useState(() => Math.floor(Date.now() / 1_000))
   const [sessionToDelete, setSessionToDelete] = useState<{ id: string; title?: string } | null>(null)
   const { hosts, activeHost, activeHostId, config, phase, switchHost, addHost, client } = useDaemon()
+  const localBranchKey = useMemo(() => {
+    const byId = new Map(taskState.projects.map((project) => [project.id, project]))
+    const paths = new Set<string>()
+    for (const session of taskState.sessions) {
+      if (session.workspace && session.workspace.kind !== 'local') continue
+      const project = byId.get(session.project_id)
+      if (!project || isProjectlessProject(project)) continue
+      paths.add(project.path)
+    }
+    return [...paths].sort().join('\0')
+  }, [taskState.projects, taskState.sessions])
+  const localBranchPaths = useMemo(
+    () => (localBranchKey ? localBranchKey.split('\0') : []),
+    [localBranchKey],
+  )
+  const branchLabels = useProjectBranchLabels(localBranchPaths)
+  const projectPathById = useMemo(
+    () => new Map(taskState.projects.map((project) => [project.id, project.path])),
+    [taskState.projects],
+  )
   const [hostDialogOpen, setHostDialogOpen] = useState(false)
 
   const currentHostDisplayName = phase === 'connecting'
@@ -209,6 +236,12 @@ export function Sidebar({
 
   useEffect(() => {
     try {
+      window.localStorage.setItem('padu:sidebar_preview_lines', String(previewLines))
+    } catch {}
+  }, [previewLines])
+
+  useEffect(() => {
+    try {
       window.localStorage.setItem('padu:sidebar_collapsed_groups', JSON.stringify(Array.from(collapsed)))
     } catch {}
   }, [collapsed])
@@ -234,6 +267,8 @@ export function Sidebar({
     )
     return () => window.clearTimeout(timer)
   }, [nowSeconds, taskState.sessions])
+
+  const quotaProvider = taskState.sessions.find((session) => session.id === selectedSessionId)?.provider
 
   return (
     <>
@@ -292,7 +327,7 @@ export function Sidebar({
             className="size-full"
             computeItemKey={(_, row) => row.key}
             data={rows}
-            defaultItemHeight={52}
+            defaultItemHeight={grouping === 'status' ? 60 + previewLines * 30 : grouping === 'project' ? 36 : 52}
             increaseViewportBy={200}
             itemContent={(_, row) => {
               if (row.kind === 'search') {
@@ -355,7 +390,7 @@ export function Sidebar({
                         onClick={() => {
                           setRevealedOlderCounts((current) => ({
                             ...current,
-                            [row.groupId]: (current[row.groupId] ?? 0) + 10,
+                            [row.groupId]: (current[row.groupId] ?? 0) + (row.groupId === 'reviewed' ? 30 : 10),
                           }))
                         }}
                         onKeyDown={(event) => {
@@ -380,6 +415,14 @@ export function Sidebar({
                   ? t(GROUP_TRANSLATION_KEYS[row.group.dateGroup])
                   : row.group.kind === 'pinned'
                   ? t('sidebar.pinned')
+                  : row.group.kind === 'needsYou'
+                  ? t('sidebar.status_needs_you')
+                  : row.group.kind === 'running'
+                  ? t('sidebar.status_running')
+                  : row.group.kind === 'unread'
+                  ? t('sidebar.status_unread')
+                  : row.group.kind === 'reviewed'
+                  ? t('sidebar.status_reviewed')
                   : row.group.label
                 return (
                   <div className="relative px-2.5">
@@ -462,6 +505,13 @@ export function Sidebar({
                                   onSelect: () => setGrouping('updated'),
                                 },
                                 {
+                                  id: 'grouping-status',
+                                  section: t('sidebar.grouping'),
+                                  label: t('sidebar.grouping_status'),
+                                  selected: grouping === 'status',
+                                  onSelect: () => setGrouping('status'),
+                                },
+                                {
                                   id: 'ordering-newest',
                                   section: t('sidebar.ordering'),
                                   separatorBefore: true,
@@ -476,6 +526,32 @@ export function Sidebar({
                                   selected: ordering === 'oldest',
                                   onSelect: () => setOrdering('oldest'),
                                 },
+                                ...(grouping === 'status'
+                                  ? [
+                                      {
+                                        id: 'preview-1',
+                                        section: t('sidebar.preview_lines'),
+                                        separatorBefore: true,
+                                        label: t('sidebar.preview_lines_n', { count: 1 }),
+                                        selected: previewLines === 1,
+                                        onSelect: () => setPreviewLines(1),
+                                      },
+                                      {
+                                        id: 'preview-2',
+                                        section: t('sidebar.preview_lines'),
+                                        label: t('sidebar.preview_lines_n', { count: 2 }),
+                                        selected: previewLines === 2,
+                                        onSelect: () => setPreviewLines(2),
+                                      },
+                                      {
+                                        id: 'preview-3',
+                                        section: t('sidebar.preview_lines'),
+                                        label: t('sidebar.preview_lines_n', { count: 3 }),
+                                        selected: previewLines === 3,
+                                        onSelect: () => setPreviewLines(3),
+                                      },
+                                    ]
+                                  : []),
                               ]}
                               label={t('sidebar.options')}
                               placement="below"
@@ -509,7 +585,13 @@ export function Sidebar({
               return (
                 <div className="relative px-2.5 pb-px">
                   <SessionRow
+                    branch={sidebarSessionBranch(
+                      row.item.session.workspace,
+                      projectPathById.get(row.item.session.project_id),
+                      branchLabels,
+                    )}
                     groupedByProject={grouping === 'project'}
+                    previewLines={grouping === 'status' ? previewLines : 0}
                     hostName={currentHostDisplayName}
                     item={row.item}
                     nowSeconds={nowSeconds}
@@ -540,6 +622,8 @@ export function Sidebar({
             }}
           />
         </nav>
+
+        {quotaProvider && <QuotaCard provider={quotaProvider} />}
 
         <div className="flex h-10 shrink-0 items-center gap-1 px-2.5">
           <Tooltip content={t('common.settings')} shortcut={settingsShortcut}>
@@ -582,7 +666,7 @@ export function Sidebar({
           edge="right"
           indicator={false}
           label={t('sidebar.resize')}
-          max={420}
+          max={560}
           min={180}
           value={liveWidth}
           onChange={setLiveWidth}
@@ -667,10 +751,12 @@ function SidebarAction({
 }
 
 function SessionRow({
+  branch,
   item,
   nowSeconds,
   selected,
   groupedByProject,
+  previewLines = 0,
   showProvider = true,
   hostName,
   onSelect,
@@ -681,10 +767,12 @@ function SessionRow({
   onSetArchived,
   t,
 }: {
+  branch?: string | null
   item: SessionItem
   nowSeconds: number
   selected: boolean
   groupedByProject?: boolean
+  previewLines?: number
   showProvider?: boolean
   hostName?: string
   onSelect: (sessionId: string) => void
@@ -707,11 +795,21 @@ function SessionRow({
   const copyFeedback = useCopyFeedback()
   const sessionFile = taskLinkFromCursor(item.session.provider_cursor)
   const canCopyTaskLink = Boolean(sessionFile) || providerSupportsTaskLink(item.session.provider)
+  const queryClient = useQueryClient()
+  const daemon = useDaemon()
+  const hydrated = previewLines > 0 && (item.session.status === 'working' || item.session.status === 'connecting')
+    ? queryClient.getQueryData<AgentSession>(daemonKeys.session(daemon.config?.address ?? '', item.session.id))
+    : null
+  const userPreview = previewLines > 0 ? item.session.last_user_preview : null
+  const assistantPreview = previewLines > 0 ? sidebarAssistantExcerpt(item.session, hydrated) : null
+  const previewClamp = previewLines >= 3 ? 'line-clamp-3' : previewLines === 1 ? 'line-clamp-1' : 'line-clamp-2'
   const dotState = selected
     ? 'selected'
     : item.session.status === 'waiting'
       ? 'approval'
-      : 'default'
+      : sessionNeedsReview(item.session)
+        ? 'unread'
+        : 'default'
   const hoverStatusLabel = isWorking
     ? (sessionTimeLabel(item.session, nowSeconds, t) ?? t('sidebar.status_working'))
     : item.session.status === 'waiting'
@@ -880,7 +978,11 @@ function SessionRow({
           <button
             aria-current={selected ? 'page' : undefined}
             aria-haspopup="menu"
-            className="flex h-[51px] w-full min-w-0 flex-col gap-1 rounded-[7px] px-1.5 py-[7px] text-left outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
+            className={cn(
+              'flex w-full min-w-0 flex-col gap-1 rounded-[7px] px-1.5 py-[7px] text-left outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer',
+              previewLines > 0 ? '' : 'h-[51px]',
+            )}
+            style={previewLines > 0 ? { height: 60 + previewLines * 30 } : undefined}
             ref={rowButton}
             type="button"
             onClick={() => onSelect(item.session.id)}
@@ -928,7 +1030,31 @@ function SessionRow({
               </span>
               <SessionStatus status={item.session.status} t={t} />
             </span>
-            <SessionMetadata item={item} nowSeconds={nowSeconds} t={t} />
+            <SessionMetadata branch={branch} item={item} nowSeconds={nowSeconds} t={t} />
+            {userPreview && (
+              <span className="flex min-w-0 items-start gap-1">
+                <span className="shrink-0 text-[12.5px] leading-[15px] text-[var(--text-ghost)]">
+                  {t('sidebar.preview_you')}
+                </span>
+                <span className={cn('min-w-0 flex-1 text-[12.5px] leading-[15px] text-[var(--text-tertiary)]', previewClamp)}>
+                  {userPreview}
+                </span>
+              </span>
+            )}
+            {assistantPreview && (
+              <span className="flex min-w-0 items-start gap-1">
+                <span className="shrink-0 text-[12.5px] leading-[15px] text-[var(--text-ghost)]">
+                  {t('sidebar.preview_agent')}
+                </span>
+                <span className={cn(
+                  'min-w-0 flex-1 text-[12.5px] leading-[15px]',
+                  previewClamp,
+                  isWorking ? 'text-[var(--text-secondary)]' : 'text-[var(--text-tertiary)]',
+                )}>
+                  {assistantPreview}
+                </span>
+              </span>
+            )}
           </button>
         )}
       </ContextMenu.Trigger>
@@ -1014,10 +1140,12 @@ function SessionRow({
 }
 
 function SessionMetadata({
+  branch,
   item,
   nowSeconds,
   t,
 }: {
+  branch?: string | null
   item: SessionItem
   nowSeconds: number
   t: Translator
@@ -1026,10 +1154,18 @@ function SessionMetadata({
   const timeLabel = sessionTimeLabel(item.session, nowSeconds, t)
   return (
     <span className="flex w-full min-w-0 items-center gap-[5px] text-[11.5px] leading-[15px] text-[var(--text-tertiary)]">
-      <span className="grid size-3.5 shrink-0 place-items-center">
+      <span className="grid size-3.5 shrink-0 translate-y-px place-items-center">
         <PaduIcon className="size-[12px] shrink-0" name="folder" />
       </span>
-      <span className="min-w-0 flex-1 truncate">{item.projectName}</span>
+      <span className={cn('min-w-0 truncate', branch ? 'max-w-[46%] shrink' : 'flex-1')}>
+        {item.projectName}
+      </span>
+      {branch && (
+        <>
+          <span className="shrink-0 text-[var(--text-ghost)]">·</span>
+          <span className="min-w-0 flex-1 truncate">{branch}</span>
+        </>
+      )}
       {!isWorking && timeLabel && (
         <span
           className={cn(

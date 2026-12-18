@@ -71,9 +71,11 @@ import {
   loadProviderSessionHistory,
   persistProject,
   removeSession,
+  renameSession as renameSessionApi,
   selectableProjects,
   sameProviderSession,
   sessionCwd,
+  markSessionSeen,
   setSessionArchived,
   setSessionPinned,
   type TaskState,
@@ -110,6 +112,7 @@ import { usePrimaryShortcut } from '@/lib/platform'
 import { agentPresetIdLabel } from '@/lib/agent-preset-presentation'
 import { isProjectlessProject, projectDisplayName } from '@/lib/project-presentation'
 import {
+  noteSelectedSession,
   useRuntime,
   type BackgroundWorkItem,
   type BackgroundWorkKey,
@@ -677,6 +680,57 @@ export function PaduApp() {
     return () => window.removeEventListener('keydown', keyDown)
   })
 
+  const listedOpen = taskState.data?.sessions.find((item) => item.id === search.session)
+  useEffect(() => {
+    noteSelectedSession(search.session ?? null)
+    const sessionId = search.session
+    if (!sessionId || !client || !config) return () => noteSelectedSession(null)
+    const stateKey = daemonKeys.taskState(config.address)
+    const sessionKey = daemonKeys.session(config.address, sessionId)
+    const listed = queryClient.getQueryData<TaskState>(stateKey)?.sessions.find((item) => item.id === sessionId)
+    const session = listed ?? queryClient.getQueryData<AgentSession>(sessionKey)
+    if (!session?.last_reply_at || session.last_seen_reply_at === session.last_reply_at) {
+      return () => noteSelectedSession(null)
+    }
+    const seen = session.last_reply_at
+    const stamp = (item: AgentSession): AgentSession => (
+      item.id === sessionId ? { ...item, last_seen_reply_at: seen } : item
+    )
+    queryClient.setQueryData<TaskState>(stateKey, (current) => current && ({
+      ...current,
+      sessions: current.sessions.map(stamp),
+    }))
+    queryClient.setQueryData<AgentSession>(sessionKey, (current) => current ? { ...current, last_seen_reply_at: seen } : current)
+    let cancelled = false
+    void markSessionSeen(client, sessionId).then((updated) => {
+      if (cancelled) return
+      const confirmed = updated.last_seen_reply_at ?? seen
+      queryClient.setQueryData<TaskState>(stateKey, (current) => current && ({
+        ...current,
+        sessions: current.sessions.map((item) => item.id === sessionId ? { ...item, last_seen_reply_at: confirmed } : item),
+      }))
+      queryClient.setQueryData<AgentSession>(sessionKey, (current) => (
+        current ? { ...current, last_seen_reply_at: confirmed } : current
+      ))
+    }).catch((error) => {
+      if (!cancelled) toast.error(t('errors.update_task', { error: errorMessage(error) }))
+    })
+    return () => {
+      cancelled = true
+      noteSelectedSession(null)
+    }
+  }, [
+    client,
+    config,
+    hydratedSelected?.last_reply_at,
+    hydratedSelected?.last_seen_reply_at,
+    listedOpen?.last_reply_at,
+    listedOpen?.last_seen_reply_at,
+    queryClient,
+    search.session,
+    t,
+  ])
+
   const composerDraftsReady = Boolean(config && composerDraftAddress === config.address)
   if (!taskState.data || !composerDraftsReady) {
     const startupError = taskState.error ?? loadedComposerDrafts.error
@@ -1029,6 +1083,8 @@ export function PaduApp() {
 
   async function renameSession(sessionId: string, title: string) {
     if (!client || !config) throw new Error(t('errors.daemon_disconnected'))
+    const trimmed = title.trim()
+    if (!trimmed) return
     const stateKey = daemonKeys.taskState(config.address)
     const sessionKey = daemonKeys.session(config.address, sessionId)
     const previousState = queryClient.getQueryData<TaskState>(stateKey)
@@ -1038,16 +1094,23 @@ export function PaduApp() {
     queryClient.setQueryData<TaskState>(stateKey, (currentState) => currentState && ({
       ...currentState,
       sessions: currentState.sessions.map((session) => session.id === sessionId
-        ? { ...session, title, updated_at: updatedAt }
+        ? { ...session, title: trimmed, updated_at: updatedAt }
         : session),
     }))
     queryClient.setQueryData<AgentSession>(sessionKey, (session) => session
-      ? { ...session, title, updated_at: updatedAt }
+      ? { ...session, title: trimmed, updated_at: updatedAt }
       : session)
     try {
-      const hydrated = await hydrateSession(client, sessionId)
-      if (!hydrated) throw new Error(t('errors.task_not_found'))
-      await saveSession({ ...hydrated, title, updated_at: updatedAt })
+      const updated = await renameSessionApi(client, sessionId, trimmed)
+      queryClient.setQueryData<TaskState>(stateKey, (currentState) => currentState && ({
+        ...currentState,
+        sessions: currentState.sessions.map((session) => session.id === sessionId
+          ? { ...session, title: updated.title, updated_at: updated.updated_at }
+          : session),
+      }))
+      queryClient.setQueryData<AgentSession>(sessionKey, (session) => session
+        ? { ...session, title: updated.title, updated_at: updated.updated_at }
+        : session)
     } catch (error) {
       if (previousSummary) {
         queryClient.setQueryData<TaskState>(stateKey, (currentState) => currentState && ({
@@ -1754,7 +1817,7 @@ function readSidebarWidth(): number {
   const raw = window.localStorage.getItem('padu.sidebarWidth')
   if (raw === null) return DEFAULT_SIDEBAR_WIDTH
   const stored = Number(raw)
-  return Number.isFinite(stored) ? Math.min(420, Math.max(180, stored)) : DEFAULT_SIDEBAR_WIDTH
+  return Number.isFinite(stored) ? Math.min(560, Math.max(180, stored)) : DEFAULT_SIDEBAR_WIDTH
 }
 
 function readSidebarVisible(): boolean {

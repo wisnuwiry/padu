@@ -889,6 +889,13 @@ impl Padu {
             },
         );
 
+        let fold_work = self.state.fold_transcript_work;
+        let weak_fold = cx.entity().downgrade();
+        let fold_toggle =
+            Switch::new("fold-transcript-work-toggle", fold_work).on_toggle(move |fold, _, cx| {
+                let _ = weak_fold.update(cx, |this, cx| this.set_fold_transcript_work(fold, cx));
+            });
+
         let selected_chat_content_width_percent = self.state.chat_content_width_percent;
         let weak_chat_width = cx.entity().downgrade();
         let chat_content_width_slider = setting_slider(
@@ -1125,6 +1132,13 @@ impl Padu {
                     )
                     .child(chat_paragraph_spacing_slider),
             )
+            .child(div().mx(sp(20.0)).h(sp(1.0)).bg(theme.border))
+            .child(code_setting_row(
+                tr!("settings.fold_transcript_work"),
+                tr!("settings.fold_transcript_work_description"),
+                fold_toggle.into_any_element(),
+                theme,
+            ))
             .into_any_element();
 
         div()
@@ -1136,6 +1150,22 @@ impl Padu {
             .child(render_sidebar_section(self, theme, cx))
             .child(render_background_section(self, theme, cx))
             .into_any_element()
+    }
+
+    fn set_fold_transcript_work(&mut self, fold: bool, cx: &mut Context<Self>) {
+        if self.state.fold_transcript_work == fold {
+            return;
+        }
+        let previous = self
+            .state
+            .selected_session
+            .and_then(|session_id| self.snapshot_selected_transcript_rows(session_id));
+        self.state.fold_transcript_work = fold;
+        self.save();
+        if let Some(previous) = previous {
+            self.splice_transcript_rows_after_visibility_change(&previous);
+        }
+        cx.notify();
     }
 
     fn set_sidebar_show_provider(&mut self, show: bool, cx: &mut Context<Self>) {

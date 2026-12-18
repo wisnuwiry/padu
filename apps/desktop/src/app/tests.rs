@@ -10,19 +10,20 @@ use super::{
     NAVIGATION_RAIL_TICK_HEIGHT, NAVIGATION_RAIL_TURN_HEIGHT, PendingUserInput, SessionNavigation,
     StreamDeltaKind, TranscriptRowKind::*, active_navigation_turn_index,
     append_text_delta_to_session, assistant_response_footer, assistant_response_footer_index,
-    assistant_response_footer_time, clamp_window_bounds_to_display, compact_driver_error,
-    compute_default_window_bounds, disclosure_leading_space, fenced_code, fitted_file_tree_width,
-    fitted_panel_widths, folded_transcript_row_kinds, format_worked_duration,
-    format_working_elapsed, maintain_transcript_anchor, message_opens_turn,
-    message_starts_followup_turn, navigation_preview_snippet, navigation_rail_fade_visibility,
-    navigation_rail_height, navigation_rail_scale, paused_toast_duration, pop_stream_batch,
-    push_transcript_activity, response_footer_message_index, response_row_turn_id,
-    session_accepts_turn_output, session_is_reapable, should_refresh_branch_after_activity,
-    should_show_navigation_rail, should_show_scroll_to_bottom, shows_working_indicator,
-    task_id_from_notification_tag, task_notification_tag, transcript_anchor_end_space,
-    transcript_navigation_turns, transcript_rests_at_tail, transcript_row_kinds,
-    transcript_row_splice, transcript_rows_fingerprint, widened_panel_width_for_file_editor,
-    widened_panel_width_for_review,
+    assistant_response_footer_time, assistant_response_footer_with, clamp_window_bounds_to_display,
+    compact_driver_error, compute_default_window_bounds, disclosure_leading_space, fenced_code,
+    fitted_file_tree_width, fitted_panel_widths, folded_transcript_row_kinds,
+    folded_transcript_row_kinds_with, format_worked_duration, format_working_elapsed,
+    maintain_transcript_anchor, message_opens_turn, message_starts_followup_turn,
+    navigation_preview_snippet, navigation_rail_fade_visibility, navigation_rail_height,
+    navigation_rail_scale, paused_toast_duration, pop_stream_batch, push_transcript_activity,
+    response_footer_message_index, response_row_turn_id, session_accepts_turn_output,
+    session_is_reapable, should_refresh_branch_after_activity, should_show_navigation_rail,
+    should_show_scroll_to_bottom, shows_working_indicator, task_id_from_notification_tag,
+    task_notification_tag, transcript_anchor_end_space, transcript_navigation_turns,
+    transcript_rests_at_tail, transcript_row_kinds, transcript_row_splice,
+    transcript_rows_fingerprint, transcript_rows_fingerprint_with,
+    widened_panel_width_for_file_editor, widened_panel_width_for_review,
 };
 use crate::git_branch::BranchEntry;
 use crate::model::{
@@ -1488,10 +1489,8 @@ fn a_settled_turn_folds_all_of_its_work_above_the_answer() {
     session.push_message(MessageRole::Assistant, "Done. The change is ready.");
     session.finish_active_turn(TurnStatus::Completed);
 
-    // The summary opens the turn and everything the agent did before its
-    // answer sits behind it — reasoning, tool activity and interim commentary
-    // alike. A divider between two pieces of work would read as a cut-off
-    // response.
+    // The summary opens the turn. Reasoning, tool activity, and the interim
+    // commentary all sit behind it.
     assert_eq!(
         folded_transcript_row_kinds(&session, &HashSet::new()),
         vec![
@@ -1619,8 +1618,7 @@ fn assistant_response_footer_is_owned_by_the_terminal_part_and_copies_the_visibl
     assert_eq!(assistant_response_footer_index(&session, 1), Some(3));
     assert_eq!(assistant_response_footer_index(&session, 3), Some(3));
     assert_eq!(assistant_response_footer(&session, 1), None);
-    // The interim commentary hides behind the "Worked for X" fold, so copying
-    // the message must skip it and combine only the trailing answer parts.
+    // Interim commentary hides behind the fold, so copying skips it.
     assert_eq!(
         assistant_response_footer(&session, 3).as_deref(),
         Some("First half of the answer.\n\nSecond half of the answer.")
@@ -1686,6 +1684,61 @@ fn assistant_response_footer_treats_a_blank_part_as_work() {
     assert_eq!(
         assistant_response_footer(&session, 3).as_deref(),
         Some("Final text part.")
+    );
+}
+
+/// Turning the appearance setting off drops the turn fold. Thoughts, commands,
+/// and interim text stay in order, and copying includes every visible part.
+#[test]
+fn unfolded_work_keeps_interim_text_and_activity_in_order() {
+    let mut session = AgentSession::new(Uuid::new_v4(), ProviderKind::Codex);
+    let turn_id = session.begin_turn("Build it");
+    session.transcript_blocks.push(TranscriptBlock {
+        after_message: 1,
+        turn_id: Some(turn_id),
+        activities: vec![ActivityItem::from_reasoning(
+            ReasoningBlock {
+                content: "Looking around".into(),
+                started_at_ms: 1_000,
+                finished_at_ms: 2_000,
+            },
+            true,
+        )],
+    });
+    session.push_message(MessageRole::Assistant, "Interim commentary.");
+    session.transcript_blocks.push(TranscriptBlock {
+        after_message: 2,
+        turn_id: Some(turn_id),
+        activities: vec![ActivityItem::new(
+            None,
+            ActivityKind::Command,
+            "Ran tests",
+            None,
+            true,
+        )],
+    });
+    session.push_message(MessageRole::Assistant, "Done. The change is ready.");
+    session.finish_active_turn(TurnStatus::Completed);
+
+    assert_eq!(
+        folded_transcript_row_kinds_with(&session, &HashSet::new(), false),
+        vec![
+            Message(0),
+            TurnBlock(0),
+            Message(1),
+            TurnBlock(1),
+            Message(2),
+            ResponseFooter(turn_id, 2),
+        ]
+    );
+    assert_eq!(
+        assistant_response_footer_with(&session, 2, false).as_deref(),
+        Some("Interim commentary.\n\nDone. The change is ready.")
+    );
+    assert_ne!(
+        transcript_rows_fingerprint_with(&session, &HashSet::new(), false),
+        transcript_rows_fingerprint(&session, &HashSet::new()),
+        "turning the fold off has to move the row fingerprint, or the list stays cached"
     );
 }
 
@@ -2271,4 +2324,72 @@ fn the_rail_draws_only_installed_providers_the_settings_left_on() {
         Some(ProviderKind::Claude),
         ProviderKind::Claude
     ));
+}
+
+#[test]
+fn cold_session_eviction_never_evicts_pending_activation_or_counts_unstarted_drafts() {
+    use super::sessions::cold_session_eviction_indices;
+    use std::collections::HashMap;
+
+    let project_id = Uuid::new_v4();
+    let make_started = |prompt: &str| {
+        let mut session = AgentSession::new(project_id, ProviderKind::Cursor);
+        session.begin_turn(prompt);
+        session.finish_active_turn(TurnStatus::Completed);
+        session
+    };
+
+    // Unstarted drafts have no transcript data and must not consume the
+    // hydrated budget.
+    let draft_a = AgentSession::new(project_id, ProviderKind::Cursor);
+    let draft_b = AgentSession::new(project_id, ProviderKind::Cursor);
+    let draft_c = AgentSession::new(project_id, ProviderKind::Cursor);
+    let draft_d = AgentSession::new(project_id, ProviderKind::Cursor);
+    let idle_started = make_started("older idle task");
+    let target = make_started("newly clicked task");
+    let target_id = target.id;
+
+    let sessions = vec![
+        draft_a,
+        draft_b,
+        draft_c,
+        draft_d,
+        idle_started.clone(),
+        target.clone(),
+    ];
+    let mut lru = HashMap::new();
+    lru.insert(idle_started.id, 1);
+    lru.insert(target_id, 2);
+
+    // Only 2 started sessions are hydrated, well under keep_limit = 4 even
+    // with 4 unstarted drafts in memory.
+    let evicted = cold_session_eviction_indices(&sessions, 4, &lru, |_| false);
+    assert!(evicted.is_empty());
+
+    // Even when 4 other started sessions are already pinned (busy/selected),
+    // pinning the pending activation target keeps it hydrated while evicting
+    // colder unpinned sessions.
+    let pinned_1 = make_started("working 1");
+    let pinned_2 = make_started("working 2");
+    let pinned_3 = make_started("working 3");
+    let pinned_4 = make_started("selected");
+    let pinned_ids = HashSet::from([
+        pinned_1.id,
+        pinned_2.id,
+        pinned_3.id,
+        pinned_4.id,
+        target_id,
+    ]);
+    let busy_sessions = vec![
+        pinned_1,
+        pinned_2,
+        pinned_3,
+        pinned_4,
+        idle_started.clone(),
+        target,
+    ];
+    let evicted =
+        cold_session_eviction_indices(&busy_sessions, 4, &lru, |s| pinned_ids.contains(&s.id));
+    assert_eq!(evicted.len(), 1);
+    assert_eq!(evicted[0].1, idle_started.id);
 }

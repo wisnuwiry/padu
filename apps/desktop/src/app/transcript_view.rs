@@ -2105,8 +2105,10 @@ impl Padu {
         Some(card.into_any_element())
     }
 
-    /// Settled reasoning, tool activity, and interim assistant commentary are
-    /// folded into a compact divider while the terminal response stays visible.
+    /// Settled reasoning, tool activity, and interim assistant commentary fold
+    /// into a compact divider while the terminal response stays visible.
+    /// The appearance setting can leave that work expanded, in which case this
+    /// row is not built.
     pub(super) fn render_turn_fold_row(
         &self,
         turn_id: Uuid,
@@ -2173,12 +2175,10 @@ impl Padu {
             "transcript.working_for",
             duration = format_working_elapsed(elapsed)
         );
-        // A live rate only after the turn has run past two seconds, and only
-        // while output is still being produced — the meter degrades to None.
+        // A cumulative average since the first streamed token, decaying
+        // through pauses until the reply ends or a tool call clears it.
         if let Some(session) = selected
-            && let Some(suffix) = self
-                .token_speed
-                .suffix(session.id, unix_time_millis(), elapsed)
+            && let Some(suffix) = self.token_speed.suffix(session.id, unix_time_millis())
         {
             label.push_str(&suffix);
         }

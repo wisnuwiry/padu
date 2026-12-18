@@ -31,10 +31,11 @@ impl Padu {
     /// already cached. The fingerprint is one allocation-free linear pass, so a
     /// settled transcript now costs a scan instead of a fold.
     pub(super) fn refresh_transcript_row_kinds(&self) -> usize {
+        let fold_work = self.state.fold_transcript_work;
         let fingerprint = self
             .selected_session()
             .map_or(EMPTY_TRANSCRIPT_FINGERPRINT, |session| {
-                transcript_rows_fingerprint(session, &self.expanded_turns)
+                transcript_rows_fingerprint_with(session, &self.expanded_turns, fold_work)
             });
         if self.transcript_row_kinds_fingerprint.get() != Some(fingerprint) {
             let next_kinds = self.selected_transcript_row_kinds();
@@ -45,8 +46,9 @@ impl Padu {
     }
 
     pub(super) fn selected_transcript_row_kinds(&self) -> Vec<TranscriptRowKind> {
+        let fold_work = self.state.fold_transcript_work;
         self.selected_session().map_or_else(Vec::new, |session| {
-            folded_transcript_row_kinds(session, &self.expanded_turns)
+            folded_transcript_row_kinds_with(session, &self.expanded_turns, fold_work)
         })
     }
 
@@ -73,9 +75,11 @@ impl Padu {
         if let Some(cached) = self.assistant_footer_cache.borrow().get(&message_index) {
             return cached.clone();
         }
+        let fold_work = self.state.fold_transcript_work;
         let value = self.selected_session().map_or((None, None), |session| {
             (
-                assistant_response_footer(session, message_index).map(SharedString::from),
+                assistant_response_footer_with(session, message_index, fold_work)
+                    .map(SharedString::from),
                 assistant_response_footer_time(session, message_index),
             )
         });
@@ -91,7 +95,7 @@ impl Padu {
     /// `render_transcript` needs this every frame, and extracting prompt and
     /// response snippets for every turn of a long session is far too much to
     /// redo per frame. Every input the extraction reads is settled under an
-    /// unchanged [`transcript_rows_fingerprint`]: prompts are immutable once
+    /// unchanged [`transcript_rows_fingerprint_with`]: prompts are immutable once
     /// sent, a response snippet is read only after its turn stopped running,
     /// and completions, rewinds, and refolds all move the fingerprint.
     pub(super) fn navigation_turns(&self) -> Rc<Vec<TranscriptNavigationTurn>> {
@@ -622,15 +626,26 @@ pub(super) fn assistant_response_footer_index(
     })
 }
 
-/// The copy content for the response footer: the turn's *visible* answer.
-///
-/// Everything before the trailing run of text parts hides behind the turn's
-/// "Worked for X" fold, and copying must match what the transcript presents
-/// as the message — interim commentary the fold hides stays out, even while
-/// the fold is expanded for inspection.
+/// The copy content for the response footer when work is folded: the trailing
+/// answer only. Interim text the fold hides stays out, even while that fold
+/// is expanded for inspection.
+#[cfg(test)]
 pub(super) fn assistant_response_footer(
     session: &AgentSession,
     message_index: usize,
+) -> Option<String> {
+    assistant_response_footer_with(session, message_index, true)
+}
+
+/// Copy content for the response footer.
+///
+/// With folding on, this is the trailing run of assistant text. With folding
+/// off, every non-empty assistant part is on screen, so the copy joins them
+/// in transcript order. A blank part stays out either way.
+pub(super) fn assistant_response_footer_with(
+    session: &AgentSession,
+    message_index: usize,
+    fold_work: bool,
 ) -> Option<String> {
     if assistant_response_footer_index(session, message_index) != Some(message_index) {
         return None;
@@ -640,8 +655,13 @@ pub(super) fn assistant_response_footer(
         return Some(message.content.clone());
     };
     let rows = turn_rows(session, turn_id);
+    let visible = if fold_work {
+        &rows[turn_answer_start(session, &rows)..]
+    } else {
+        rows.as_slice()
+    };
     Some(
-        rows[turn_answer_start(session, &rows)..]
+        visible
             .iter()
             .filter_map(|row| match *row {
                 TranscriptRowKind::Message(index) => session.messages.get(index),
@@ -830,17 +850,26 @@ pub(super) fn transcript_row_kinds(
     rows
 }
 
-/// Fingerprint of every field [`folded_transcript_row_kinds`] reads, so a frame
-/// can tell a settled transcript from a changed one without refolding it.
+#[cfg(test)]
+pub(super) fn transcript_rows_fingerprint(
+    session: &AgentSession,
+    expanded_turns: &HashSet<Uuid>,
+) -> u64 {
+    transcript_rows_fingerprint_with(session, expanded_turns, true)
+}
+
+/// Fingerprint of every field [`folded_transcript_row_kinds_with`] reads, so a
+/// frame can tell a settled transcript from a changed one without refolding it.
 ///
 /// Keep this in step with that function and with [`row_turn_id`]. A field they
 /// consult but this one misses leaves the cached rows stale, and stale rows
 /// fall back to `Message(n)` — silently dropping every reasoning block and tool
 /// activity from the transcript. Cheap mixing, not a real hash: this runs on
 /// the frame path, and the values it folds in are already well distributed.
-pub(super) fn transcript_rows_fingerprint(
+pub(super) fn transcript_rows_fingerprint_with(
     session: &AgentSession,
     expanded_turns: &HashSet<Uuid>,
+    fold_work: bool,
 ) -> u64 {
     let mut hash = mix_uuid(EMPTY_TRANSCRIPT_FINGERPRINT, session.id);
 
@@ -848,9 +877,10 @@ pub(super) fn transcript_rows_fingerprint(
     for message in &session.messages {
         hash = mix(hash, message.role as u64);
         hash = mix_turn_id(hash, message.turn_id);
-        // The fold counts a blank text part as work, so a part crossing that
-        // line moves rows. `trim` stops at the first non-space character, so
-        // this stays a per-message constant on the frame path.
+        // A blank part is not answer text, so it moves the trailing-answer
+        // boundary and, with it, which tool rows the fold hides. `trim` stops
+        // at the first non-space character, so this stays a per-message
+        // constant on the frame path.
         hash = mix(hash, message.content.trim().is_empty() as u64);
     }
 
@@ -879,6 +909,8 @@ pub(super) fn transcript_rows_fingerprint(
     let expanded = expanded_turns.iter().fold(0u64, |combined, turn_id| {
         combined.wrapping_add(mix_uuid(EMPTY_TRANSCRIPT_FINGERPRINT, *turn_id))
     });
+    // The appearance toggle decides whether the turn fold exists at all.
+    hash = mix(hash, u64::from(fold_work));
     mix(mix(hash, expanded_turns.len() as u64), expanded)
 }
 
@@ -904,21 +936,29 @@ fn mix_turn_id(hash: u64, turn_id: Option<Uuid>) -> u64 {
     }
 }
 
-/// A settled turn presents its answer — the trailing run of assistant text —
-/// under a single work summary row standing in for everything that came
-/// before it: reasoning, tool activity and interim commentary alike.
-///
-/// That summary belongs at the *top* of the turn, where the work began. It
-/// used to be anchored at the first row it hid, which left it stranded mid-turn
-/// whenever the agent thought before it spoke — a divider reading "Worked for
-/// 19 seconds" with more work listed below it, as if the response had been cut
-/// in half. Expanding it restores the turn's full order in place.
-///
-/// Every field this reads is fingerprinted by [`transcript_rows_fingerprint`]
-/// so frames can skip the fold; consult a new one and that must learn it too.
+#[cfg(test)]
 pub(super) fn folded_transcript_row_kinds(
     session: &AgentSession,
     expanded_turns: &HashSet<Uuid>,
+) -> Vec<TranscriptRowKind> {
+    folded_transcript_row_kinds_with(session, expanded_turns, true)
+}
+
+/// A settled turn presents its answer — the trailing run of assistant text —
+/// under a single work summary standing in for everything before it:
+/// reasoning, tool activity, and interim commentary.
+///
+/// That summary sits at the top of the hidden work. Expanding it restores the
+/// turn's order in place. Passing `fold_work = false` skips the summary:
+/// activity groups still render as their own rows, and no "Worked for"
+/// divider is inserted.
+///
+/// Every field this reads is fingerprinted by [`transcript_rows_fingerprint_with`]
+/// so frames can skip the fold; consult a new one and that must learn it too.
+pub(super) fn folded_transcript_row_kinds_with(
+    session: &AgentSession,
+    expanded_turns: &HashSet<Uuid>,
+    fold_work: bool,
 ) -> Vec<TranscriptRowKind> {
     let anchors = session
         .transcript_blocks
@@ -937,6 +977,9 @@ pub(super) fn folded_transcript_row_kinds(
         let turn_rows = turn_rows(session, turn.id);
         if let Some(message_index) = response_footer_message_index_from_rows(session, &turn_rows) {
             response_footers.insert(turn.id, message_index);
+        }
+        if !fold_work {
+            continue;
         }
         let hidden = &turn_rows[..turn_answer_start(session, &turn_rows)];
         let Some(anchor) = hidden.first().copied() else {
@@ -1040,7 +1083,8 @@ pub(super) fn folded_transcript_row_kinds(
 /// so it is not one of the turn's rows.
 ///
 /// Both the fold and the response footer's copy content derive from this, so
-/// what gets copied is by construction what the fold leaves visible.
+/// what gets copied is the text the fold leaves visible. With folding off,
+/// that is every non-empty assistant part.
 fn turn_rows(session: &AgentSession, turn_id: Uuid) -> Vec<TranscriptRowKind> {
     let message_count = session.messages.len();
     // A block with (clamped) anchor `n` renders before message `n`, and blocks
@@ -1098,14 +1142,27 @@ fn response_footer_message_index_from_rows(
 }
 
 /// Where the turn's answer begins within its own rows: the trailing run of
-/// assistant text parts. Everything before that is work and folds.
+/// assistant text. When work is folded, everything before this index hides.
 ///
-/// A blank part renders nothing, so it counts as work rather than extending the
-/// run backwards over the reasoning and tool calls between it and the answer.
-/// A turn that produced no text at all — interrupted, or pure tool output — has
-/// no answer, and all of it folds.
+/// A blank part renders nothing, so it counts as work rather than extending
+/// the run backwards over the reasoning and tool calls between it and the
+/// answer. A turn that produced no text at all — interrupted, or pure tool
+/// output — has no answer, and the index is past the last row.
 fn turn_answer_start(session: &AgentSession, turn_rows: &[TranscriptRowKind]) -> usize {
-    let is_answer_text = |row: &TranscriptRowKind| match *row {
+    let Some(last_text) = turn_rows
+        .iter()
+        .rposition(|row| row_is_answer_text(session, *row))
+    else {
+        return turn_rows.len();
+    };
+    turn_rows[..last_text]
+        .iter()
+        .rposition(|row| !row_is_answer_text(session, *row))
+        .map_or(0, |index| index + 1)
+}
+
+fn row_is_answer_text(session: &AgentSession, row: TranscriptRowKind) -> bool {
+    match row {
         TranscriptRowKind::Message(message_index) => session
             .messages
             .get(message_index)
@@ -1114,14 +1171,7 @@ fn turn_answer_start(session: &AgentSession, turn_rows: &[TranscriptRowKind]) ->
         | TranscriptRowKind::TurnFold(_)
         | TranscriptRowKind::ResponseFooter(_, _)
         | TranscriptRowKind::ChangedFiles(_) => false,
-    };
-    let Some(last_text) = turn_rows.iter().rposition(is_answer_text) else {
-        return turn_rows.len();
-    };
-    turn_rows[..last_text]
-        .iter()
-        .rposition(|row| !is_answer_text(row))
-        .map_or(0, |index| index + 1)
+    }
 }
 
 fn row_turn_id(session: &AgentSession, row: TranscriptRowKind) -> Option<Uuid> {

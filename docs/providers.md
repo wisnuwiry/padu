@@ -693,6 +693,15 @@ Everything outside `session/update` on that channel is agent-private control
 traffic (Grok emits a stream of `_x.ai/*` notifications) and never reaches the
 transcript.
 
+**Cursor never emits `usage_update`.** Its checkpoints still record context
+occupancy in the private session store, so
+[cursor_session.rs](../crates/padu-core/src/cursor_session.rs) reads
+`token_details` (`used_tokens` / `max_tokens`) from
+`~/.cursor/acp-sessions/<session-id>/store.db`. The Cursor driver publishes
+`UsageUpdated` once when the session connects and polls the store while a turn
+is running; a missing or changed private layout degrades to no gauge instead of
+failing the turn.
+
 Fx emits its context-limit and skill-discovery diagnostics as ordinary
 `agent_message_chunk` updates before the model starts. Their reserved
 `[context]` and `skill discovery warning:` prefixes are provider notices rather

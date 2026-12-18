@@ -5,6 +5,7 @@ import { MarkdownView } from '@/components/markdown-view'
 import { PaduIcon } from '@/components/padu-icon'
 import {
   CODE_WORD_WRAP_KEY,
+  FOLD_TRANSCRIPT_WORK_KEY,
   COLOR_SCHEME_IDS,
   COLOR_SCHEME_KEY,
   applyColorSchemeChoice,
@@ -34,6 +35,7 @@ export function AppearanceSettings() {
   const { language, locale, setLanguage, t } = useI18n()
   const [showProvider, setShowProvider] = useStoredBoolean('padu.sidebar_show_provider', true)
   const [wordWrap, setWordWrap] = useStoredBoolean(CODE_WORD_WRAP_KEY, true)
+  const [foldWork, setFoldWork] = useStoredBoolean(FOLD_TRANSCRIPT_WORK_KEY, true)
   const [theme, setTheme] = useState<ThemeChoice>(() => typeof window === 'undefined'
     ? 'system'
     : readThemeChoice(window.localStorage))
@@ -159,6 +161,19 @@ export function AppearanceSettings() {
           checked={wordWrap}
           label={t('settings.code_word_wrap')}
           onChange={setWordWrap}
+        />
+      </div>
+    </section>
+    <section className="mt-[15px] w-full rounded-[13px] bg-[var(--raised)] px-5 py-4">
+      <div className="flex min-h-[60px] items-center justify-between gap-6">
+        <SettingText
+          title={t('settings.fold_transcript_work')}
+          description={t('settings.fold_transcript_work_description')}
+        />
+        <Toggle
+          checked={foldWork}
+          label={t('settings.fold_transcript_work')}
+          onChange={setFoldWork}
         />
       </div>
     </section>

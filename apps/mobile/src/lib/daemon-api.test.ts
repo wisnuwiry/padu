@@ -1,7 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import type { PaduClient } from '@padu/client';
 
-import { browseDaemonDirectory, createProject, persistProject } from './daemon-api';
+import {
+  browseDaemonDirectory,
+  createProject,
+  markSessionSeen,
+  persistProject,
+  renameDaemonSession,
+  setSessionArchived,
+  setSessionPinned,
+} from './daemon-api';
 
 describe('mobile daemon API', () => {
   test('browses a directory on the remote host', async () => {
@@ -65,5 +73,27 @@ describe('mobile daemon API', () => {
       liveSessionIds: ['live'],
       sessions: [],
     });
+  });
+
+  test('routes pin, archive, and rename metadata edits through daemon commands', async () => {
+    const commands: Array<{ command: unknown; sessionId?: string }> = [];
+    const client = {
+      request: async (command: unknown, sessionId?: string) => {
+        commands.push({ command, sessionId });
+        return { type: 'sessionMetadataUpdated', session: { id: sessionId, title: 'Renamed' } };
+      },
+    } as unknown as PaduClient;
+
+    await setSessionPinned(client, 'session-1', true);
+    await setSessionArchived(client, 'session-1', false);
+    await renameDaemonSession(client, 'session-1', 'Renamed');
+    await markSessionSeen(client, 'session-1');
+
+    expect(commands).toEqual([
+      { command: { type: 'setSessionPinned', pinned: true }, sessionId: 'session-1' },
+      { command: { type: 'setSessionArchived', archived: false }, sessionId: 'session-1' },
+      { command: { type: 'renameSession', title: 'Renamed' }, sessionId: 'session-1' },
+      { command: { type: 'markSessionSeen' }, sessionId: 'session-1' },
+    ]);
   });
 });

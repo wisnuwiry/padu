@@ -432,6 +432,8 @@ settings.chat_line_height: チャットの行間
 settings.chat_line_height_description: メッセージ本文の行間をフォントサイズの倍数で指定します
 settings.chat_paragraph_spacing: 段落の間隔
 settings.chat_paragraph_spacing_description: メッセージ内の段落とブロックの間の縦方向の間隔
+settings.fold_transcript_work: 途中の作業を折りたたむ
+settings.fold_transcript_work_description: 思考、コマンド、その間に書かれた本文を「作業時間」にまとめます。オフにすると、その内容は元の順で展開されます。
 settings.code_word_wrap: 折り返し
 settings.code_word_wrap_description: 横スクロールせずに長い行を折り返します
 settings.theme_system: システム
@@ -581,6 +583,15 @@ sidebar.options: サイドバーオプション
 sidebar.grouping: グループ化
 sidebar.grouping_project: プロジェクト
 sidebar.grouping_updated: 更新日
+sidebar.grouping_status: 状態
+sidebar.status_needs_you: 要対応
+sidebar.status_running: 進行中
+sidebar.status_unread: 未確認
+sidebar.status_reviewed: 確認済み
+sidebar.preview_lines: プレビュー行数
+sidebar.preview_lines_n: "%{count}行"
+sidebar.preview_you: 自分：
+sidebar.preview_agent: AI：
 sidebar.ordering: 並び順
 sidebar.ordering_newest: 新しい順
 sidebar.ordering_oldest: 古い順
@@ -1570,6 +1581,22 @@ usage.resets_in_minutes: "%{count} 分後にリセット"
 usage.resets_in_hours: "%{count} 時間後にリセット"
 usage.resets_in_hours_minutes: "%{hours} 時間 %{minutes} 分後にリセット"
 usage.resets_date: "%{date} にリセット"
+usage.included_quota: プラン内
+usage.auto_bucket: Auto
+usage.api_bucket: API
+usage.quota_remaining: 残り %{percent}
+usage.quota_auto: Auto %{percent}
+usage.quota_api: API %{percent}
+usage.quota_refresh: 使用量を更新
+usage.quota_resets_short: "%{when} にリセット"
+usage.quota_cached: キャッシュ
+usage.quota_unavailable: このプランは使用量を返しません
+usage.quota_no_included: プラン内の使用量データがありません
+usage.quota_on_demand_remaining: オンデマンド残り %{remaining} / %{limit}
+usage.quota_on_demand_unlimited_used: オンデマンド %{used} 使用（個人上限なし）
+usage.quota_on_demand_unlimited: オンデマンドに個人上限はありません
+usage.quota_on_demand_disabled_used: オンデマンド停止（%{used} 使用）
+usage.quota_on_demand_disabled: オンデマンドは停止中です
 
 usage_error.signin_cannot_read: "%{provider} のログイン情報では使用量を取得できません（HTTP %{status}）。%{provider} でタスクを 1 回実行すると更新されます"
 usage_error.rate_limited: 使用量 API は現在レート制限されています
@@ -1588,6 +1615,8 @@ usage_error.start_grok_reader: Grok のプローブリーダーを起動でき�
 usage_error.grok_billing_timeout: Grok は時間内に課金リクエストへ応答しませんでした
 usage_error.grok_answered: "Grok からの応答：%{error}"
 usage_error.grok_no_billing_data: Grok から課金データが返されませんでした。`grok` を実行してログインしてください
+usage_error.cursor_not_signed_in: Cursor にログインしていません。`cursor-agent login` を実行してください
+usage_error.cursor_auth_rejected: Cursor のログインが拒否されました（HTTP %{status}）
 usage_error.claude_credentials_missing: キーチェーンにも ~/.claude にも Claude Code の認証情報がありません
 usage_error.run_security: /usr/bin/security を実行できませんでした
 usage_error.keychain_item_missing: キーチェーンに %{service} の項目がありません

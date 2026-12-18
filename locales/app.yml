@@ -987,6 +987,10 @@ settings.chat_paragraph_spacing:
   en: Paragraph spacing
 settings.chat_paragraph_spacing_description:
   en: Vertical gap between paragraphs and blocks inside messages
+settings.fold_transcript_work:
+  en: Fold the work in progress
+settings.fold_transcript_work_description:
+  en: Fold thoughts, commands, and text written between them into "Worked for". When off, that work stays in order.
 settings.code_word_wrap:
   en: Word wrap
 settings.code_word_wrap_description:
@@ -1276,6 +1280,24 @@ sidebar.grouping_project:
   en: Project
 sidebar.grouping_updated:
   en: Updated
+sidebar.grouping_status:
+  en: Status
+sidebar.status_needs_you:
+  en: Needs you
+sidebar.status_running:
+  en: In progress
+sidebar.status_unread:
+  en: To review
+sidebar.status_reviewed:
+  en: Reviewed
+sidebar.preview_lines:
+  en: Preview lines
+sidebar.preview_lines_n:
+  en: "%{count} lines"
+sidebar.preview_you:
+  en: "You:"
+sidebar.preview_agent:
+  en: "AI:"
 sidebar.ordering:
   en: Ordering
 sidebar.ordering_newest:
@@ -3237,6 +3259,38 @@ usage.resets_in_hours_minutes:
   en: Resets in %{hours} hr %{minutes} min
 usage.resets_date:
   en: Resets %{date}
+usage.included_quota:
+  en: Included
+usage.auto_bucket:
+  en: Auto
+usage.api_bucket:
+  en: API
+usage.quota_remaining:
+  en: "%{percent} left"
+usage.quota_auto:
+  en: Auto %{percent}
+usage.quota_api:
+  en: API %{percent}
+usage.quota_refresh:
+  en: Refresh quota
+usage.quota_resets_short:
+  en: Resets %{when}
+usage.quota_cached:
+  en: Cached
+usage.quota_unavailable:
+  en: This plan doesn't report quota
+usage.quota_no_included:
+  en: No included quota reported
+usage.quota_on_demand_remaining:
+  en: On-demand %{remaining} left / %{limit}
+usage.quota_on_demand_unlimited_used:
+  en: On-demand %{used} used (no personal cap)
+usage.quota_on_demand_unlimited:
+  en: On-demand has no personal cap
+usage.quota_on_demand_disabled_used:
+  en: On-demand off (%{used} used)
+usage.quota_on_demand_disabled:
+  en: On-demand is off
 
 usage_error.signin_cannot_read:
   en: "%{provider} sign-in can't read usage (HTTP %{status}). Running a %{provider} turn refreshes it"
@@ -3272,6 +3326,10 @@ usage_error.grok_answered:
   en: "Grok answered: %{error}"
 usage_error.grok_no_billing_data:
   en: Grok reported no billing data; run `grok` to sign in
+usage_error.cursor_not_signed_in:
+  en: Cursor is not signed in; run `cursor-agent login`
+usage_error.cursor_auth_rejected:
+  en: Cursor sign-in was rejected (HTTP %{status})
 usage_error.claude_credentials_missing:
   en: No Claude Code credentials in the keychain or ~/.claude
 usage_error.run_security:

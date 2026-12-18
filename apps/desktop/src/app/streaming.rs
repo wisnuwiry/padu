@@ -96,6 +96,9 @@ impl Padu {
         runtime: &mut SessionRuntime,
         item: ActivityItem,
     ) {
+        // A tool call ends the streaming reply; the next output starts a
+        // fresh average, matching Pi Web's per-reply rate.
+        self.token_speed.clear(session_id);
         let previous_phase = runtime.stream_phase;
         if previous_phase == Some(StreamPhase::Text) {
             self.finish_streaming_assistant(session_id);
@@ -211,7 +214,7 @@ impl Padu {
 
     /// A text/reasoning delta is the only live signal of output tokens. The
     /// estimate is recorded off the render path; the working row reads the
-    /// meter's precomputed rate on its one-second label wake.
+    /// meter's cumulative rate on its one-second label wake.
     pub(super) fn observe_token_speed_delta(&mut self, session_id: Uuid, delta: &str) {
         let turn_id = self
             .state
@@ -541,6 +544,9 @@ impl Padu {
                     .filter(|provider| usage_meter::PLAN_USAGE_PROVIDERS.contains(provider))
                 {
                     self.plan_usage_stale.insert(provider);
+                    if let Some(sibling) = usage_meter::account_quota_sibling(provider) {
+                        self.plan_usage_stale.insert(sibling);
+                    }
                 }
                 if self
                     .state
@@ -594,11 +600,6 @@ impl Padu {
                         );
                     }
                 }
-                if success && self.state.selected_session != Some(session_id) {
-                    self.unread_completed_sessions.insert(session_id);
-                } else if self.state.selected_session == Some(session_id) {
-                    self.unread_completed_sessions.remove(&session_id);
-                }
                 self.finish_active_turn_with_analytics(
                     session_id,
                     if success {
@@ -612,6 +613,11 @@ impl Padu {
                         crate::analytics::TurnOutcome::Failed
                     },
                 );
+                if self.state.selected_session == Some(session_id)
+                    && let Some(session) = self.state.session_mut(session_id)
+                {
+                    session.mark_reply_seen();
+                }
                 runtime.pending_permission = None;
                 runtime.pending_user_input = None;
                 runtime.pending_computer_approval = None;

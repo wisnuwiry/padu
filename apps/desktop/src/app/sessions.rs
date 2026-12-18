@@ -1,5 +1,41 @@
 use super::*;
 
+/// Picks the coldest evictable started sessions exceeding `keep_limit`.
+///
+/// Unstarted drafts hold no transcript data and do not count toward the
+/// hydrated-detail budget; pinned sessions count toward the budget when
+/// started, but are never evicted themselves.
+pub(super) fn cold_session_eviction_indices(
+    sessions: &[AgentSession],
+    keep_limit: usize,
+    lru: &HashMap<Uuid, u64>,
+    is_pinned: impl Fn(&AgentSession) -> bool,
+) -> Vec<(usize, Uuid)> {
+    let mut hydrated_total = 0usize;
+    let mut evictable: Vec<(u64, usize, Uuid)> = Vec::new();
+    for (index, session) in sessions.iter().enumerate() {
+        if !session.detail_loaded || !session.has_started() {
+            continue;
+        }
+        hydrated_total += 1;
+        if is_pinned(session) {
+            continue;
+        }
+        let last_used = lru.get(&session.id).copied().unwrap_or(0);
+        evictable.push((last_used, index, session.id));
+    }
+    if hydrated_total <= keep_limit || evictable.is_empty() {
+        return Vec::new();
+    }
+    evictable.sort_unstable_by_key(|(last_used, _, _)| *last_used);
+    let to_evict = hydrated_total - keep_limit;
+    evictable
+        .into_iter()
+        .take(to_evict)
+        .map(|(_, index, session_id)| (index, session_id))
+        .collect()
+}
+
 fn retain_runtime_after_cancel(provider: ProviderKind) -> bool {
     // Codex's app-server owns the Computer Use process tree, and Amp offers no
     // interrupt on its stream — stopping it means ending the process. Both
@@ -139,7 +175,6 @@ impl Padu {
                         };
                         if replaced {
                             padu.touch_session_detail_lru(session_id);
-                            padu.evict_cold_session_details(MAX_HYDRATED_SESSIONS);
                         }
                         let pending = padu
                             .pending_session_activation
@@ -153,6 +188,13 @@ impl Padu {
                             padu.reset_visible_state();
                             padu.reset_transcript_rows(padu.transcript_row_count());
                             padu.refresh_composer_sources(cx);
+                        }
+                        // Evict cold sessions only after activation updates
+                        // `selected_session`, otherwise a busy workspace can
+                        // immediately dehydrate the session that was just
+                        // fetched before `finish_session_activation` selects it.
+                        if replaced {
+                            padu.evict_cold_session_details(MAX_HYDRATED_SESSIONS);
                         }
                     }
                     Err(error) => {
@@ -171,6 +213,27 @@ impl Padu {
         .detach();
     }
 
+    fn mark_session_reply_seen(&mut self, session_id: Uuid) {
+        let changed = self
+            .state
+            .sessions
+            .iter_mut()
+            .find(|session| session.id == session_id)
+            .is_some_and(AgentSession::mark_reply_seen);
+        if !changed {
+            return;
+        }
+        self.sidebar_rows_fingerprint.set(None);
+        let response = self.daemon.client().request(
+            session_id,
+            Uuid::nil(),
+            padu_client::Command::MarkSessionSeen,
+        );
+        if let Err(error) = response {
+            self.show_toast(tr!("errors.save_local_state", error = error.to_string()));
+        }
+    }
+
     fn activate_session(&mut self, session_id: Uuid, cx: &mut Context<Self>) {
         let session_changed = self.state.selected_session != Some(session_id);
         if session_changed {
@@ -178,7 +241,7 @@ impl Padu {
             self.store_selected_right_panel_state();
         }
         self.state.selected_session = Some(session_id);
-        self.unread_completed_sessions.remove(&session_id);
+        self.mark_session_reply_seen(session_id);
         self.task_switcher.record_access(session_id);
         self.touch_session_detail_lru(session_id);
         if session_changed {
@@ -232,6 +295,7 @@ impl Padu {
             self.refresh_selected_branch_snapshot(cx);
         }
         self.refresh_composer_sources(cx);
+        self.maybe_refresh_plan_usage(cx);
         self.reset_transcript_rows(self.transcript_row_count());
         self.save();
         if self
@@ -239,6 +303,11 @@ impl Padu {
             .is_some_and(AgentSession::has_started)
         {
             self.start_runtime_attachment(session_id, cx);
+        } else if self
+            .selected_session()
+            .is_some_and(|session| !session.detail_loaded)
+        {
+            self.ensure_session_loaded(session_id, cx);
         }
         cx.notify();
     }
@@ -302,6 +371,62 @@ impl Padu {
         session.workspace = workspace;
         self.save();
         cx.notify();
+    }
+
+    pub(super) fn rename_session(
+        &mut self,
+        session_id: Uuid,
+        title: String,
+        cx: &mut Context<Self>,
+    ) {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let is_started = self
+            .state
+            .sessions
+            .iter()
+            .find(|item| item.id == session_id)
+            .is_some_and(AgentSession::has_started);
+        if !is_started {
+            if let Some(local) = self.state.session_mut(session_id)
+                && local.set_title(trimmed)
+            {
+                self.sidebar_rows_fingerprint.set(None);
+                cx.notify();
+            }
+            return;
+        }
+        let response = self.daemon.client().request(
+            session_id,
+            Uuid::nil(),
+            padu_client::Command::RenameSession {
+                title: trimmed.to_owned(),
+            },
+        );
+        match response {
+            Ok(padu_client::ResponsePayload::SessionMetadataUpdated { session }) => {
+                if let Some(local) = self
+                    .state
+                    .sessions
+                    .iter_mut()
+                    .find(|item| item.id == session_id)
+                {
+                    local.title = session.title;
+                    local.updated_at = session.updated_at;
+                }
+                self.sidebar_rows_fingerprint.set(None);
+                cx.notify();
+            }
+            Ok(_) => self.show_toast(tr!(
+                "errors.save_local_state",
+                error = "invalid daemon response"
+            )),
+            Err(error) => {
+                self.show_toast(tr!("errors.save_local_state", error = error.to_string()))
+            }
+        }
     }
 
     pub(super) fn set_session_pinned(
@@ -1036,42 +1161,44 @@ impl Padu {
             .insert(session_id, self.session_detail_tick);
     }
 
+    fn session_has_pending_checkpoint_capture(&self, session_id: Uuid) -> bool {
+        self.pending_checkpoint_captures
+            .iter()
+            .any(|capture| capture.session_id == session_id)
+            || self
+                .checkpoint_captures_in_flight
+                .iter()
+                .any(|(id, _)| *id == session_id)
+    }
+
     /// Dehydrates the coldest idle, clean, non-selected sessions back to list
     /// skeletons so multi-MB transcript histories do not accumulate unboundedly
     /// across long desktop sessions.
     pub(super) fn evict_cold_session_details(&mut self, keep_limit: usize) {
-        let mut hydrated_total = 0usize;
-        let mut evictable: Vec<(u64, usize, Uuid)> = Vec::new();
-        for (index, session) in self.state.sessions.iter().enumerate() {
-            if !session.detail_loaded {
-                continue;
-            }
-            hydrated_total += 1;
-            if Some(session.id) == self.state.selected_session
-                || session.status.is_busy()
-                || !session.has_started()
-                || self.state.is_session_dirty(session.id)
-                || self.runtimes.contains_key(&session.id)
-                || self.session_has_live_background_work(session.id)
-                || self.submission_preparations.contains(&session.id)
-                || self.response_fork_preparations.contains_key(&session.id)
-            {
-                continue;
-            }
-            let last_used = self
-                .session_detail_lru
-                .get(&session.id)
-                .copied()
-                .unwrap_or(0);
-            evictable.push((last_used, index, session.id));
-        }
-        if hydrated_total <= keep_limit || evictable.is_empty() {
+        let evictions = cold_session_eviction_indices(
+            &self.state.sessions,
+            keep_limit,
+            &self.session_detail_lru,
+            |session| {
+                Some(session.id) == self.state.selected_session
+                    || self
+                        .pending_session_activation
+                        .is_some_and(|pending| pending.session_id == session.id)
+                    || self.session_hydrations.contains(&session.id)
+                    || session.status.is_busy()
+                    || self.state.is_session_dirty(session.id)
+                    || self.runtimes.contains_key(&session.id)
+                    || self.session_has_live_background_work(session.id)
+                    || self.session_has_pending_checkpoint_capture(session.id)
+                    || self.submission_preparations.contains(&session.id)
+                    || self.response_fork_preparations.contains_key(&session.id)
+            },
+        );
+        if evictions.is_empty() {
             return;
         }
-        evictable.sort_unstable_by_key(|(last_used, _, _)| *last_used);
-        let to_evict = hydrated_total - keep_limit;
         let mut message_markdown = self.message_markdown.borrow_mut();
-        for (_, index, session_id) in evictable.into_iter().take(to_evict) {
+        for (index, session_id) in evictions {
             for message in &self.state.sessions[index].messages {
                 message_markdown.remove(&message.id);
             }

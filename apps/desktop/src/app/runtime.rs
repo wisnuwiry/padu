@@ -37,13 +37,18 @@ fn start_driver(mut request: DriverStartRequest, cwd: PathBuf) -> anyhow::Result
     Ok(PreparedDriver { handle, events })
 }
 
+enum AttachDriverOutcome {
+    Attached(AgentSession, PreparedDriver),
+    NoRuntime(Option<AgentSession>),
+}
+
 fn attach_driver(
     daemon: padu_client::DaemonSupervisor,
     session_id: Uuid,
     event_wake: smol::channel::Sender<()>,
-) -> anyhow::Result<Option<(AgentSession, PreparedDriver)>> {
+) -> anyhow::Result<AttachDriverOutcome> {
     let Some(session) = padu_client::persistence::hydrate_session(&daemon, session_id)? else {
-        return Ok(None);
+        return Ok(AttachDriverOutcome::NoRuntime(None));
     };
     let client = daemon.client();
     let response = client.request(session_id, Uuid::nil(), padu_client::Command::AttachSession)?;
@@ -55,7 +60,7 @@ fn attach_driver(
         anyhow::bail!("Padu daemon returned an invalid runtime attachment response");
     };
     let Some(runtime_id) = runtime_id else {
-        return Ok(None);
+        return Ok(AttachDriverOutcome::NoRuntime(Some(session)));
     };
     let (event_tx, events) = driver::event_channel(event_wake);
     let handle = driver::attach_remote(
@@ -67,7 +72,10 @@ fn attach_driver(
         session.runtime_event_cursor,
         event_tx,
     )?;
-    Ok(Some((session, PreparedDriver { handle, events })))
+    Ok(AttachDriverOutcome::Attached(
+        session,
+        PreparedDriver { handle, events },
+    ))
 }
 
 fn load_remote_task_state(
@@ -133,6 +141,26 @@ pub(super) fn merge_remote_session_catalog(
             local.last_reply_at = remote.last_reply_at;
             local.pinned_at = remote.pinned_at;
             local.archived_at = remote.archived_at;
+            local.last_seen_reply_at = match (local.last_seen_reply_at, remote.last_seen_reply_at) {
+                (Some(current), Some(remote_seen)) => Some(current.max(remote_seen)),
+                (current, remote_seen) => current.or(remote_seen),
+            };
+            if !has_local_runtime(local.id) {
+                if remote
+                    .last_user_preview
+                    .as_ref()
+                    .is_some_and(|preview| !preview.is_empty())
+                {
+                    local.last_user_preview = remote.last_user_preview.clone();
+                }
+                if remote
+                    .last_assistant_preview
+                    .as_ref()
+                    .is_some_and(|preview| !preview.is_empty())
+                {
+                    local.last_assistant_preview = remote.last_assistant_preview.clone();
+                }
+            }
             if !has_local_runtime(local.id) {
                 local.status = remote.status;
                 local.updated_at = remote.updated_at;
@@ -1153,14 +1181,14 @@ impl Padu {
     fn finish_runtime_attachment(
         &mut self,
         session_id: Uuid,
-        result: anyhow::Result<Option<(AgentSession, PreparedDriver)>>,
+        result: anyhow::Result<AttachDriverOutcome>,
         cx: &mut Context<Self>,
     ) {
         if !self.runtime_attach_pending.remove(&session_id) {
             return;
         }
         match result {
-            Ok(Some((session, prepared))) => {
+            Ok(AttachDriverOutcome::Attached(session, prepared)) => {
                 self.runtime_attach_misses.remove(&session_id);
                 let Some(index) = self
                     .state
@@ -1180,13 +1208,17 @@ impl Padu {
                     cx.notify();
                 }
             }
-            Ok(None) => {
-                let busy = self
-                    .state
-                    .sessions
-                    .iter()
-                    .find(|session| session.id == session_id)
-                    .is_some_and(|session| session.status.is_busy());
+            Ok(AttachDriverOutcome::NoRuntime(hydrated)) => {
+                let busy = hydrated
+                    .as_ref()
+                    .map(|session| session.status.is_busy())
+                    .unwrap_or_else(|| {
+                        self.state
+                            .sessions
+                            .iter()
+                            .find(|session| session.id == session_id)
+                            .is_some_and(|session| session.status.is_busy())
+                    });
                 if !busy {
                     self.runtime_attach_misses.remove(&session_id);
                     return;
@@ -1205,6 +1237,20 @@ impl Padu {
                     .detach();
                 } else {
                     self.runtime_attach_misses.remove(&session_id);
+                    // Install the hydrated session before interrupting so we
+                    // settle the real running turn and streaming messages
+                    // instead of mutating a list skeleton.
+                    if let Some(session) = hydrated
+                        && let Some(existing) = self
+                            .state
+                            .sessions
+                            .iter_mut()
+                            .find(|candidate| candidate.id == session_id)
+                        && !existing.detail_loaded
+                    {
+                        *existing = session;
+                        self.touch_session_detail_lru(session_id);
+                    }
                     self.interrupt_orphaned_runtime(session_id, cx);
                 }
             }

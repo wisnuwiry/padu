@@ -6,27 +6,46 @@
 //! OpenCode Go's usage endpoint, and Codex's own rate-limit
 //! notifications. Frames read only snapshots stored on the entity.
 
-use gpui::{PathBuilder, relative};
+use gpui::{FontWeight, Hsla, KeyDownEvent, PathBuilder, relative};
 
 use super::*;
-use crate::usage::{PlanUsage, format_tokens, reset_label};
+use crate::usage::{
+    IncludedQuota, OnDemandKind, PlanUsage, format_remaining_percent, format_tokens,
+    on_demand_summary, quota_reset_header, reset_label,
+};
 
 const USAGE_METER_MENU_ID: &str = "usage-meter";
 
 /// Providers with an account-level plan fetcher. Codex additionally refreshes
 /// live from its own stream notifications.
-pub(super) const PLAN_USAGE_PROVIDERS: [ProviderKind; 4] = [
+pub(super) const PLAN_USAGE_PROVIDERS: [ProviderKind; 5] = [
     ProviderKind::Claude,
     ProviderKind::Codex,
     ProviderKind::OpenCode,
+    ProviderKind::Cursor,
     ProviderKind::Grok,
 ];
 
+/// Cursor CLI and Grok Build bill one account, so the sidebar card and the
+/// plan fetch are shared between them.
+pub(super) fn supports_account_quota(provider: ProviderKind) -> bool {
+    matches!(provider, ProviderKind::Cursor | ProviderKind::Grok)
+}
+
+pub(super) fn account_quota_sibling(provider: ProviderKind) -> Option<ProviderKind> {
+    match provider {
+        ProviderKind::Cursor => Some(ProviderKind::Grok),
+        ProviderKind::Grok => Some(ProviderKind::Cursor),
+        _ => None,
+    }
+}
+
 /// Refresh cadences for the plan snapshots. Quota moves only when turns run,
 /// so idle refreshes stay rare; a settled turn or a just-opened panel asks
-/// sooner. Grok's fetch spawns a probe process, so its idle cadence is wider.
+/// sooner. The shared Cursor / Grok Build account is an HTTP read, so it can
+/// refresh more often than a process probe.
 const PLAN_USAGE_REFRESH: Duration = Duration::from_secs(300);
-const PLAN_USAGE_REFRESH_GROK: Duration = Duration::from_secs(600);
+const PLAN_USAGE_REFRESH_ACCOUNT: Duration = Duration::from_secs(120);
 const PLAN_USAGE_REFRESH_STALE: Duration = Duration::from_secs(30);
 const PLAN_USAGE_RETRY: Duration = Duration::from_secs(90);
 
@@ -41,18 +60,26 @@ impl Padu {
         // would show its loading skeleton forever: fetchable provider, no
         // snapshot, and no fetch ever allowed to start.
         let selected_provider = self.selected_session().map(|session| session.provider);
+        let account_target = self.account_quota_target(selected_provider);
         for provider in PLAN_USAGE_PROVIDERS {
+            // One fetch covers both sides of the shared Cursor account. The
+            // sibling snapshot is copied when that fetch lands.
+            if supports_account_quota(provider) && account_target != Some(provider) {
+                continue;
+            }
             if self.plan_usage_pending.contains(&provider)
                 || (!self.provider_enabled(provider) && selected_provider != Some(provider))
             {
                 continue;
             }
+            let sibling_stale = account_quota_sibling(provider)
+                .is_some_and(|sibling| self.plan_usage_stale.contains(&sibling));
             let interval = if self.plan_usage_error.contains_key(&provider) {
                 PLAN_USAGE_RETRY
-            } else if self.plan_usage_stale.contains(&provider) {
+            } else if self.plan_usage_stale.contains(&provider) || sibling_stale {
                 PLAN_USAGE_REFRESH_STALE
-            } else if provider == ProviderKind::Grok {
-                PLAN_USAGE_REFRESH_GROK
+            } else if supports_account_quota(provider) {
+                PLAN_USAGE_REFRESH_ACCOUNT
             } else {
                 PLAN_USAGE_REFRESH
             };
@@ -112,9 +139,10 @@ impl Padu {
                     changed |= self.plan_usage.get(&provider) != Some(&usage)
                         || self.plan_usage_error.contains_key(&provider)
                         || self.plan_usage_unconfigured.contains(&provider);
-                    self.plan_usage.insert(provider, usage);
+                    self.plan_usage.insert(provider, usage.clone());
                     self.plan_usage_error.remove(&provider);
                     self.plan_usage_unconfigured.remove(&provider);
+                    changed |= self.mirror_account_quota(provider, &usage);
                 }
                 Ok(None) => {
                     let had_usage = self.plan_usage.remove(&provider).is_some();
@@ -133,6 +161,158 @@ impl Padu {
             }
         }
         changed
+    }
+
+    /// Which side of the shared Cursor / Grok Build account should place the
+    /// HTTP call. A selected Grok task wins so a machine without a Cursor
+    /// token can still fall back to the legacy billing probe.
+    fn account_quota_target(&self, selected: Option<ProviderKind>) -> Option<ProviderKind> {
+        let relevant =
+            |provider: ProviderKind| self.provider_enabled(provider) || selected == Some(provider);
+        let cursor = relevant(ProviderKind::Cursor);
+        let grok = relevant(ProviderKind::Grok);
+        if !cursor && !grok {
+            return None;
+        }
+        if selected == Some(ProviderKind::Grok) {
+            return Some(ProviderKind::Grok);
+        }
+        if cursor {
+            return Some(ProviderKind::Cursor);
+        }
+        Some(ProviderKind::Grok)
+    }
+
+    /// Copy a Cursor-account snapshot onto the other provider. Legacy Grok
+    /// billing (no included breakdown) stays on the provider that fetched it.
+    fn mirror_account_quota(&mut self, provider: ProviderKind, usage: &PlanUsage) -> bool {
+        let Some(sibling) = account_quota_sibling(provider) else {
+            return false;
+        };
+        if usage.included.is_none() {
+            return false;
+        }
+        let changed = self.plan_usage.get(&sibling) != Some(usage)
+            || self.plan_usage_error.contains_key(&sibling)
+            || self.plan_usage_unconfigured.contains(&sibling);
+        self.plan_usage.insert(sibling, usage.clone());
+        self.plan_usage_error.remove(&sibling);
+        self.plan_usage_unconfigured.remove(&sibling);
+        self.plan_usage_stale.remove(&sibling);
+        self.plan_usage_checked_at.insert(sibling, Instant::now());
+        self.plan_usage_pending.remove(&sibling);
+        changed
+    }
+
+    pub(super) fn refresh_sidebar_quota(&mut self, cx: &mut Context<Self>) {
+        let Some(provider) = self
+            .selected_session()
+            .map(|session| session.provider)
+            .filter(|provider| supports_account_quota(*provider))
+        else {
+            return;
+        };
+        let target = self
+            .account_quota_target(Some(provider))
+            .unwrap_or(provider);
+        if self.plan_usage_pending.contains(&target) {
+            return;
+        }
+        self.plan_usage_checked_at.remove(&target);
+        self.plan_usage_stale.insert(target);
+        self.maybe_refresh_plan_usage(cx);
+        cx.notify();
+    }
+
+    /// Sidebar card above the footer. Only Cursor and Grok Build tasks have a
+    /// quota to show; every other provider leaves the corner empty.
+    pub(super) fn render_sidebar_quota_card(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let provider = self.selected_session()?.provider;
+        if !supports_account_quota(provider) {
+            return None;
+        }
+        let theme = Theme::current(cx);
+        let plan = self.plan_usage.get(&provider).cloned();
+        let error = self.plan_usage_error.get(&provider).cloned();
+        let pending = self.plan_usage_pending.contains(&provider)
+            || account_quota_sibling(provider)
+                .is_some_and(|sibling| self.plan_usage_pending.contains(&sibling));
+        let loading =
+            plan.is_none() && error.is_none() && !self.plan_usage_unconfigured.contains(&provider);
+        let now = unix_time() as i64;
+        let legacy = plan
+            .as_ref()
+            .is_some_and(|plan| plan.included.is_none() && !plan.windows.is_empty());
+        let title = if legacy {
+            provider.short_name()
+        } else {
+            "Cursor"
+        };
+        let badge = plan.as_ref().and_then(|plan| {
+            plan.plan_label.as_ref().filter(|label| {
+                !label.is_empty()
+                    && !label.eq_ignore_ascii_case("Cursor")
+                    && label.as_str() != title
+            })
+        });
+        let resets_at = plan.as_ref().and_then(|plan| {
+            plan.included
+                .as_ref()
+                .and_then(|included| included.resets_at)
+                .or_else(|| plan.windows.first().and_then(|window| window.resets_at))
+        });
+        let tone_source = plan.as_ref().and_then(quota_tone_remaining);
+        let dot = match (&error, &plan, tone_source) {
+            (Some(_), None, _) | (_, None, _) if !loading => theme.text_ghost,
+            (_, _, Some(remaining)) => quota_color(&theme, remaining),
+            _ => theme.text_ghost,
+        };
+
+        let mut card = div()
+            .id("sidebar-quota-card")
+            .w_full()
+            .px(sp(9.0))
+            .py(sp(7.0))
+            .rounded(sp(Theme::control_radius()))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.surface)
+            .flex()
+            .flex_col()
+            .gap(sp(5.0))
+            .text_size(sp(11.0));
+
+        card = card.child(quota_card_header(
+            &theme,
+            title,
+            badge.cloned(),
+            resets_at.map(|resets_at| quota_reset_header(resets_at, now)),
+            dot,
+            pending,
+            cx,
+        ));
+
+        if loading {
+            card = card.child(quota_card_skeleton(&theme));
+        } else if let Some(plan) = plan.as_ref() {
+            card = card.child(quota_card_body(&theme, plan, error.as_deref()));
+        } else if let Some(error) = error.as_deref() {
+            card = card.child(
+                div()
+                    .text_size(sp(11.0))
+                    .text_color(theme.text_secondary)
+                    .child(SharedString::from(error.to_owned())),
+            );
+        } else {
+            card = card.child(
+                div()
+                    .text_size(sp(11.0))
+                    .text_color(theme.text_tertiary)
+                    .child(tr!("usage.quota_unavailable")),
+            );
+        }
+
+        Some(div().flex_none().px(sp(10.0)).pb(sp(8.0)).child(card))
     }
 
     /// Whether the footer shows the gauge. Always true with a session
@@ -605,4 +785,282 @@ fn meter_bar(theme: &Theme, percent: f64) -> Div {
         .rounded_full()
         .bg(theme.overlay_strong)
         .child(div().h_full().w(relative(fraction)).rounded_full().bg(fill))
+}
+
+fn quota_card_header(
+    theme: &Theme,
+    title: &str,
+    badge: Option<String>,
+    reset: Option<String>,
+    dot: Hsla,
+    pending: bool,
+    cx: &mut Context<Padu>,
+) -> Div {
+    let mut brand = div().flex().items_center().gap(sp(5.0)).min_w(px(0.0));
+    brand = brand.child(div().size(sp(6.0)).flex_none().rounded_full().bg(dot));
+    brand = brand.child(
+        div()
+            .flex_none()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme.text)
+            .child(title.to_owned()),
+    );
+    if let Some(badge) = badge {
+        brand = brand.child(
+            div()
+                .min_w(px(0.0))
+                .px(sp(4.0))
+                .rounded(sp(4.0))
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.overlay)
+                .text_size(sp(10.0))
+                .text_color(theme.text_tertiary)
+                .truncate()
+                .child(SharedString::from(badge)),
+        );
+    }
+
+    let refresh = div()
+        .id("sidebar-quota-refresh")
+        .tab_index(0)
+        .focus_visible(|style| style.border_1().border_color(theme.accent))
+        .size(sp(26.0))
+        .flex_none()
+        .rounded(sp(6.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(!pending, |button| button.cursor_pointer())
+        .when(pending, |button| button.cursor_default())
+        .hover(|style| style.bg(theme.overlay))
+        .active(|style| style.bg(theme.overlay_strong))
+        .tooltip(Tooltip::text(tr!("usage.quota_refresh")))
+        .child(if pending {
+            motion::spin_slow(icon("icons/rotate-cw.svg", 12.0, theme.text_tertiary))
+                .into_any_element()
+        } else {
+            icon("icons/rotate-cw.svg", 12.0, theme.text_tertiary).into_any_element()
+        })
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if !pending {
+                this.refresh_sidebar_quota(cx);
+            }
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+            if !pending && matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                this.refresh_sidebar_quota(cx);
+                cx.stop_propagation();
+            }
+        }));
+
+    let mut side = div().flex().items_center().gap(sp(2.0)).flex_none();
+    if let Some(reset) = reset {
+        side = side.child(
+            div()
+                .text_size(sp(10.5))
+                .text_color(theme.text_tertiary)
+                .child(SharedString::from(reset)),
+        );
+    }
+    side = side.child(refresh);
+
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(sp(6.0))
+        .child(brand)
+        .child(side)
+}
+
+fn quota_card_body(theme: &Theme, plan: &PlanUsage, error: Option<&str>) -> Div {
+    if let Some(included) = &plan.included {
+        return included_quota_body(theme, included, plan.on_demand.as_ref(), error);
+    }
+    if let Some(window) = plan.windows.first() {
+        let remaining = quota_remaining(window.percent);
+        return div()
+            .flex()
+            .flex_col()
+            .gap(sp(5.0))
+            .child(div().text_color(theme.text).child(SharedString::from(tr!(
+                "usage.quota_remaining",
+                percent = format_remaining_percent(window.percent)
+            ))))
+            .child(quota_track(theme, remaining));
+    }
+    if let Some(summary) = plan.on_demand.as_ref().and_then(on_demand_summary) {
+        return div()
+            .text_color(theme.text_tertiary)
+            .truncate()
+            .child(SharedString::from(summary));
+    }
+    div()
+        .text_color(theme.text_tertiary)
+        .child(tr!("usage.quota_no_included"))
+}
+
+fn included_quota_body(
+    theme: &Theme,
+    included: &IncludedQuota,
+    on_demand: Option<&crate::usage::OnDemandQuota>,
+    error: Option<&str>,
+) -> Div {
+    let total_remaining = quota_remaining(included.used_percent);
+    let mut buckets = div()
+        .flex()
+        .items_center()
+        .gap(sp(4.0))
+        .min_w(px(0.0))
+        .text_size(sp(10.5));
+    let mut any_bucket = false;
+    if let Some(used) = included.auto_used_percent {
+        any_bucket = true;
+        buckets = buckets.child(quota_bucket(
+            theme,
+            tr!("usage.quota_auto", percent = format_remaining_percent(used)),
+            quota_remaining(used),
+        ));
+    }
+    if included.auto_used_percent.is_some() && included.api_used_percent.is_some() {
+        buckets = buckets.child(div().flex_none().text_color(theme.text_ghost).child("·"));
+    }
+    if let Some(used) = included.api_used_percent {
+        any_bucket = true;
+        buckets = buckets.child(quota_bucket(
+            theme,
+            tr!("usage.quota_api", percent = format_remaining_percent(used)),
+            quota_remaining(used),
+        ));
+    }
+    let mut row = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(sp(6.0))
+        .child(
+            div()
+                .flex_none()
+                .text_color(theme.text)
+                .child(SharedString::from(tr!(
+                    "usage.quota_remaining",
+                    percent = format_remaining_percent(included.used_percent)
+                ))),
+        );
+    if any_bucket {
+        row = row.child(buckets);
+    }
+
+    let low = total_remaining <= 15.0
+        || included
+            .api_used_percent
+            .is_some_and(|used| quota_remaining(used) <= 15.0);
+    let on_demand_line = on_demand
+        .filter(|quota| low && quota.kind == OnDemandKind::Fixed)
+        .and_then(on_demand_summary);
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .gap(sp(5.0))
+        .child(row)
+        .child(quota_track(theme, total_remaining));
+    if on_demand_line.is_some() || error.is_some() {
+        let mut sub = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(sp(6.0))
+            .text_size(sp(10.0))
+            .text_color(theme.text_tertiary);
+        sub = sub.child(
+            div()
+                .min_w(px(0.0))
+                .truncate()
+                .child(SharedString::from(on_demand_line.unwrap_or_default())),
+        );
+        if error.is_some() {
+            sub = sub.child(div().flex_none().child(tr!("usage.quota_cached")));
+        }
+        body = body.child(sub);
+    }
+    body
+}
+
+fn quota_bucket(theme: &Theme, text: String, remaining: f64) -> Div {
+    let color = if remaining <= 25.0 {
+        quota_color(theme, remaining)
+    } else {
+        theme.text_tertiary
+    };
+    div()
+        .flex_none()
+        .text_color(color)
+        .child(SharedString::from(text))
+}
+
+fn quota_track(theme: &Theme, remaining: f64) -> Div {
+    let fraction = (remaining / 100.0).clamp(0.0, 1.0) as f32;
+    div()
+        .h(sp(4.0))
+        .w_full()
+        .flex_none()
+        .rounded_full()
+        .bg(theme.overlay_strong)
+        .child(
+            div()
+                .h_full()
+                .w(relative(fraction))
+                .rounded_full()
+                .bg(quota_color(theme, remaining)),
+        )
+}
+
+fn quota_card_skeleton(theme: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(sp(6.0))
+        .child(
+            div()
+                .h(sp(8.0))
+                .w(sp(88.0))
+                .rounded(sp(4.0))
+                .bg(theme.overlay_strong),
+        )
+        .child(
+            div()
+                .h(sp(4.0))
+                .w_full()
+                .rounded_full()
+                .bg(theme.overlay_strong),
+        )
+}
+
+fn quota_tone_remaining(plan: &PlanUsage) -> Option<f64> {
+    if let Some(included) = &plan.included {
+        let total = quota_remaining(included.used_percent);
+        let api = included
+            .api_used_percent
+            .map(quota_remaining)
+            .unwrap_or(100.0);
+        return Some(total.min(api));
+    }
+    plan.windows
+        .first()
+        .map(|window| quota_remaining(window.percent))
+}
+
+fn quota_remaining(used_percent: f64) -> f64 {
+    (100.0 - used_percent).clamp(0.0, 100.0)
+}
+
+fn quota_color(theme: &Theme, remaining: f64) -> Hsla {
+    if remaining <= 10.0 {
+        theme.danger
+    } else if remaining <= 25.0 {
+        theme.warning
+    } else {
+        theme.success
+    }
 }

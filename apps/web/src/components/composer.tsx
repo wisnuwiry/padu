@@ -2060,6 +2060,7 @@ const PLAN_USAGE_PROVIDERS: AgentSession['provider'][] = [
   'claude',
   'codex',
   'openCode',
+  'cursor',
   'grok',
 ]
 

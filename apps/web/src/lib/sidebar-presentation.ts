@@ -27,7 +27,7 @@ export interface SessionItem {
 
 export interface SessionGroup {
   id: string
-  kind: 'pinned' | 'updated' | 'project' | 'projectless'
+  kind: 'pinned' | 'updated' | 'project' | 'projectless' | 'needsYou' | 'running' | 'unread' | 'reviewed'
   dateGroup?: DateGroup
   projectId?: string
   project?: Project
@@ -113,9 +113,15 @@ export function sidebarRows(
 
 export function readSidebarGrouping(): SidebarGrouping {
   if (typeof window === 'undefined') return 'project'
-  return window.localStorage.getItem('padu:sidebar_grouping') === 'updated'
-    ? 'updated'
-    : 'project'
+  const saved = window.localStorage.getItem('padu:sidebar_grouping')
+  if (saved === 'updated' || saved === 'status') return saved
+  return 'project'
+}
+
+export function readSidebarPreviewLines(storage?: Pick<Storage, 'getItem'> | null): number {
+  const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : null)
+  const saved = Number(store?.getItem('padu:sidebar_preview_lines'))
+  return saved === 1 || saved === 3 ? saved : 2
 }
 
 export function readSidebarOrdering(): SidebarOrdering {
@@ -172,6 +178,21 @@ export function daemonGroupsToSessionGroups(
     }
     if (view.kind === 'pinned') {
       groups.push({ id: view.id, kind: 'pinned', label: 'Pinned', sessions: items })
+      continue
+    }
+    if (
+      view.kind === 'needsYou' ||
+      view.kind === 'running' ||
+      view.kind === 'unread' ||
+      view.kind === 'reviewed'
+    ) {
+      groups.push({
+        id: view.id,
+        kind: view.kind,
+        label: view.kind,
+        sessions: items,
+        hasMore: view.hasMore || undefined,
+      })
       continue
     }
     if (view.kind === 'updated') {

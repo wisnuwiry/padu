@@ -1,4 +1,5 @@
 import type { AgentSession, SidebarGrouping, SidebarOrdering } from '@padu/client';
+import { sidebarSessionBranch } from '@padu/client/sidebar-preview';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
@@ -19,6 +20,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PaduIcon } from '@/components/padu-icon';
+import { QuotaCard } from '@/components/quota-card';
 import { IconButton } from '@/components/button';
 import { ConnectionErrorCard } from '@/components/connection-error-card';
 import { DaemonPicker } from '@/components/daemon-picker';
@@ -33,7 +35,7 @@ import { TaskListEmpty } from '@/components/task-list-empty';
 import { ThemeToggleButton } from '@/components/theme-toggle-button';
 import { PaneMinima } from '@/constants/layout';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
-import { useSidebarGroups, useTaskState } from '@/hooks/use-daemon-data';
+import { useProjectBranchLabels, useSidebarGroups, useTaskState } from '@/hooks/use-daemon-data';
 import { useResponsive } from '@/hooks/use-responsive';
 import { useTheme } from '@/hooks/use-theme';
 import { useDaemon } from '@/lib/daemon-context';
@@ -74,17 +76,21 @@ export default function TasksScreen() {
   // renders as horizontally scrollable project tabs; updated grouping keeps
   // the stacked date sections.
   const [grouping, setGrouping] = useState<SidebarGrouping>('project');
+  const [previewLines, setPreviewLines] = useState(2);
   const [ordering, setOrdering] = useState<SidebarOrdering>('newest');
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(new Set());
   const [revealedOlderCounts, setRevealedOlderCounts] = useState<Record<string, number>>({});
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   useEffect(() => {
-    void AsyncStorage.multiGet(['padu:sidebar_grouping', 'padu:sidebar_ordering'])
+    void AsyncStorage.multiGet(['padu:sidebar_grouping', 'padu:sidebar_ordering', 'padu:sidebar_preview_lines'])
       .then((entries) => {
         for (const [key, value] of entries) {
-          if (key === 'padu:sidebar_grouping' && (value === 'project' || value === 'updated')) {
+          if (key === 'padu:sidebar_grouping' && (value === 'project' || value === 'updated' || value === 'status')) {
             setGrouping(value);
+          }
+          if (key === 'padu:sidebar_preview_lines' && (value === '1' || value === '2' || value === '3')) {
+            setPreviewLines(Number(value));
           }
           if (key === 'padu:sidebar_ordering' && (value === 'newest' || value === 'oldest')) {
             setOrdering(value);
@@ -96,6 +102,9 @@ export default function TasksScreen() {
   useEffect(() => {
     void AsyncStorage.setItem('padu:sidebar_grouping', grouping).catch(() => {});
   }, [grouping]);
+  useEffect(() => {
+    void AsyncStorage.setItem('padu:sidebar_preview_lines', String(previewLines)).catch(() => {});
+  }, [previewLines]);
   useEffect(() => {
     void AsyncStorage.setItem('padu:sidebar_ordering', ordering).catch(() => {});
   }, [ordering]);
@@ -111,6 +120,28 @@ export default function TasksScreen() {
   const projectNamesById = useMemo(() => (
     new Map((taskState.data?.projects ?? []).map((project) => [project.id, project.name]))
   ), [taskState.data]);
+  const localBranchKey = useMemo(() => {
+    const projects = taskState.data?.projects ?? [];
+    const sessions = taskState.data?.sessions ?? [];
+    const byId = new Map(projects.map((project) => [project.id, project]));
+    const paths = new Set<string>();
+    for (const session of sessions) {
+      if (session.workspace && session.workspace.kind !== 'local') continue;
+      const project = byId.get(session.project_id);
+      if (!project || project.name === 'No project') continue;
+      paths.add(project.path);
+    }
+    return [...paths].sort().join('\0');
+  }, [taskState.data]);
+  const localBranchPaths = useMemo(
+    () => (localBranchKey ? localBranchKey.split('\0') : []),
+    [localBranchKey],
+  );
+  const branchLabels = useProjectBranchLabels(localBranchPaths);
+  const projectPathById = useMemo(
+    () => new Map((taskState.data?.projects ?? []).map((project) => [project.id, project.path])),
+    [taskState.data],
+  );
   const visibleSessions = useMemo(() => {
     if (!taskState.data) return [];
     const query = search.trim().toLocaleLowerCase();
@@ -333,6 +364,11 @@ export default function TasksScreen() {
   }, [collapsedGroups, revealMoreSessions, theme.textTertiary]);
   const renderSessionItem = useCallback(({ item }: { item: SessionListItem }) => (
     <SessionRow
+      branch={sidebarSessionBranch(
+        item.session.workspace,
+        projectPathById.get(item.session.project_id),
+        branchLabels,
+      )}
       item={item}
       onLongPress={() => {
         void Haptics.selectionAsync();
@@ -341,9 +377,10 @@ export default function TasksScreen() {
       // Narrow leaves onPress undefined so the row pushes the session route
       // itself; wide selects into the side pane. No per-mode prop spreading.
       onPress={isWide ? () => setSelectedSessionId(item.session.id) : undefined}
+      previewLines={grouping === 'status' ? previewLines : 0}
       selected={isWide && item.session.id === selectedSessionId}
     />
-  ), [isWide, selectedSessionId]);
+  ), [branchLabels, grouping, isWide, previewLines, projectPathById, selectedSessionId]);
   const listContentStyle = useMemo(() => [
     // Breathing room between the tab bar / search and the first row, plus
     // clearance for the floating New Task button above the home indicator.
@@ -674,6 +711,34 @@ export default function TasksScreen() {
           selected={grouping === 'updated'}
         />
         <SheetRow
+          label="Group by status"
+          leading={<PaduIcon name="listChecks" size={16} tintColor={theme.textSecondary} />}
+          onPress={() => {
+            setGrouping('status');
+            setOptionsOpen(false);
+          }}
+          selected={grouping === 'status'}
+        />
+        {grouping === 'status' ? (
+          <>
+            <SheetRow
+              label="1 preview line"
+              onPress={() => setPreviewLines(1)}
+              selected={previewLines === 1}
+            />
+            <SheetRow
+              label="2 preview lines"
+              onPress={() => setPreviewLines(2)}
+              selected={previewLines === 2}
+            />
+            <SheetRow
+              label="3 preview lines"
+              onPress={() => setPreviewLines(3)}
+              selected={previewLines === 3}
+            />
+          </>
+        ) : null}
+        <SheetRow
           label="Newest first"
           onPress={() => {
             setOrdering('newest');
@@ -697,6 +762,9 @@ export default function TasksScreen() {
   // list rail beside the open session, mirroring web's `lg` inline sidebar.
   // Narrow (phones, cover screens, portrait tablets, Split View ⅓): the same
   // single column as before, with push navigation into the session route.
+  const wideQuotaProvider = taskState.data?.sessions.find(
+    (session) => session.id === selectedSessionId,
+  )?.provider;
   if (isWide && !showOnboarding) {
     return (
       <KeyboardAvoidingView
@@ -707,6 +775,9 @@ export default function TasksScreen() {
             {listHeader}
             {searchBar}
             {taskList}
+            {wideQuotaProvider ? (
+              <QuotaCard insetBottom={insets.bottom + 76} provider={wideQuotaProvider} />
+            ) : null}
             {fab}
           </View>
           <View style={styles.detail}>
