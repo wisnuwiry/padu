@@ -2543,7 +2543,13 @@ impl Padu {
                                     )
                                 })
                                 .when(!activity.complete && !activity.failed, |element| {
-                                    element.child(pulse_dot(5.0, theme.accent))
+                                    element.child(
+                                        div()
+                                            .size(sp(5.0))
+                                            .flex_none()
+                                            .rounded_full()
+                                            .bg(theme.accent),
+                                    )
                                 })
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {

@@ -189,6 +189,15 @@ impl Padu {
         f32::from(window.viewport_size().width) - sidebar_width
     }
 
+    /// [`PaduPane`] delegate for the window header island.
+    pub(super) fn header_pane_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.render_header(window, cx).into_any_element()
+    }
+
     /// [`PaduPane`] delegate for the sidebar island.
     pub(super) fn sidebar_pane_content(
         &mut self,
@@ -577,7 +586,11 @@ impl Render for Padu {
                     .flex()
                     .flex_col()
                     .bg(theme.frosted)
-                    .child(self.render_header(window, cx))
+                    .child(
+                        self.header_pane
+                            .clone()
+                            .cached(StyleRefinement::default().w_full().h(sp(48.0)).flex_none()),
+                    )
                     .child(
                         div()
                             .id("conversation-card")

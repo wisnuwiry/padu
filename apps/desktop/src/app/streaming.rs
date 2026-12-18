@@ -1,6 +1,49 @@
 use super::*;
 
 impl Padu {
+    pub(super) fn sidebar_thinking_preview_cached(&self, session: &AgentSession) -> Option<String> {
+        let mut cache = self.sidebar_thinking_previews.borrow_mut();
+        if let Some((_, preview)) = cache.get(&session.id) {
+            return preview.clone();
+        }
+        let preview = session.sidebar_live_thinking_preview();
+        cache.insert(session.id, (Instant::now(), preview.clone()));
+        preview
+    }
+
+    /// Recomputes a working session's status-sidebar thinking excerpt at most
+    /// once per [`SIDEBAR_THINKING_PREVIEW_INTERVAL`]. Returns `true` when the
+    /// displayed excerpt changed and the sidebar is currently in status mode.
+    pub(super) fn maybe_refresh_sidebar_thinking_preview(&self, session_id: Uuid) -> bool {
+        let now = Instant::now();
+        {
+            let cache = self.sidebar_thinking_previews.borrow();
+            if let Some((updated_at, _)) = cache.get(&session_id)
+                && now.duration_since(*updated_at) < SIDEBAR_THINKING_PREVIEW_INTERVAL
+            {
+                return false;
+            }
+        }
+        let next = self
+            .state
+            .sessions
+            .iter()
+            .find(|session| session.id == session_id)
+            .and_then(AgentSession::sidebar_live_thinking_preview);
+        let mut cache = self.sidebar_thinking_previews.borrow_mut();
+        let changed = cache
+            .get(&session_id)
+            .is_none_or(|(_, previous)| previous != &next);
+        cache.insert(session_id, (now, next));
+        changed && self.state.sidebar_grouping == SidebarGrouping::Status
+    }
+
+    pub(super) fn clear_sidebar_thinking_preview(&self, session_id: Uuid) {
+        self.sidebar_thinking_previews
+            .borrow_mut()
+            .remove(&session_id);
+    }
+
     pub(super) fn finish_streaming_assistant(&mut self, session_id: Uuid) {
         if let Some(session) = self.state.session_mut(session_id) {
             for message in &mut session.messages {
@@ -288,6 +331,7 @@ impl Padu {
                 }
             }
             DriverEvent::TurnStarted => {
+                self.clear_sidebar_thinking_preview(session_id);
                 runtime.last_driver_error = None;
                 if let Some(session) = self.state.session_mut(session_id) {
                     if session.active_turn_id().is_some() {
@@ -521,6 +565,7 @@ impl Padu {
                 }
             }
             DriverEvent::TurnFinished { success, summary } => {
+                self.clear_sidebar_thinking_preview(session_id);
                 self.token_speed.clear(session_id);
                 self.settle_foreground_work(
                     session_id,
@@ -652,6 +697,7 @@ impl Padu {
                 }
             }
             DriverEvent::Error(error) => {
+                self.clear_sidebar_thinking_preview(session_id);
                 let error = compact_driver_error(&error);
                 runtime.last_driver_error = Some(error.clone());
                 if self.state.selected_session == Some(session_id) {
@@ -689,6 +735,7 @@ impl Padu {
                 }
             }
             DriverEvent::ProcessExited => {
+                self.clear_sidebar_thinking_preview(session_id);
                 self.mark_background_work_lost(session_id);
                 let previous_kinds = self.snapshot_selected_transcript_rows(session_id);
                 self.finish_streaming_assistant(session_id);

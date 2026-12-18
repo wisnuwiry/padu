@@ -3694,8 +3694,8 @@ impl Padu {
     pub(super) fn drain_event_pump(&mut self, cx: &mut Context<Self>) -> EventPumpSchedule {
         // `|` on purpose: a busy provider must not starve the other result
         // queues just because its own drain reported a change first.
-        if self.drain_driver_events(cx)
-            | self.drain_provider_probe_events()
+        let driver = self.drain_driver_events(cx);
+        let other_changed = self.drain_provider_probe_events()
             | self.drain_provider_version_events()
             | self.drain_provider_detection_events()
             | self.drain_agy_install_progress_events()
@@ -3703,9 +3703,24 @@ impl Padu {
             | self.drain_computer_permission_events()
             | self.drain_plan_usage_events()
             | self.drain_task_state_sync_events(cx)
-            | self.drain_card_updated_events(cx)
-        {
+            | self.drain_card_updated_events(cx);
+        if driver.global || other_changed {
             cx.notify();
+        } else if driver.any() {
+            // Pure streaming deltas only invalidate the panes they actually
+            // touch instead of fanning a root notify out to the sidebar,
+            // header, and right panel at 8.3 Hz.
+            if driver.transcript_body {
+                self.transcript_body.update(cx, |_, cx| cx.notify());
+            }
+            if driver.sidebar {
+                self.sidebar_pane.update(cx, |_, cx| cx.notify());
+            }
+            // The working bar rides the pulse clock when motion is enabled, so
+            // it only needs explicit stream-driven notifies under reduce-motion.
+            if driver.working_bar && cx.reduce_motion() {
+                self.working_indicator.update(cx, |_, cx| cx.notify());
+            }
         }
         if std::mem::take(&mut self.workspace_queries_stale) {
             self.invalidate_workspace_queries(cx);
@@ -3763,9 +3778,9 @@ impl Padu {
         changed
     }
 
-    pub(super) fn drain_driver_events(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn drain_driver_events(&mut self, cx: &mut Context<Self>) -> DriverDrainOutcome {
         let session_ids = self.runtimes.keys().copied().collect::<Vec<_>>();
-        let mut changed = false;
+        let mut outcome = DriverDrainOutcome::default();
         let mut persisted_state_changed = false;
         let mut force_save = false;
         let mut selected_changed = false;
@@ -3773,11 +3788,26 @@ impl Padu {
             let Some(mut runtime) = self.runtimes.remove(&session_id) else {
                 continue;
             };
+            let prev_session_shape = self
+                .state
+                .sessions
+                .iter()
+                .find(|session| session.id == session_id)
+                .map(|session| {
+                    (
+                        session.status,
+                        session.messages.is_empty() && session.turns.is_empty(),
+                        session.has_started(),
+                    )
+                });
             let follow_up_remeasure = std::mem::take(&mut runtime.stream_remeasure_pending);
             Self::collect_runtime_events(&mut runtime);
             let mut runtime_changed = false;
             let mut background_changed = false;
             let mut markdown_changed = false;
+            let mut saw_text_delta = false;
+            let mut saw_reasoning_delta = false;
+            let mut saw_global_event = false;
             let mut keep_runtime = true;
             while let Some(event) = runtime.pending_events.front() {
                 let kind = stream_delta_kind(event);
@@ -3794,6 +3824,17 @@ impl Padu {
                     event,
                     DriverEvent::BackgroundWork(BackgroundWorkEvent::OutputDelta { .. })
                 );
+                let stream_only_event = matches!(
+                    event,
+                    DriverEvent::TextDelta(_)
+                        | DriverEvent::ReasoningDelta(_)
+                        | DriverEvent::RuntimeEventCursorAdvanced(_)
+                );
+                saw_text_delta |= matches!(event, DriverEvent::TextDelta(_));
+                saw_reasoning_delta |= matches!(event, DriverEvent::ReasoningDelta(_));
+                if !stream_only_event && !background_output_delta {
+                    saw_global_event = true;
+                }
                 force_save |= matches!(
                     event,
                     DriverEvent::Connected { .. }
@@ -3833,8 +3874,39 @@ impl Padu {
             runtime.stream_remeasure_pending = markdown_changed;
             if keep_runtime {
                 self.runtimes.insert(session_id, runtime);
+            } else {
+                saw_global_event = true;
             }
-            changed |= runtime_changed || background_changed;
+            let next_session_shape = self
+                .state
+                .sessions
+                .iter()
+                .find(|session| session.id == session_id)
+                .map(|session| {
+                    (
+                        session.status,
+                        session.messages.is_empty() && session.turns.is_empty(),
+                        session.has_started(),
+                    )
+                });
+            if prev_session_shape != next_session_shape {
+                saw_global_event = true;
+            }
+            if saw_global_event || background_changed {
+                outcome.global = true;
+            } else {
+                if saw_reasoning_delta && self.maybe_refresh_sidebar_thinking_preview(session_id) {
+                    outcome.sidebar = true;
+                }
+                if self.state.selected_session == Some(session_id) {
+                    if saw_text_delta || saw_reasoning_delta || follow_up_remeasure {
+                        outcome.transcript_body = true;
+                    }
+                    if saw_text_delta || saw_reasoning_delta {
+                        outcome.working_bar = true;
+                    }
+                }
+            }
             persisted_state_changed |= runtime_changed;
             if self.state.selected_session == Some(session_id)
                 && (runtime_changed || follow_up_remeasure)
@@ -3852,7 +3924,7 @@ impl Padu {
                     self.drain_queued_message(session_id, cx);
                 }
             }
-            changed = true;
+            outcome.global = true;
         }
 
         if persisted_state_changed {
@@ -3866,7 +3938,21 @@ impl Padu {
         {
             self.save();
         }
-        changed || selected_changed
+        outcome
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct DriverDrainOutcome {
+    pub(super) global: bool,
+    pub(super) transcript_body: bool,
+    pub(super) sidebar: bool,
+    pub(super) working_bar: bool,
+}
+
+impl DriverDrainOutcome {
+    pub(super) fn any(self) -> bool {
+        self.global || self.transcript_body || self.sidebar || self.working_bar
     }
 }
 

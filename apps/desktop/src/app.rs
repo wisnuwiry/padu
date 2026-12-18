@@ -127,6 +127,9 @@ const ESCAPE_STOP_CONFIRMATION_TIMEOUT: Duration = Duration::from_secs(3);
 /// provider's chunk rate, and the veil dissolve spans the gap so streamed
 /// text still reads as continuous.
 const STREAM_FRAME_INTERVAL: Duration = Duration::from_millis(120);
+/// Minimum interval between recomputing a working session's status-sidebar
+/// thinking excerpt during reasoning streams (~1 Hz).
+const SIDEBAR_THINKING_PREVIEW_INTERVAL: Duration = Duration::from_secs(1);
 /// How long a session may sit untouched before its provider process is released.
 /// Codex and Pi stay resident between turns, so without this an afternoon of
 /// abandoned tasks is an afternoon of idle agent processes.
@@ -2085,7 +2088,11 @@ pub struct Padu {
     navigation_rail: Entity<ConversationNavigationRail>,
     navigation_rail_reset_generation: Cell<u64>,
     /// Cached islands of the root view; see [`PaduPane`].
+    header_pane: Entity<PaduPane>,
     sidebar_pane: Entity<PaduPane>,
+    /// Throttled live thinking excerpts for status-grouped sidebar rows, keyed
+    /// by session id. Updated off the render path on a ~1 Hz cadence.
+    sidebar_thinking_previews: RefCell<HashMap<Uuid, (Instant, Option<String>)>>,
     transcript_pane: Entity<PaduPane>,
     /// Virtualized transcript rows. Notified by root observation, not by the
     /// working-indicator pulse.
@@ -2959,6 +2966,7 @@ impl Padu {
             cx.new(|cx| TextInput::new(window, cx).placeholder(tr!("diff.filter_files")));
         let navigation_rail = cx.new(|_| ConversationNavigationRail::new());
         let notes_heading_rail = cx.new(|_| notes::NotesHeadingRail::new());
+        let header_pane = PaduPane::new(Padu::header_pane_content, cx);
         let sidebar_pane = PaduPane::new(Padu::sidebar_pane_content, cx);
         let transcript_pane = PaduPane::new(Padu::transcript_pane_content, cx);
         let transcript_body = PaduPane::new(Padu::transcript_body_content, cx);
@@ -4264,7 +4272,9 @@ impl Padu {
                 notes_heading_rail_reset_generation: Cell::new(0),
                 notes_headings_cache: RefCell::new(Rc::new(Vec::new())),
                 notes_headings_fingerprint: Cell::new(None),
+                header_pane: header_pane.clone(),
                 sidebar_pane: sidebar_pane.clone(),
+                sidebar_thinking_previews: RefCell::new(HashMap::new()),
                 transcript_pane: transcript_pane.clone(),
                 transcript_body: transcript_body.clone(),
                 working_indicator: working_indicator.clone(),
@@ -4283,6 +4293,7 @@ impl Padu {
         notes_heading_rail.update(cx, |rail, _| rail.set_padu(entity.downgrade()));
         working_indicator.update(cx, |indicator, _| indicator.set_padu(entity.downgrade()));
         for pane in [
+            &header_pane,
             &sidebar_pane,
             &transcript_pane,
             &transcript_body,

@@ -1247,7 +1247,17 @@ function SessionHoverDetail({
 function SessionStatus({ status, t }: { status: AgentSession['status']; t: Translator }) {
   if (status === 'idle') return null
   if (status === 'working' || status === 'connecting') {
-    return <PaduIcon label={t('sidebar.status_working')} className="size-3 text-[var(--success)] motion-safe:animate-spin" name="loaderCircle" />
+    return (
+      <span
+        aria-label={t('sidebar.status_working')}
+        className="inline-flex h-[15px] shrink-0 items-center gap-[2px] rounded-full bg-[var(--success)]/15 px-[4.5px]"
+        role="img"
+      >
+        <span className="size-[3.5px] rounded-full bg-[var(--success)] opacity-100" />
+        <span className="size-[3.5px] rounded-full bg-[var(--success)] opacity-55" />
+        <span className="size-[3.5px] rounded-full bg-[var(--success)] opacity-25" />
+      </span>
+    )
   }
   if (status === 'waiting') {
     return <PaduIcon label={t('sidebar.status_waiting')} className="size-3 text-[var(--warning)]" name="alert" />

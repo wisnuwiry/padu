@@ -812,7 +812,9 @@ impl Padu {
                         .absolute()
                         .top(sp(4.0))
                         .right(sp(4.0))
-                        .child(pulse_dot(5.0, theme.accent)),
+                        .size(sp(5.0))
+                        .rounded_full()
+                        .bg(theme.accent),
                 )
             })
             .when(has_changes, |trigger| {

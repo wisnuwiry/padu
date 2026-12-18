@@ -3,22 +3,6 @@ use super::*;
 use chrono::{Datelike, Days};
 use std::path::Path;
 
-pub(super) fn pulse_dot(size: f32, color: Hsla) -> AnyElement {
-    motion::pulse(Duration::from_millis(1600), move |phase| {
-        div()
-            .w(sp(size))
-            .h(sp(size))
-            .flex_none()
-            .rounded_full()
-            .bg(color)
-            .opacity(pulsating_between(0.3, 1.0)(phase))
-            .into_any_element()
-    })
-    // Mounted for whole activities; its pane must not tick at full rate.
-    .every(2)
-    .into_any_element()
-}
-
 /// Three dots chasing a brightness wave, the transcript's "still working"
 /// signal. Each dot rides the shared pulse clock with a phase offset, so the
 /// bright spot travels left to right. Under reduce-motion the clock holds the
@@ -44,9 +28,34 @@ pub(super) fn working_wave_dots(color: Hsla) -> AnyElement {
             .into_any_element()
     })
     // Mounted on the working-indicator view, not the transcript list. The
-    // 1400 ms wave reads identically at half cadence.
-    .every(2)
+    // 1400 ms wave reads smoothly at ~10 Hz while cutting root redraws by a third.
+    .every(3)
     .into_any_element()
+}
+
+/// Static working indicator for sidebar session rows. Shares the transcript
+/// bar's three-dot visual language inside a subtle tinted pill so active tasks
+/// read immediately as running without leasing the pulse clock.
+pub(super) fn sidebar_working_badge(color: Hsla) -> AnyElement {
+    const DOT_OPACITIES: [f32; 3] = [1.0, 0.55, 0.25];
+    div()
+        .flex_none()
+        .h(sp(15.0))
+        .px(sp(4.5))
+        .rounded_full()
+        .bg(color.opacity(0.14))
+        .flex()
+        .items_center()
+        .gap(sp(2.0))
+        .children(DOT_OPACITIES.into_iter().map(|alpha| {
+            div()
+                .size(sp(3.5))
+                .flex_none()
+                .rounded_full()
+                .bg(color)
+                .opacity(alpha)
+        }))
+        .into_any_element()
 }
 
 pub(crate) use crate::ui::kbd_badge;

@@ -612,13 +612,7 @@ impl Render for SessionTooltip {
                                 self.status,
                                 SessionStatus::Working | SessionStatus::Connecting
                             ),
-                            |e| {
-                                e.child(motion::spin_slow(icon(
-                                    "icons/loader-circle.svg",
-                                    11.0,
-                                    status_color,
-                                )))
-                            },
+                            |e| e.child(sidebar_working_badge(status_color)),
                         )
                         .when(self.status == SessionStatus::Waiting, |e| {
                             e.child(icon("icons/alert.svg", 11.0, status_color))
@@ -799,7 +793,9 @@ fn sidebar_session_row_height(grouping: SidebarGrouping, preview_lines: u8) -> f
     match grouping {
         SidebarGrouping::Project => SIDEBAR_PROJECT_SESSION_ROW_HEIGHT,
         SidebarGrouping::Updated => SIDEBAR_SESSION_ROW_HEIGHT,
-        SidebarGrouping::Status => status_session_card_height(preview_lines) + SIDEBAR_SESSION_ROW_GAP,
+        SidebarGrouping::Status => {
+            status_session_card_height(preview_lines) + SIDEBAR_SESSION_ROW_GAP
+        }
     }
 }
 
@@ -1186,23 +1182,32 @@ impl Padu {
                             let weak_2 = preview_weak.clone();
                             let weak_3 = preview_weak.clone();
                             vec![
-                                MenuItem::new(tr!("sidebar.preview_lines_n", count = 1), move |_, cx| {
-                                    let _ = weak_1.update(cx, |this, cx| {
-                                        this.set_sidebar_preview_lines(1, cx);
-                                    });
-                                })
+                                MenuItem::new(
+                                    tr!("sidebar.preview_lines_n", count = 1),
+                                    move |_, cx| {
+                                        let _ = weak_1.update(cx, |this, cx| {
+                                            this.set_sidebar_preview_lines(1, cx);
+                                        });
+                                    },
+                                )
                                 .selected(preview_lines == 1),
-                                MenuItem::new(tr!("sidebar.preview_lines_n", count = 2), move |_, cx| {
-                                    let _ = weak_2.update(cx, |this, cx| {
-                                        this.set_sidebar_preview_lines(2, cx);
-                                    });
-                                })
+                                MenuItem::new(
+                                    tr!("sidebar.preview_lines_n", count = 2),
+                                    move |_, cx| {
+                                        let _ = weak_2.update(cx, |this, cx| {
+                                            this.set_sidebar_preview_lines(2, cx);
+                                        });
+                                    },
+                                )
                                 .selected(preview_lines == 2),
-                                MenuItem::new(tr!("sidebar.preview_lines_n", count = 3), move |_, cx| {
-                                    let _ = weak_3.update(cx, |this, cx| {
-                                        this.set_sidebar_preview_lines(3, cx);
-                                    });
-                                })
+                                MenuItem::new(
+                                    tr!("sidebar.preview_lines_n", count = 3),
+                                    move |_, cx| {
+                                        let _ = weak_3.update(cx, |this, cx| {
+                                            this.set_sidebar_preview_lines(3, cx);
+                                        });
+                                    },
+                                )
                                 .selected(preview_lines == 3),
                             ]
                         },
@@ -2527,9 +2532,9 @@ impl Padu {
                 SidebarGroup::Pinned
             } else {
                 match self.state.sidebar_grouping {
-                    SidebarGrouping::Status => SidebarGroup::Status(
-                        daemon_sidebar::status_group_kind(target_session),
-                    ),
+                    SidebarGrouping::Status => {
+                        SidebarGroup::Status(daemon_sidebar::status_group_kind(target_session))
+                    }
                     SidebarGrouping::Updated => {
                         let today = Local::now().date_naive();
                         let offset = Local::now().offset().local_minus_utc();
@@ -3104,11 +3109,8 @@ impl Padu {
                         })
                         .child(title)
                         .when(working, |element| {
-                            element.child(motion::spin_slow(icon(
-                                "icons/loader-circle.svg",
-                                12.0,
-                                status_color(&theme, session.status),
-                            )))
+                            element
+                                .child(sidebar_working_badge(status_color(&theme, session.status)))
                         })
                         .when(session.status == SessionStatus::Waiting, |element| {
                             element.child(icon(
@@ -3172,11 +3174,8 @@ impl Padu {
                         })
                         .child(title)
                         .when(working, |element| {
-                            element.child(motion::spin_slow(icon(
-                                "icons/loader-circle.svg",
-                                12.0,
-                                status_color(&theme, session.status),
-                            )))
+                            element
+                                .child(sidebar_working_badge(status_color(&theme, session.status)))
                         })
                         .when(session.status == SessionStatus::Waiting, |element| {
                             element.child(icon(
@@ -3222,9 +3221,12 @@ impl Padu {
                                         // tab up with the ascender.
                                         .child(
                                             icon("icons/folder.svg", 12.5, name_color)
-                                                .with_transformation(gpui::Transformation::translate(
-                                                    point(px(0.0), px(1.0)),
-                                                )),
+                                                .with_transformation(
+                                                    gpui::Transformation::translate(point(
+                                                        px(0.0),
+                                                        px(1.0),
+                                                    )),
+                                                ),
                                         ),
                                 )
                                 .child(
@@ -3245,10 +3247,7 @@ impl Padu {
                                 )
                                 .when(branch.is_some(), |element| {
                                     element.child(
-                                        div()
-                                            .flex_none()
-                                            .text_color(theme.text_ghost)
-                                            .child("·"),
+                                        div().flex_none().text_color(theme.text_ghost).child("·"),
                                     )
                                 })
                                 .when_some(branch.clone(), |element, branch_name| {
@@ -3284,8 +3283,7 @@ impl Padu {
                 .when(status_grouping, |element| {
                     let user_preview = session.last_user_preview.clone();
                     let assistant_preview = if working {
-                        session
-                            .sidebar_live_thinking_preview()
+                        self.sidebar_thinking_preview_cached(session)
                             .or_else(|| session.last_assistant_preview.clone())
                     } else {
                         session.last_assistant_preview.clone()
@@ -3469,8 +3467,7 @@ impl Padu {
             .flatten();
         div()
             .id("window-header")
-            .h(sp(48.0))
-            .flex_none()
+            .size_full()
             .flex()
             .items_center()
             .gap(sp(8.0))
@@ -4037,10 +4034,7 @@ mod tests {
     #[test]
     fn local_sidebar_branch_uses_the_cached_checkout() {
         let project = Project::from_path(PathBuf::from("/repo/padu"));
-        let labels = HashMap::from([(
-            project.path.clone(),
-            SharedString::from("release/local"),
-        )]);
+        let labels = HashMap::from([(project.path.clone(), SharedString::from("release/local"))]);
         assert_eq!(
             sidebar_row_branch_label(&SessionWorkspace::Local, Some(&project), &labels).as_deref(),
             Some("release/local")
@@ -4092,13 +4086,8 @@ mod tests {
         rows.push(SidebarRow::GroupSpacer);
 
         let index = sidebar_session_row_index(&rows, target).unwrap();
-        let offset = sidebar_bottom_aligned_offset(
-            &rows,
-            index,
-            px(400.0),
-            SidebarGrouping::Updated,
-            2,
-        );
+        let offset =
+            sidebar_bottom_aligned_offset(&rows, index, px(400.0), SidebarGrouping::Updated, 2);
 
         assert_eq!(index, 35);
         assert_eq!(offset.item_ix, 28);
