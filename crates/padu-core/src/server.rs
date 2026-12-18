@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::net::{TcpListener, TcpStream};
+#[cfg(unix)]
+use std::os::fd::{AsRawFd as _, RawFd};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -24,12 +26,148 @@ use crate::protocol::{
     SequencedEvent, ServerMessage, WireDriverEvent,
 };
 
+#[cfg(not(unix))]
 const ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(25);
+#[cfg(not(unix))]
 const SOCKET_POLL_INTERVAL: Duration = Duration::from_millis(25);
+/// Upper bound between checks of the external `shutdown: AtomicBool` flag while
+/// Unix `poll(2)` is idle. Live traffic and WebSocket shutdown commands wake
+/// `poll(2)` immediately through their `WakePipe`s.
+#[cfg(unix)]
+const SHUTDOWN_POLL_MS: libc::c_int = 250;
 const MAX_HANDSHAKE_MESSAGE_BYTES: usize = 64 * 1024;
 const MAX_CONNECTIONS: usize = 64;
 const MAX_REPLAY_EVENTS_PER_SESSION: usize = 4096;
 const MAX_CACHED_RESPONSES: usize = 2048;
+
+#[cfg(unix)]
+struct WakePipe {
+    read_fd: RawFd,
+    write_fd: RawFd,
+}
+
+#[cfg(unix)]
+impl WakePipe {
+    fn new() -> io::Result<Self> {
+        let mut fds = [0 as libc::c_int; 2];
+        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let pipe = Self {
+            read_fd: fds[0],
+            write_fd: fds[1],
+        };
+        configure_nonblocking_cloexec(pipe.read_fd)?;
+        configure_nonblocking_cloexec(pipe.write_fd)?;
+        Ok(pipe)
+    }
+
+    fn wake(&self) {
+        let byte = 1u8;
+        let _ = unsafe { libc::write(self.write_fd, (&byte as *const u8).cast(), 1) };
+    }
+
+    fn drain(&self) {
+        let mut buf = [0u8; 64];
+        loop {
+            let n = unsafe { libc::read(self.read_fd, buf.as_mut_ptr().cast(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for WakePipe {
+    fn drop(&mut self) {
+        unsafe {
+            libc::close(self.read_fd);
+            libc::close(self.write_fd);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn configure_nonblocking_cloexec(fd: RawFd) -> io::Result<()> {
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        if flags < 0 || libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let fd_flags = libc::fcntl(fd, libc::F_GETFD);
+        if fd_flags < 0 || libc::fcntl(fd, libc::F_SETFD, fd_flags | libc::FD_CLOEXEC) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[derive(Default)]
+struct ShutdownWakes {
+    pipes: Mutex<Vec<Weak<WakePipe>>>,
+}
+
+#[cfg(unix)]
+impl ShutdownWakes {
+    fn register(&self, pipe: &Arc<WakePipe>) {
+        let mut pipes = self.pipes.lock();
+        pipes.retain(|weak| weak.strong_count() > 0);
+        pipes.push(Arc::downgrade(pipe));
+    }
+
+    fn wake_all(&self) {
+        let mut pipes = self.pipes.lock();
+        pipes.retain(|weak| {
+            if let Some(pipe) = weak.upgrade() {
+                pipe.wake();
+                true
+            } else {
+                false
+            }
+        });
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct OutgoingSender {
+    sender: Sender<ServerMessage>,
+    #[cfg(unix)]
+    wake: Option<Arc<WakePipe>>,
+}
+
+impl OutgoingSender {
+    #[cfg(unix)]
+    fn with_wake(sender: Sender<ServerMessage>, wake: Arc<WakePipe>) -> Self {
+        Self {
+            sender,
+            wake: Some(wake),
+        }
+    }
+
+    fn send(
+        &self,
+        message: ServerMessage,
+    ) -> Result<(), crossbeam_channel::SendError<ServerMessage>> {
+        self.sender.send(message)?;
+        #[cfg(unix)]
+        if let Some(wake) = &self.wake {
+            wake.wake();
+        }
+        Ok(())
+    }
+}
+
+impl From<Sender<ServerMessage>> for OutgoingSender {
+    fn from(sender: Sender<ServerMessage>) -> Self {
+        Self {
+            sender,
+            #[cfg(unix)]
+            wake: None,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct ServerOptions {
@@ -127,7 +265,7 @@ impl EventSink {
 struct HubState {
     next_subscriber_id: u64,
     task_state_revision: u64,
-    subscribers: HashMap<u64, Sender<ServerMessage>>,
+    subscribers: HashMap<u64, OutgoingSender>,
     active_runtimes: HashMap<Uuid, Uuid>,
     next_sequences: HashMap<(Uuid, Uuid), u64>,
     journal: HashMap<(Uuid, Uuid), VecDeque<SequencedEvent>>,
@@ -212,7 +350,7 @@ impl Default for Hub {
 
 struct DispatchedRequest {
     request: Request,
-    outgoing: Sender<ServerMessage>,
+    outgoing: OutgoingSender,
     source_subscriber_id: u64,
 }
 
@@ -300,8 +438,9 @@ impl Hub {
     pub(crate) fn subscribe(
         &self,
         resume_from: &[ReplayCursor],
-        sender: Sender<ServerMessage>,
+        sender: impl Into<OutgoingSender>,
     ) -> u64 {
+        let sender = sender.into();
         let mut state = self.state.lock();
         for (&(session_id, runtime_id), events) in &state.journal {
             let sequence = resume_from
@@ -501,9 +640,10 @@ impl RequestDispatcher {
     fn dispatch(
         &self,
         request: Request,
-        outgoing: Sender<ServerMessage>,
+        outgoing: impl Into<OutgoingSender>,
         source_subscriber_id: u64,
     ) {
+        let outgoing = outgoing.into();
         if command_targets_runtime(&request.command) {
             self.dispatch_runtime(request, outgoing, source_subscriber_id);
         } else {
@@ -514,7 +654,7 @@ impl RequestDispatcher {
     fn dispatch_independent(
         &self,
         request: Request,
-        outgoing: Sender<ServerMessage>,
+        outgoing: OutgoingSender,
         source_subscriber_id: u64,
     ) {
         let backend = self.backend.clone();
@@ -539,7 +679,7 @@ impl RequestDispatcher {
     fn dispatch_runtime(
         &self,
         request: Request,
-        outgoing: Sender<ServerMessage>,
+        outgoing: OutgoingSender,
         source_subscriber_id: u64,
     ) {
         let session_id = request.session_id;
@@ -625,34 +765,126 @@ pub fn serve(
     let dispatcher = Arc::new(RequestDispatcher::new(backend.clone(), hub.clone()));
     let options = Arc::new(options);
     let active_connections = Arc::new(AtomicUsize::new(0));
+    #[cfg(unix)]
+    serve_unix(
+        &listener,
+        &token,
+        &dispatcher,
+        &hub,
+        &shutdown,
+        &options,
+        &active_connections,
+    )?;
+    #[cfg(not(unix))]
+    serve_polling(
+        &listener,
+        &token,
+        &dispatcher,
+        &hub,
+        &shutdown,
+        &options,
+        &active_connections,
+    )?;
+    backend.shutdown();
+    Ok(())
+}
+
+#[cfg(unix)]
+fn serve_unix(
+    listener: &TcpListener,
+    token: &str,
+    dispatcher: &Arc<RequestDispatcher>,
+    hub: &Arc<Hub>,
+    shutdown: &Arc<AtomicBool>,
+    options: &Arc<ServerOptions>,
+    active_connections: &Arc<AtomicUsize>,
+) -> anyhow::Result<()> {
+    let shutdown_wakes = Arc::new(ShutdownWakes::default());
+    let accept_wake =
+        Arc::new(WakePipe::new().context("could not create Padu daemon listener wake pipe")?);
+    shutdown_wakes.register(&accept_wake);
+    let listener_fd = listener.as_raw_fd();
+
+    while !shutdown.load(Ordering::Acquire) {
+        accept_wake.drain();
+        if shutdown.load(Ordering::Acquire) {
+            break;
+        }
+        loop {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    spawn_connection_thread(
+                        stream,
+                        token,
+                        dispatcher,
+                        hub,
+                        shutdown,
+                        options,
+                        active_connections,
+                        &shutdown_wakes,
+                    )?;
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error).context("Padu daemon listener failed"),
+            }
+        }
+        if shutdown.load(Ordering::Acquire) {
+            break;
+        }
+        let mut poll_fds = [
+            libc::pollfd {
+                fd: listener_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: accept_wake.read_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        let ready = unsafe {
+            libc::poll(
+                poll_fds.as_mut_ptr(),
+                poll_fds.len() as libc::nfds_t,
+                SHUTDOWN_POLL_MS,
+            )
+        };
+        if ready < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error).context("Padu daemon listener poll failed");
+        }
+    }
+    shutdown_wakes.wake_all();
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn serve_polling(
+    listener: &TcpListener,
+    token: &str,
+    dispatcher: &Arc<RequestDispatcher>,
+    hub: &Arc<Hub>,
+    shutdown: &Arc<AtomicBool>,
+    options: &Arc<ServerOptions>,
+    active_connections: &Arc<AtomicUsize>,
+) -> anyhow::Result<()> {
     while !shutdown.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((stream, _)) => {
-                if active_connections
-                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
-                        (active < MAX_CONNECTIONS).then_some(active + 1)
-                    })
-                    .is_err()
-                {
-                    continue;
-                }
-                let connection_permit = ConnectionPermit(active_connections.clone());
-                let token = token.clone();
-                let dispatcher = dispatcher.clone();
-                let hub = hub.clone();
-                let shutdown = shutdown.clone();
-                let options = options.clone();
-                std::thread::Builder::new()
-                    .name("padu-daemon-connection".into())
-                    .spawn(move || {
-                        let _connection_permit = connection_permit;
-                        if let Err(error) =
-                            handle_connection(stream, &token, dispatcher, hub, shutdown, &options)
-                        {
-                            eprintln!("padu-daemon connection ended: {error:#}");
-                        }
-                    })
-                    .context("could not start Padu daemon connection thread")?;
+                spawn_connection_thread(
+                    stream,
+                    token,
+                    dispatcher,
+                    hub,
+                    shutdown,
+                    options,
+                    active_connections,
+                )?;
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                 std::thread::sleep(ACCEPT_POLL_INTERVAL);
@@ -661,7 +893,54 @@ pub fn serve(
             Err(error) => return Err(error).context("Padu daemon listener failed"),
         }
     }
-    backend.shutdown();
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_connection_thread(
+    stream: TcpStream,
+    token: &str,
+    dispatcher: &Arc<RequestDispatcher>,
+    hub: &Arc<Hub>,
+    shutdown: &Arc<AtomicBool>,
+    options: &Arc<ServerOptions>,
+    active_connections: &Arc<AtomicUsize>,
+    #[cfg(unix)] shutdown_wakes: &Arc<ShutdownWakes>,
+) -> anyhow::Result<()> {
+    if active_connections
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+            (active < MAX_CONNECTIONS).then_some(active + 1)
+        })
+        .is_err()
+    {
+        return Ok(());
+    }
+    let connection_permit = ConnectionPermit(active_connections.clone());
+    let token = token.to_owned();
+    let dispatcher = dispatcher.clone();
+    let hub = hub.clone();
+    let shutdown = shutdown.clone();
+    let options = options.clone();
+    #[cfg(unix)]
+    let shutdown_wakes = shutdown_wakes.clone();
+    std::thread::Builder::new()
+        .name("padu-daemon-connection".into())
+        .spawn(move || {
+            let _connection_permit = connection_permit;
+            if let Err(error) = handle_connection(
+                stream,
+                &token,
+                dispatcher,
+                hub,
+                shutdown,
+                &options,
+                #[cfg(unix)]
+                &shutdown_wakes,
+            ) {
+                eprintln!("padu-daemon connection ended: {error:#}");
+            }
+        })
+        .context("could not start Padu daemon connection thread")?;
     Ok(())
 }
 
@@ -672,10 +951,12 @@ fn handle_connection(
     hub: Arc<Hub>,
     shutdown: Arc<AtomicBool>,
     options: &ServerOptions,
+    #[cfg(unix)] shutdown_wakes: &Arc<ShutdownWakes>,
 ) -> anyhow::Result<()> {
     // Accepted sockets can inherit the listener's nonblocking flag on some
-    // platforms. The handshake is deliberately blocking; steady-state reads
-    // get their bounded polling behavior from SO_RCVTIMEO below.
+    // platforms. The handshake is deliberately blocking; steady-state I/O
+    // switches to non-blocking `poll(2)` on Unix (or bounded SO_RCVTIMEO on
+    // non-Unix platforms) right after authentication completes.
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let config = WebSocketConfig::default()
@@ -735,16 +1016,248 @@ fn handle_connection(
         config.max_message_size = Some(MAX_WIRE_MESSAGE_BYTES);
         config.max_frame_size = Some(MAX_WIRE_MESSAGE_BYTES);
     });
-    socket
-        .get_mut()
-        .set_read_timeout(Some(SOCKET_POLL_INTERVAL))?;
 
-    let (outgoing, outgoing_rx) = unbounded();
-    let subscriber_id = hub.subscribe(&resume_from, outgoing.clone());
+    #[cfg(unix)]
+    {
+        socket.get_mut().set_read_timeout(None)?;
+        socket.get_mut().set_nonblocking(true)?;
+        let wake =
+            Arc::new(WakePipe::new().context("could not create Padu daemon connection wake pipe")?);
+        shutdown_wakes.register(&wake);
+        let (outgoing_tx, outgoing_rx) = unbounded();
+        let outgoing = OutgoingSender::with_wake(outgoing_tx, wake.clone());
+        let subscriber_id = hub.subscribe(&resume_from, outgoing.clone());
+        let result = run_connection_unix(
+            &mut socket,
+            &outgoing,
+            &outgoing_rx,
+            &wake,
+            &dispatcher,
+            subscriber_id,
+            &shutdown,
+            options,
+            shutdown_wakes,
+        );
+        hub.unsubscribe(subscriber_id);
+        return result;
+    }
+
+    #[cfg(not(unix))]
+    {
+        socket
+            .get_mut()
+            .set_read_timeout(Some(SOCKET_POLL_INTERVAL))?;
+        let (outgoing_tx, outgoing_rx) = unbounded();
+        let outgoing = OutgoingSender::from(outgoing_tx);
+        let subscriber_id = hub.subscribe(&resume_from, outgoing.clone());
+        let result = run_connection_polling(
+            &mut socket,
+            &outgoing,
+            &outgoing_rx,
+            &dispatcher,
+            subscriber_id,
+            &shutdown,
+            options,
+        );
+        hub.unsubscribe(subscriber_id);
+        return result;
+    }
+}
+
+#[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
+fn run_connection_unix(
+    socket: &mut WebSocket<TcpStream>,
+    outgoing: &OutgoingSender,
+    outgoing_rx: &Receiver<ServerMessage>,
+    wake: &WakePipe,
+    dispatcher: &Arc<RequestDispatcher>,
+    subscriber_id: u64,
+    shutdown: &Arc<AtomicBool>,
+    options: &ServerOptions,
+    shutdown_wakes: &Arc<ShutdownWakes>,
+) -> anyhow::Result<()> {
+    let socket_fd = socket.get_ref().as_raw_fd();
+    let mut pending_frame: Option<Message> = None;
+    let mut needs_flush = false;
 
     'connection: while !shutdown.load(Ordering::Acquire) {
+        // Drain wake signals before inspecting `outgoing_rx` and `shutdown` so
+        // any producer sending after our check leaves a fresh byte in the pipe.
+        wake.drain();
+        if shutdown.load(Ordering::Acquire) {
+            break 'connection;
+        }
+
+        if needs_flush {
+            match socket.flush() {
+                Ok(()) => needs_flush = false,
+                Err(tungstenite::Error::Io(error)) if retryable_io(&error) => {}
+                Err(_) => break 'connection,
+            }
+        }
+
+        if !needs_flush {
+            loop {
+                let next_frame = if let Some(frame) = pending_frame.take() {
+                    Some(frame)
+                } else {
+                    match outgoing_rx.try_recv() {
+                        Ok(message) => {
+                            let Ok(payload) = serde_json::to_string(&message) else {
+                                break 'connection;
+                            };
+                            Some(Message::Text(payload.into()))
+                        }
+                        Err(_) => None,
+                    }
+                };
+                let Some(frame) = next_frame else {
+                    break;
+                };
+                match socket.write(frame) {
+                    Ok(()) => {
+                        needs_flush = true;
+                        match socket.flush() {
+                            Ok(()) => needs_flush = false,
+                            Err(tungstenite::Error::Io(error)) if retryable_io(&error) => break,
+                            Err(_) => break 'connection,
+                        }
+                    }
+                    Err(tungstenite::Error::WriteBufferFull(frame)) => {
+                        pending_frame = Some(*frame);
+                        needs_flush = true;
+                        break;
+                    }
+                    Err(tungstenite::Error::Io(error)) if retryable_io(&error) => {
+                        needs_flush = true;
+                        break;
+                    }
+                    Err(_) => break 'connection,
+                }
+            }
+        }
+
+        loop {
+            match socket.read() {
+                Ok(Message::Text(text)) => match serde_json::from_str(text.as_ref()) {
+                    Ok(ClientMessage::Request(request)) => {
+                        dispatcher.dispatch(request, outgoing.clone(), subscriber_id);
+                    }
+                    Ok(ClientMessage::Shutdown) => {
+                        if options.allow_shutdown {
+                            if let Ok(payload) = serde_json::to_string(&ServerMessage::ShuttingDown)
+                            {
+                                let _ = socket.write(Message::Text(payload.into()));
+                                flush_for_shutdown(socket, socket_fd);
+                            }
+                            shutdown.store(true, Ordering::Release);
+                            shutdown_wakes.wake_all();
+                            break 'connection;
+                        }
+                        let _ = outgoing.send(ServerMessage::Rejected {
+                            message: "daemon shutdown is managed by its service owner".into(),
+                        });
+                    }
+                    Ok(ClientMessage::Hello { .. }) => {}
+                    Err(error) => {
+                        eprintln!("padu-daemon ignored invalid message: {error}");
+                    }
+                },
+                Ok(Message::Close(_)) => break 'connection,
+                Ok(Message::Ping(_)) => {
+                    needs_flush = true;
+                    match socket.flush() {
+                        Ok(()) => needs_flush = false,
+                        Err(tungstenite::Error::Io(error)) if retryable_io(&error) => {}
+                        Err(_) => break 'connection,
+                    }
+                }
+                Ok(_) => {}
+                Err(tungstenite::Error::Io(error)) if retryable_io(&error) => break,
+                Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
+                    break 'connection;
+                }
+                Err(error) => return Err(error).context("Padu daemon WebSocket failed"),
+            }
+        }
+
+        if shutdown.load(Ordering::Acquire) {
+            break 'connection;
+        }
+        if !needs_flush && (pending_frame.is_some() || !outgoing_rx.is_empty()) {
+            continue 'connection;
+        }
+
+        let mut poll_fds = [
+            libc::pollfd {
+                fd: socket_fd,
+                events: libc::POLLIN | if needs_flush { libc::POLLOUT } else { 0 },
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: wake.read_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        let ready = unsafe {
+            libc::poll(
+                poll_fds.as_mut_ptr(),
+                poll_fds.len() as libc::nfds_t,
+                SHUTDOWN_POLL_MS,
+            )
+        };
+        if ready < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue 'connection;
+            }
+            return Err(error).context("Padu daemon connection poll failed");
+        }
+        if (poll_fds[0].revents & (libc::POLLERR | libc::POLLNVAL)) != 0
+            && (poll_fds[0].revents & libc::POLLIN) == 0
+        {
+            break 'connection;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn flush_for_shutdown(socket: &mut WebSocket<TcpStream>, socket_fd: RawFd) {
+    for _ in 0..20 {
+        match socket.flush() {
+            Ok(()) => return,
+            Err(tungstenite::Error::Io(error)) if retryable_io(&error) => {
+                let mut pfd = libc::pollfd {
+                    fd: socket_fd,
+                    events: libc::POLLOUT,
+                    revents: 0,
+                };
+                let ready = unsafe { libc::poll(&mut pfd, 1, 50) };
+                if ready <= 0 {
+                    return;
+                }
+            }
+            Err(_) => return,
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn run_connection_polling(
+    socket: &mut WebSocket<TcpStream>,
+    outgoing: &OutgoingSender,
+    outgoing_rx: &Receiver<ServerMessage>,
+    dispatcher: &Arc<RequestDispatcher>,
+    subscriber_id: u64,
+    shutdown: &Arc<AtomicBool>,
+    options: &ServerOptions,
+) -> anyhow::Result<()> {
+    'connection: while !shutdown.load(Ordering::Acquire) {
         while let Ok(message) = outgoing_rx.try_recv() {
-            if write_json(&mut socket, &message).is_err() {
+            if write_json(socket, &message).is_err() {
                 break 'connection;
             }
         }
@@ -755,12 +1268,12 @@ fn handle_connection(
                 }
                 Ok(ClientMessage::Shutdown) => {
                     if options.allow_shutdown {
-                        write_json(&mut socket, &ServerMessage::ShuttingDown)?;
+                        write_json(socket, &ServerMessage::ShuttingDown)?;
                         shutdown.store(true, Ordering::Release);
                         break;
                     }
                     write_json(
-                        &mut socket,
+                        socket,
                         &ServerMessage::Rejected {
                             message: "daemon shutdown is managed by its service owner".into(),
                         },
@@ -781,7 +1294,6 @@ fn handle_connection(
             Err(error) => return Err(error).context("Padu daemon WebSocket failed"),
         }
     }
-    hub.unsubscribe(subscriber_id);
     Ok(())
 }
 
@@ -995,11 +1507,12 @@ enum TaskCatalogAction {
 
 fn handle_request(
     request: Request,
-    outgoing: Sender<ServerMessage>,
+    outgoing: impl Into<OutgoingSender>,
     source_subscriber_id: u64,
     backend: Arc<dyn Backend>,
     hub: Arc<Hub>,
 ) -> HandledRequest {
+    let outgoing = outgoing.into();
     let request_id = request.request_id;
     let notification = request_id.is_nil();
     let session_id = request.session_id;
@@ -1104,7 +1617,7 @@ fn card_updated_task_id(payload: &ResponsePayload) -> Option<Uuid> {
 
 fn send_dispatch_error(
     request_id: Uuid,
-    outgoing: Sender<ServerMessage>,
+    outgoing: OutgoingSender,
     hub: &Arc<Hub>,
     message: String,
 ) {
@@ -2440,6 +2953,83 @@ mod tests {
             }
         }
         assert_eq!(close_responses, [true, true]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_wake_pipe_and_shutdown_wakes_are_event_driven() {
+        let pipe = Arc::new(WakePipe::new().unwrap());
+        let poll_ready = |pipe: &WakePipe| -> i32 {
+            let mut pfd = libc::pollfd {
+                fd: pipe.read_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            unsafe { libc::poll(&mut pfd, 1, 0) }
+        };
+        assert_eq!(poll_ready(&pipe), 0);
+
+        let shutdown_wakes = ShutdownWakes::default();
+        let ephemeral = Arc::new(WakePipe::new().unwrap());
+        shutdown_wakes.register(&pipe);
+        shutdown_wakes.register(&ephemeral);
+        drop(ephemeral);
+
+        shutdown_wakes.wake_all();
+        assert_eq!(poll_ready(&pipe), 1);
+        pipe.drain();
+        assert_eq!(poll_ready(&pipe), 0);
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let server_shutdown = shutdown.clone();
+        let server = std::thread::spawn(move || {
+            serve(
+                listener,
+                "secret".into(),
+                Arc::new(TaskStateBackend::default()),
+                server_shutdown,
+                ServerOptions {
+                    allow_shutdown: true,
+                    ..ServerOptions::default()
+                },
+            )
+            .unwrap()
+        });
+
+        let source = DaemonClient::connect(&address.to_string(), "secret".into()).unwrap();
+        let observer = DaemonClient::connect(&address.to_string(), "secret".into()).unwrap();
+        let observer_revisions = observer.subscribe_task_state();
+        // Let both server threads settle into `poll(2)` before firing events.
+        std::thread::sleep(Duration::from_millis(20));
+
+        let session = AgentSession::new(Uuid::new_v4(), ProviderKind::Codex);
+        let session_id = session.id;
+        source
+            .request(
+                Uuid::nil(),
+                Uuid::nil(),
+                Command::SaveTaskState {
+                    projects: Vec::new(),
+                    live_session_ids: vec![session_id],
+                    sessions: vec![session],
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            observer_revisions.recv_timeout(Duration::from_secs(1)),
+            Ok(1)
+        );
+
+        let started = std::time::Instant::now();
+        source.shutdown();
+        server.join().unwrap();
+        assert!(
+            started.elapsed() < Duration::from_millis(SHUTDOWN_POLL_MS as u64),
+            "shutdown should wake the listener via WakePipe without waiting for the fallback poll timeout"
+        );
+        drop(observer);
     }
 
     fn test_start_options() -> WireDriverStartOptions {
