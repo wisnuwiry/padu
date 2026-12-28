@@ -1054,6 +1054,20 @@ impl Padu {
         cx: &mut Context<Self>,
     ) {
         let runtime_ids = self.runtimes.keys().copied().collect::<HashSet<_>>();
+        // Another client moved these to a new agent; the merge below only
+        // carries the provider, not the rest of what changed with it.
+        let switched =
+            self.state
+                .sessions
+                .iter()
+                .filter(|local| {
+                    local.has_started()
+                        && snapshot.sessions.iter().any(|remote| {
+                            remote.id == local.id && remote.provider != local.provider
+                        })
+                })
+                .map(|local| (local.id, local.provider))
+                .collect::<Vec<_>>();
         let removed = merge_remote_session_catalog(
             &mut self.state.sessions,
             snapshot.sessions,
@@ -1068,6 +1082,9 @@ impl Padu {
             self.task_switcher.remove(*session_id);
         }
         self.state.projects = snapshot.projects;
+        for (session_id, previous) in switched {
+            self.adopt_remote_provider_switch(session_id, previous, cx);
+        }
 
         let attach = self
             .state
@@ -1127,8 +1144,118 @@ impl Padu {
         }
     }
 
+    /// Stop everything that could act for the old agent until the daemon's copy
+    /// of the task arrives. Returns false if one is already on its way.
+    fn begin_provider_switch(&mut self, session_id: Uuid) -> bool {
+        if !self.provider_switches.insert(session_id) {
+            return false;
+        }
+        // An attachment still in flight would bring the old agent back.
+        self.runtime_attach_pending.remove(&session_id);
+        self.reset_session_runtime(session_id);
+        true
+    }
+
+    pub(super) fn request_provider_switch(
+        &mut self,
+        session_id: Uuid,
+        command: padu_client::Command,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.begin_provider_switch(session_id) {
+            return;
+        }
+        let daemon = self.daemon.client();
+        cx.spawn(async move |padu, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { daemon.request(session_id, Uuid::nil(), command) })
+                .await;
+            let _ = padu.update(cx, |padu, cx| {
+                let error = match result {
+                    Ok(padu_client::ResponsePayload::Session {
+                        session: Some(session),
+                    }) => return padu.finish_provider_switch(session, cx),
+                    Ok(_) => tr!("errors.task_project_not_found"),
+                    Err(error) => error.to_string(),
+                };
+                // Queued prompts stay visible rather than going to the old agent.
+                padu.provider_switches.remove(&session_id);
+                padu.show_toast(error);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn adopt_remote_provider_switch(
+        &mut self,
+        session_id: Uuid,
+        previous: ProviderKind,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.begin_provider_switch(session_id) {
+            return;
+        }
+        let daemon = self.daemon.clone();
+        cx.spawn(async move |padu, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(
+                    async move { padu_client::persistence::hydrate_session(&daemon, session_id) },
+                )
+                .await;
+            let _ = padu.update(cx, |padu, cx| match result {
+                Ok(Some(session)) => padu.finish_provider_switch(session, cx),
+                _ => {
+                    padu.provider_switches.remove(&session_id);
+                    // Left as it was, so the next catalog refresh tries again.
+                    if let Some(session) = padu
+                        .state
+                        .sessions
+                        .iter_mut()
+                        .find(|session| session.id == session_id)
+                    {
+                        session.provider = previous;
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn finish_provider_switch(&mut self, mut switched: AgentSession, cx: &mut Context<Self>) {
+        let session_id = switched.id;
+        if !self.provider_switches.remove(&session_id) {
+            return;
+        }
+        let Some(session) = self.state.session_mut(session_id) else {
+            return;
+        };
+        // Prompts submitted while waiting were queued on this copy only.
+        for queued in session.queued_messages.drain(..) {
+            if !switched
+                .queued_messages
+                .iter()
+                .any(|candidate| candidate.id == queued.id)
+            {
+                switched.queued_messages.push(queued);
+            }
+        }
+        *session = switched;
+        if self.state.selected_session == Some(session_id) {
+            self.reset_visible_state();
+            self.reset_transcript_rows(self.transcript_row_count());
+            self.refresh_composer_sources(cx);
+        }
+        self.save();
+        self.drain_queued_message(session_id, cx);
+        cx.notify();
+    }
+
     pub(super) fn start_runtime_attachment(&mut self, session_id: Uuid, cx: &mut Context<Self>) {
         if self.runtimes.contains_key(&session_id)
+            || self.provider_switches.contains(&session_id)
             || !self.runtime_attach_pending.insert(session_id)
         {
             return;
@@ -2847,6 +2974,7 @@ impl Padu {
     pub(super) fn start_goal_runtime(&mut self, session_id: Uuid, cx: &mut Context<Self>) {
         if self.runtimes.contains_key(&session_id)
             || self.goal_runtime_starts.contains(&session_id)
+            || self.provider_switches.contains(&session_id)
             || self.submission_preparations.contains(&session_id)
         {
             // An installed or installing runtime picks the queue up when the
@@ -3262,6 +3390,7 @@ impl Padu {
             // Messages parked behind a goal-initiated provider start stay
             // queued until that runtime installs.
             || self.goal_runtime_starts.contains(&session_id)
+            || self.provider_switches.contains(&session_id)
         {
             return;
         }
@@ -3305,7 +3434,10 @@ impl Padu {
         // A goal operation is already starting this session's provider.
         // Queue the message so it lands on that thread — after the goal —
         // instead of racing a second provider process into existence.
-        if self.goal_runtime_starts.contains(&session_id) {
+        // The same holds while the task is moving to another agent.
+        if self.goal_runtime_starts.contains(&session_id)
+            || self.provider_switches.contains(&session_id)
+        {
             self.enqueue_follow_up_submission(session_id, submission, cx);
             self.defer_queue_drain(session_id);
             return;

@@ -408,6 +408,7 @@ impl Padu {
         let was_selected = self.state.selected_session == Some(session_id);
         self.submission_preparations.remove(&session_id);
         self.goal_runtime_starts.remove(&session_id);
+        self.provider_switches.remove(&session_id);
         self.pending_goal_operations.remove(&session_id);
         self.goal_observed_at.remove(&session_id);
         self.reset_session_runtime(session_id);
@@ -1070,6 +1071,34 @@ impl Padu {
         self.remember_selected_model_traits();
         let (reasoning_effort, service_tier, context_window) =
             self.state.model_traits_for(provider, &model);
+        // A started task changes agent in the daemon, which holds the whole
+        // conversation; this client adopts the result.
+        if provider_changed
+            && self
+                .selected_session()
+                .is_some_and(AgentSession::has_started)
+        {
+            self.state.last_provider = provider;
+            self.state.last_model = Some(model.clone());
+            self.state.last_reasoning_effort = reasoning_effort.clone();
+            self.state.last_service_tier = service_tier.clone();
+            self.state.last_context_window = context_window.clone();
+            self.model_picker_tab = ModelPickerTab::Provider(provider);
+            self.request_provider_switch(
+                session_id,
+                padu_client::Command::SwitchSessionProvider {
+                    provider,
+                    model: Some(model),
+                    reasoning_effort,
+                    service_tier,
+                    context_window,
+                },
+                cx,
+            );
+            self.save();
+            cx.notify();
+            return;
+        }
         if let Some(session) = self.selected_session_mut() {
             session.switch_provider(provider);
             session.model = Some(model.clone());

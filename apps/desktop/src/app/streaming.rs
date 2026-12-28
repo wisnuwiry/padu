@@ -109,7 +109,14 @@ impl Padu {
             Some(StreamPhase::Reasoning | StreamPhase::Activity)
         );
         if let Some(session) = self.state.session_mut(session_id) {
-            for block in session.transcript_blocks.iter_mut().rev() {
+            // A new agent may reuse an identifier the previous one handed out.
+            let foreign = session.turns_outside_native_session();
+            let current = session.transcript_blocks.iter_mut().rev().filter(|block| {
+                block
+                    .turn_id
+                    .is_none_or(|turn_id| !foreign.contains(&turn_id))
+            });
+            for block in current {
                 let matching = block.activities.iter_mut().rev().find(|activity| {
                     item.source_id
                         .as_ref()
