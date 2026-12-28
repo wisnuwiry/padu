@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use crate::{
@@ -32,6 +33,10 @@ pub struct PaduBackend {
     sessions: Mutex<HashMap<Uuid, (Uuid, DriverHandle)>>,
     terminals: Mutex<HashMap<Uuid, (Uuid, crate::terminal::DaemonTerminal)>>,
     settings: DaemonSettingsStore,
+    accounts: crate::accounts::AccountStore,
+    /// Each runtime's provider and whether it is mid-turn, so an account switch
+    /// can close the idle ones.
+    runtime_activity: Mutex<HashMap<Uuid, (ProviderKind, Arc<AtomicBool>)>>,
     task_store: StateStore,
     task_state: Mutex<PersistedState>,
     removed_session_ids: Mutex<HashSet<Uuid>>,
@@ -64,7 +69,18 @@ impl PaduBackend {
             .parent()
             .unwrap_or_else(|| std::path::Path::new("."))
             .to_owned();
+        let accounts = crate::accounts::AccountStore::open(
+            task_store
+                .path()
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join("accounts"),
+            crate::accounts::DefaultDirectories::detect(),
+        )?;
+        accounts.publish();
         Ok(Self {
+            accounts,
+            runtime_activity: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             terminals: Mutex::new(HashMap::new()),
             settings,
@@ -80,6 +96,28 @@ impl PaduBackend {
             usage_rates_dir,
             default_cwd: std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")),
         })
+    }
+
+    /// Running processes keep the credentials they started with. Closing the
+    /// idle ones reports their exit to every client, which then starts afresh
+    /// under the newly selected account.
+    fn close_idle_runtimes(&self, provider: ProviderKind) {
+        let idle = self
+            .runtime_activity
+            .lock()
+            .iter()
+            .filter(|(_, (candidate, busy))| {
+                *candidate == provider && !busy.load(Ordering::Acquire)
+            })
+            .map(|(session_id, _)| *session_id)
+            .collect::<Vec<_>>();
+        let closed = {
+            let mut sessions = self.sessions.lock();
+            idle.iter()
+                .filter_map(|session_id| sessions.remove(session_id))
+                .collect::<Vec<_>>()
+        };
+        drop(closed);
     }
 
     /// Keeps legacy `DaemonSettings.disabled_providers` derived from the
@@ -685,6 +723,44 @@ impl Backend for PaduBackend {
                     _ => bail!("provider has no plan usage fetcher"),
                 };
                 Ok(ResponsePayload::PlanUsage { usage })
+            }
+            Command::ProviderAccounts {
+                operation,
+                binary_override,
+            } => {
+                use padu_protocol::accounts::ProviderAccountOperation as Operation;
+                match operation {
+                    Operation::List => {}
+                    Operation::Add { provider } => self.accounts.add(provider)?,
+                    Operation::Activate {
+                        provider,
+                        account_id,
+                    } => {
+                        self.accounts.activate(provider, account_id)?;
+                        self.accounts.publish();
+                        self.close_idle_runtimes(provider);
+                    }
+                    Operation::SignIn {
+                        provider,
+                        account_id,
+                    } => {
+                        ensure_shell_environment();
+                        let binary =
+                            crate::model::provider_probe(provider, binary_override.as_deref())
+                                .path
+                                .ok_or_else(|| {
+                                    anyhow!("{} is not installed", provider.display_name())
+                                })?;
+                        self.accounts.sign_in(provider, account_id, &binary)?;
+                        if self.accounts.is_active(provider, account_id) {
+                            self.close_idle_runtimes(provider);
+                        }
+                    }
+                    Operation::Remove { account_id } => self.accounts.remove(account_id)?,
+                }
+                Ok(ResponsePayload::ProviderAccounts {
+                    accounts: self.accounts.list(),
+                })
             }
             Command::ProbeComputerPermissions { prompt } => {
                 Ok(ResponsePayload::ComputerPermissions {
@@ -1420,6 +1496,10 @@ impl Backend for PaduBackend {
                 let handle = driver::start_local(provider, options, event_sender)?;
                 let supports_steer = handle.supports_steer();
                 let thread_events = events.clone();
+                let busy = Arc::new(AtomicBool::new(false));
+                self.runtime_activity
+                    .lock()
+                    .insert(session_id, (provider, busy.clone()));
                 std::thread::Builder::new()
                     .name(format!("padu-daemon-events-{session_id}"))
                     .spawn(move || {
@@ -1432,6 +1512,13 @@ impl Backend for PaduBackend {
                                     )),
                                 )
                             });
+                            match wire.kind.as_str() {
+                                "turnStarted" => busy.store(true, Ordering::Release),
+                                "turnFinished" | "processExited" => {
+                                    busy.store(false, Ordering::Release)
+                                }
+                                _ => {}
+                            }
                             if thread_events.send(wire).is_err() {
                                 break;
                             }
@@ -1472,6 +1559,11 @@ impl Backend for PaduBackend {
                     }
                     driver.clone()
                 };
+                if matches!(command, Command::Prompt { .. })
+                    && let Some((_, busy)) = self.runtime_activity.lock().get(&session_id)
+                {
+                    busy.store(true, Ordering::Release);
+                }
                 handle_driver_command(&driver, command)
             }
         }
@@ -2428,6 +2520,7 @@ fn handle_driver_command(
         | Command::RemoveAgyAcp
         | Command::ProbeProvider { .. }
         | Command::FetchPlanUsage { .. }
+        | Command::ProviderAccounts { .. }
         | Command::ProbeComputerPermissions { .. }
         | Command::LoadUsageHistory { .. }
         | Command::LoadSkills { .. }

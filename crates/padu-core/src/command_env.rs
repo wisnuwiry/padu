@@ -40,6 +40,15 @@ static SHELL_ENV_CAPTURE_ID: AtomicU64 = AtomicU64::new(0);
 /// launcher needs `node`). Callers can add provider-specific overrides after
 /// this.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
+    let mut command = command_without_accounts(program);
+    // After the shell's variables: a selected account outranks an exported one.
+    command.envs(crate::accounts::environment());
+    command
+}
+
+/// [`command`] without the active account selection, for signing in to a
+/// specific account.
+pub(crate) fn command_without_accounts(program: impl AsRef<OsStr>) -> Command {
     let program = program.as_ref();
     let search_path = child_search_path(Path::new(program));
     let mut command = plain_command(program);

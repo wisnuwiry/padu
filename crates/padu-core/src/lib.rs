@@ -17,6 +17,7 @@ macro_rules! tr {
     };
 }
 
+pub mod accounts;
 pub mod acp_session;
 pub mod agent_profile;
 pub mod agy_install;

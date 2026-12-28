@@ -62,6 +62,8 @@ export type { Project } from "./Project";
 export type { ProjectScript } from "./ProjectScript";
 export type { ProjectScriptIcon } from "./ProjectScriptIcon";
 export type { ProjectSlice } from "./ProjectSlice";
+export type { ProviderAccount } from "./ProviderAccount";
+export type { ProviderAccountOperation } from "./ProviderAccountOperation";
 export type { ProviderAgentPreset } from "./ProviderAgentPreset";
 export type { ProviderDay } from "./ProviderDay";
 export type { ProviderKind } from "./ProviderKind";

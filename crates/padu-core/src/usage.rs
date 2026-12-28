@@ -12,6 +12,7 @@
 //! app entity stores.
 
 use std::io::{BufRead as _, BufReader, Write as _};
+use std::path::Path;
 use std::process::Stdio;
 
 #[cfg(target_os = "macos")]
@@ -19,6 +20,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Context as _, anyhow};
+use padu_protocol::model::ProviderKind;
 use serde_json::{Value, json};
 
 const CLAUDE_USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
@@ -142,9 +144,12 @@ fn profile_plan_label(body: &Value) -> Option<String> {
 /// the OAuth token and account id, and the ChatGPT backend answers with the
 /// same primary/secondary windows the CLI's own status view shows. Blocking.
 pub fn fetch_codex_plan_usage() -> anyhow::Result<PlanUsage> {
-    let path = dirs::home_dir()
-        .ok_or_else(|| anyhow!(tr!("usage_error.no_home_directory")))?
-        .join(".codex/auth.json");
+    let path = match crate::accounts::active_directory(ProviderKind::Codex) {
+        Some(directory) => directory.join("auth.json"),
+        None => dirs::home_dir()
+            .ok_or_else(|| anyhow!(tr!("usage_error.no_home_directory")))?
+            .join(".codex/auth.json"),
+    };
     let auth: Value = serde_json::from_str(
         &std::fs::read_to_string(&path)
             .with_context(|| tr!("usage_error.read_file", path = path.display()))?,
@@ -190,7 +195,7 @@ pub fn fetch_codex_plan_usage() -> anyhow::Result<PlanUsage> {
 /// stores an `id_token` JWT whose payload commonly carries the login email;
 /// the opaque account id is the last resort. Never errors — unknown means
 /// the settings row simply hides.
-fn codex_account_label(auth: &Value) -> Option<String> {
+pub(crate) fn codex_account_label(auth: &Value) -> Option<String> {
     let direct = [
         "/tokens/email",
         "/tokens/user_email",
@@ -645,37 +650,55 @@ pub fn openai_plan_label(plan: Option<&str>) -> Option<String> {
 /// the cross-platform fallback. Claude Code stores the macOS item via
 /// `security`, so `security` is on its ACL and this read does not prompt.
 fn read_credentials() -> anyhow::Result<OauthCredentials> {
+    let account = crate::accounts::active_directory(ProviderKind::Claude);
     #[cfg(target_os = "macos")]
-    let payload = keychain_payload().or_else(|keychain_error| {
-        credentials_file_payload()
+    let payload = keychain_payload(account.as_deref()).or_else(|keychain_error| {
+        credentials_file_payload(account.as_deref())
             .map_err(|_| keychain_error.context(tr!("usage_error.claude_credentials_missing")))
     })?;
     #[cfg(not(target_os = "macos"))]
-    let payload =
-        credentials_file_payload().context(tr!("usage_error.claude_credentials_missing"))?;
+    let payload = credentials_file_payload(account.as_deref())
+        .context(tr!("usage_error.claude_credentials_missing"))?;
     parse_credentials(&payload)
 }
 
 #[cfg(target_os = "macos")]
-fn keychain_payload() -> anyhow::Result<String> {
+fn keychain_payload(account: Option<&Path>) -> anyhow::Result<String> {
+    // Claude Code suffixes the item with a digest of `CLAUDE_CONFIG_DIR`, so
+    // each config directory keeps its own login.
+    let service = match account {
+        Some(directory) => {
+            use sha2::{Digest as _, Sha256};
+            let digest = Sha256::digest(directory.to_string_lossy().as_bytes());
+            let suffix = digest[..4]
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            format!("{KEYCHAIN_SERVICE}-{suffix}")
+        }
+        None => KEYCHAIN_SERVICE.to_owned(),
+    };
     let output = Command::new("/usr/bin/security")
-        .args(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"])
+        .args(["find-generic-password", "-s", &service, "-w"])
         .stdin(Stdio::null())
         .output()
         .context(tr!("usage_error.run_security"))?;
     if !output.status.success() {
         return Err(anyhow!(tr!(
             "usage_error.keychain_item_missing",
-            service = KEYCHAIN_SERVICE
+            service = service
         )));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn credentials_file_payload() -> anyhow::Result<String> {
-    let path = dirs::home_dir()
-        .ok_or_else(|| anyhow!(tr!("usage_error.no_home_directory")))?
-        .join(".claude/.credentials.json");
+fn credentials_file_payload(account: Option<&Path>) -> anyhow::Result<String> {
+    let path = match account {
+        Some(directory) => directory.join(".credentials.json"),
+        None => dirs::home_dir()
+            .ok_or_else(|| anyhow!(tr!("usage_error.no_home_directory")))?
+            .join(".claude/.credentials.json"),
+    };
     std::fs::read_to_string(&path)
         .with_context(|| tr!("usage_error.read_file", path = path.display()))
 }
