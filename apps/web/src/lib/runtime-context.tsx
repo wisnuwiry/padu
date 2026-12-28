@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { handoffPrompt } from '@padu/client'
 import type {
   AgentSession,
   DaemonSettings,
@@ -771,7 +772,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           }))
         }
         await client.request(
-          { type: 'prompt', prompt: providerPrompt },
+          { type: 'prompt', prompt: handoffPrompt(session, providerPrompt) },
           session.id,
           runtime.runtimeId,
         )

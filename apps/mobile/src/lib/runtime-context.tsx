@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { handoffPrompt } from '@padu/client';
 import type {
   AgentSession,
   PendingPermission,
@@ -407,7 +408,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         runtime.starting = false;
         setRuntimes((values) => ({ ...values, [current.id]: publicRuntime(runtime!) }));
       }
-      await client.request({ type: 'prompt', prompt }, current.id, runtime.runtimeId);
+      await client.request({ type: 'prompt', prompt: handoffPrompt(current, prompt) }, current.id, runtime.runtimeId);
       setErrors((values) => removeKey(values, current.id));
       return current;
     } catch (cause) {

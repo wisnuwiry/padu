@@ -94,6 +94,7 @@ export function reduceRuntimeEvent(
       const turn = activeTurn(session)
       if (turn) {
         turn.provider_turn_started = true
+        session.handoff_pending = false
         session.status = 'working'
       } else if (
         session.provider === 'codex'
