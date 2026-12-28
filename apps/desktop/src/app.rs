@@ -1552,6 +1552,9 @@ pub struct Padu {
     /// than a submission. Submissions queue behind this instead of racing a
     /// second provider process into existence.
     goal_runtime_starts: HashSet<Uuid>,
+    /// Tasks moving to another agent whose new copy has not arrived yet.
+    /// Submissions queue until it does.
+    provider_switches: HashSet<Uuid>,
     /// When each session's goal accounting was last reported. The chip adds
     /// the wall clock since then while an active goal's turn runs, so elapsed
     /// pursuit time ticks live the way the Codex CLI shows it.
@@ -3927,6 +3930,7 @@ impl Padu {
                 whats_new: None,
                 pending_goal_operations: HashMap::new(),
                 goal_runtime_starts: HashSet::new(),
+                provider_switches: HashSet::new(),
                 goal_observed_at: HashMap::new(),
                 commit_operation: None,
                 // Providers × workspaces; both scans are small, the cache

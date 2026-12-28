@@ -32,6 +32,7 @@ fn test_session() -> AgentSession {
         pinned_at: None,
         archived_at: None,
         provider_cursor: None,
+        handoff_pending: false,
         available_commands: Vec::new(),
         thread_goal: None,
         context_usage: None,

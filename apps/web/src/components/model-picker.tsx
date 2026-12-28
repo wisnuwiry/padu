@@ -42,7 +42,8 @@ export function ModelPicker({
   const list = useRef<HTMLDivElement>(null)
   const settings = useDaemonSettings()
   const probes = useProviderProbes()
-  const lockedProvider = session.messages.length ? session.provider : null
+  // A started session keeps its own provider listed even if it was switched off.
+  const keptProvider = session.messages.length ? session.provider : null
   const currentModel = currentProbe?.models.find((model) => model.id === session.model)
     ?? currentProbe?.models.find((model) => model.is_default)
     ?? currentProbe?.models[0]
@@ -70,17 +71,10 @@ export function ModelPicker({
       const hasModels = (probeMap[id]?.models?.length ?? 0) > 0
       if (!isInstalled && !isCurrent && (!hasModels || detectionSettled)) return false
       const disabled = disabledProviders.includes(id)
-      if (disabled && lockedProvider !== id) return false
+      if (disabled && keptProvider !== id) return false
       return true
     })
-  }, [disabledProviders, lockedProvider, probeMap, session.provider, detectionSettled])
-
-  const usableProviders = useMemo(() => {
-    return shownProviders.filter(({ id }) => {
-      if (lockedProvider && id !== lockedProvider) return false
-      return true
-    })
-  }, [lockedProvider, shownProviders])
+  }, [disabledProviders, keptProvider, probeMap, session.provider, detectionSettled])
 
   const hasAnyModels = useMemo(() => {
     return Object.values(probeMap).some((probe) => (probe?.models?.length ?? 0) > 0)
@@ -90,10 +84,10 @@ export function ModelPicker({
   const resetPickerState = useCallback(() => {
     setQuery('')
     setHighlight(null)
-    const providerEnabled = usableProviders.some(({ id }) => id === session.provider)
-    const fallback = providerEnabled ? session.provider : (usableProviders[0]?.id ?? 'favorites')
+    const providerEnabled = shownProviders.some(({ id }) => id === session.provider)
+    const fallback = providerEnabled ? session.provider : (shownProviders[0]?.id ?? 'favorites')
     setTab(fallback)
-  }, [session.provider, usableProviders])
+  }, [session.provider, shownProviders])
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
@@ -118,17 +112,17 @@ export function ModelPicker({
   useEffect(() => {
     if (!open || tab === 'favorites') return
     if (shownProviders.some(({ id }) => id === tab)) return
-    const fallback = usableProviders[0]?.id ?? 'favorites'
+    const fallback = shownProviders[0]?.id ?? 'favorites'
     setTab(fallback)
-  }, [open, tab, shownProviders, usableProviders])
+  }, [open, tab, shownProviders])
 
   const rows = useMemo(() => {
     const normalized = query.trim().toLowerCase()
     const queryTokens = normalized ? normalized.split(/\s+/) : []
     const searching = queryTokens.length > 0
     const providers = searching
-      ? usableProviders
-      : usableProviders.filter(({ id }) => tab === 'favorites' || id === tab)
+      ? shownProviders
+      : shownProviders.filter(({ id }) => tab === 'favorites' || id === tab)
 
     const result = providers.flatMap(({ id }) => {
       const probe = probeMap[id]
@@ -157,7 +151,7 @@ export function ModelPicker({
     }
 
     return result
-  }, [favorites, probeMap, query, tab, usableProviders])
+  }, [favorites, probeMap, query, tab, shownProviders])
 
   const selectedIndex = selectedModelPickerIndex(
     rows,
@@ -291,15 +285,12 @@ export function ModelPicker({
                   </ModelTab>
                   <div className="my-[2px] h-px w-[26px] shrink-0 bg-border" />
                   {shownProviders.map((provider) => {
-                    const isUsable = usableProviders.some((candidate) => candidate.id === provider.id)
                     return (
                       <ModelTab
                         active={tab === provider.id && !query.trim()}
-                        disabled={!isUsable}
                         key={provider.id}
                         label={provider.name}
                         onClick={() => {
-                          if (!isUsable) return
                           setTab(provider.id)
                           setQuery('')
                           setHighlight(null)
@@ -339,7 +330,7 @@ export function ModelPicker({
                             choose(highlight ?? (selectedIndex >= 0 ? selectedIndex : 0))
                           } else if (event.key === 'Tab' && !query.trim()) {
                             event.preventDefault()
-                            const tabs: PickerTab[] = ['favorites', ...usableProviders.map(({ id }) => id)]
+                            const tabs: PickerTab[] = ['favorites', ...shownProviders.map(({ id }) => id)]
                             if (tabs.length > 0) {
                               const current = tabs.indexOf(tab)
                               const delta = event.shiftKey ? -1 : 1

@@ -1099,6 +1099,10 @@ pub struct AgentSession {
     pub archived_at: Option<u64>,
     #[serde(default)]
     pub provider_cursor: Option<ProviderResumeCursor>,
+    /// The provider changed and the new agent has not started a turn yet, so
+    /// the next prompt must carry the earlier conversation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub handoff_pending: bool,
     /// Slash commands the provider reported for this session's live process,
     /// kept so a resumed session still completes them before its next
     /// handshake.
@@ -1171,6 +1175,7 @@ impl AgentSession {
             archived_at: None,
             detail_loaded: true,
             provider_cursor: None,
+            handoff_pending: false,
             available_commands: Vec::new(),
             thread_goal: None,
             context_usage: None,
@@ -1210,6 +1215,7 @@ impl AgentSession {
             pinned_at: self.pinned_at,
             archived_at: self.archived_at,
             provider_cursor: None,
+            handoff_pending: false,
             available_commands: Vec::new(),
             thread_goal: None,
             context_usage: None,
@@ -1308,8 +1314,60 @@ impl AgentSession {
         true
     }
 
-    pub fn can_choose_model(&self, provider: ProviderKind) -> bool {
-        !self.status.is_busy() && (self.messages.is_empty() || self.provider == provider)
+    pub fn can_choose_model(&self) -> bool {
+        !self.status.is_busy()
+    }
+
+    /// Hand the conversation to another agent. Everything owned by the old
+    /// agent's native session is dropped: earlier turns stop counting toward
+    /// rewind and fork, and the next prompt carries the transcript instead.
+    pub fn switch_provider(&mut self, provider: ProviderKind) {
+        if self.provider == provider {
+            return;
+        }
+        self.provider = provider;
+        self.provider_cursor = None;
+        self.provider_session_id = None;
+        self.agent_preset = None;
+        self.available_commands.clear();
+        self.thread_goal = None;
+        self.context_usage = None;
+        self.runtime_event_cursor = None;
+        for turn in &mut self.turns {
+            turn.provider_turn_started = false;
+            turn.provider_resume_at = None;
+        }
+        self.handoff_pending = !self.messages.is_empty();
+        self.updated_at = unix_time();
+    }
+
+    /// The prompt to send to the agent: unchanged, or followed by the earlier
+    /// conversation when a newly selected agent has not seen it. Slash commands
+    /// stay untouched so the provider can still parse them.
+    pub fn handoff_prompt(&self, prompt: &str) -> String {
+        if !self.handoff_pending || prompt.trim_start().starts_with('/') {
+            return prompt.to_owned();
+        }
+        let active_turn = self.active_turn_id();
+        let history = self
+            .messages
+            .iter()
+            .filter(|message| active_turn.is_none() || message.turn_id != active_turn)
+            .filter(|message| !message.content.trim().is_empty())
+            .filter_map(|message| match message.role {
+                MessageRole::User => Some(format!("User: {}", message.content.trim())),
+                MessageRole::Assistant => Some(format!("Assistant: {}", message.content.trim())),
+                MessageRole::System => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        if history.is_empty() {
+            return prompt.to_owned();
+        }
+        // Keep the newest part: it matters most and bounds the token cost.
+        let skipped = history.chars().count().saturating_sub(HANDOFF_MAX_CHARS);
+        let history = history.chars().skip(skipped).collect::<String>();
+        format!("{prompt}\n\n---\n{HANDOFF_PREAMBLE}\n\n{history}")
     }
 
     pub fn migrate_legacy_state(&mut self) {
@@ -1554,6 +1612,10 @@ impl AgentSession {
             .filter(|turn| turn.status == TurnStatus::Running)
         {
             turn.provider_turn_started = true;
+            let turn_id = turn.id;
+            if self.turn_carries_transcript(turn_id) {
+                self.handoff_pending = false;
+            }
         }
     }
 
@@ -1565,6 +1627,27 @@ impl AgentSession {
         {
             turn.provider_resume_at = Some(message_id);
         }
+    }
+
+    /// Whether this turn's prompt could take the transcript along: a slash
+    /// command goes out bare, and a turn the provider started on its own has no
+    /// prompt at all.
+    fn turn_carries_transcript(&self, turn_id: Uuid) -> bool {
+        self.messages.iter().any(|message| {
+            message.turn_id == Some(turn_id)
+                && message.role == MessageRole::User
+                && !message.content.trim_start().starts_with('/')
+        })
+    }
+
+    /// Finished turns the current agent's native session never ran, so none of
+    /// their identifiers belong to that agent.
+    pub fn turns_outside_native_session(&self) -> std::collections::HashSet<Uuid> {
+        self.turns
+            .iter()
+            .filter(|turn| !turn.provider_turn_started && turn.status != TurnStatus::Running)
+            .map(|turn| turn.id)
+            .collect()
     }
 
     pub fn provider_turns_after(&self, turn_count: usize) -> usize {
@@ -1648,6 +1731,13 @@ impl AgentSession {
                 .turn_id
                 .is_none_or(|turn_id| retained.contains(&turn_id))
         });
+        let delivered = self
+            .turns
+            .iter()
+            .any(|turn| turn.provider_turn_started && self.turn_carries_transcript(turn.id));
+        if !self.turns.is_empty() && !delivered {
+            self.handoff_pending = true;
+        }
         let message_count = self.messages.len();
         for block in &mut self.transcript_blocks {
             block.after_message = block.after_message.min(message_count);
@@ -1705,6 +1795,11 @@ impl AgentSession {
         Some(fork)
     }
 }
+
+/// Longest transcript tail handed to a newly selected agent.
+pub const HANDOFF_MAX_CHARS: usize = 60_000;
+const HANDOFF_PREAMBLE: &str = "Earlier conversation from this task, handled by another coding agent. \
+Use it as context only; do not redo completed work.";
 
 /// Maximum characters kept for a provider-supplied automatic title.
 pub const AUTO_TITLE_MAX_CHARS: usize = 80;
@@ -4745,15 +4840,59 @@ mod tests {
     }
 
     #[test]
-    fn model_selection_keeps_started_sessions_on_their_provider() {
+    fn switching_provider_hands_the_transcript_to_the_new_agent() {
         let project = Project::from_path(PathBuf::from("/tmp/padu"));
         let mut session = AgentSession::new(project.id, ProviderKind::Codex);
+        session.begin_turn("first prompt");
+        session.mark_active_turn_provider_started();
+        session.push_message(MessageRole::Assistant, "first answer");
+        session.finish_active_turn(TurnStatus::Completed);
+        session.provider_cursor = Some(ProviderResumeCursor::from_session_id(
+            ProviderKind::Codex,
+            "native".into(),
+        ));
+        assert_eq!(session.handoff_prompt("next"), "next");
 
-        assert!(session.can_choose_model(ProviderKind::Claude));
+        session.switch_provider(ProviderKind::Claude);
+        assert_eq!(session.provider_cursor, None);
+        assert_eq!(session.provider_turns_after(0), 0);
 
-        session.push_message(MessageRole::User, "first turn");
-        assert!(session.can_choose_model(ProviderKind::Codex));
-        assert!(!session.can_choose_model(ProviderKind::Claude));
+        session.begin_turn("second prompt");
+        let prompt = session.handoff_prompt("second prompt");
+        assert!(prompt.starts_with("second prompt"));
+        assert!(prompt.contains("User: first prompt"));
+        assert!(prompt.contains("Assistant: first answer"));
+        assert_eq!(prompt.matches("second prompt").count(), 1);
+        assert_eq!(session.handoff_prompt("/help"), "/help");
+
+        session.mark_active_turn_provider_started();
+        assert_eq!(session.handoff_prompt("third"), "third");
+
+        // A slash command cannot carry the transcript, so it is still owed.
+        session.finish_active_turn(TurnStatus::Completed);
+        session.switch_provider(ProviderKind::Codex);
+        session.begin_turn("/help");
+        session.mark_active_turn_provider_started();
+        assert!(session.handoff_pending);
+        // Keeping only a turn that went out bare still owes the transcript.
+        let mut rewound = session.clone();
+        rewound.handoff_pending = false;
+        rewound.truncate_after_turn(rewound.turns.len());
+        assert!(rewound.handoff_pending);
+        // A turn the provider starts by itself has no prompt to carry it.
+        session.finish_active_turn(TurnStatus::Completed);
+        session.begin_turn("goal");
+        let pursuit = session.active_turn_id();
+        session
+            .messages
+            .retain(|message| message.turn_id != pursuit);
+        session.mark_active_turn_provider_started();
+        assert!(session.handoff_pending);
+
+        // Rewinding past every turn the new agent saw leaves it blank again.
+        session.finish_active_turn(TurnStatus::Completed);
+        session.truncate_after_turn(1);
+        assert!(session.handoff_pending);
     }
 
     #[test]
@@ -4768,11 +4907,11 @@ mod tests {
             SessionStatus::Waiting,
         ] {
             session.status = status;
-            assert!(!session.can_choose_model(ProviderKind::Codex));
+            assert!(!session.can_choose_model());
         }
 
         session.status = SessionStatus::Idle;
-        assert!(session.can_choose_model(ProviderKind::Codex));
+        assert!(session.can_choose_model());
     }
 
     #[test]

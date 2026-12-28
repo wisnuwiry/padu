@@ -2154,13 +2154,14 @@ fn tab_cycle_walks_favorites_then_usable_providers_in_rail_order() {
         ]
     );
 
-    // A locked session cycles between favorites and its own provider only,
-    // even when that provider was switched off after the session started.
+    // A started session can move to any usable provider, and keeps its own
+    // even when that one was switched off after the session started.
     assert_eq!(
         visible_picker_tabs(&probes, &[ProviderKind::Claude], Some(ProviderKind::Claude)),
         vec![
             ModelPickerTab::Favorites,
             ModelPickerTab::Provider(ProviderKind::Claude),
+            ModelPickerTab::Provider(ProviderKind::Codex),
         ]
     );
 }

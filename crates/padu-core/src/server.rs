@@ -855,6 +855,7 @@ fn command_targets_runtime(command: &Command) -> bool {
             | Command::Fork { .. }
             | Command::ForkSessionFromResponse { .. }
             | Command::RewindSessionToMessage { .. }
+            | Command::SwitchSessionProvider { .. }
             | Command::OpenTerminal { .. }
             | Command::WriteTerminal { .. }
             | Command::ResizeTerminal { .. }
@@ -892,6 +893,12 @@ fn run_runtime_mailbox(
             Command::CloseSession | Command::CloseTerminal | Command::RemoveSession
         );
         let removes_session = matches!(&dispatched.request.command, Command::RemoveSession);
+        // The old runtime is dropped, not ended here, so its exit still reaches
+        // every client that holds it.
+        let switches_provider = matches!(
+            &dispatched.request.command,
+            Command::SwitchSessionProvider { .. }
+        );
         let handled = handle_request(
             dispatched.request,
             dispatched.outgoing,
@@ -915,6 +922,10 @@ fn run_runtime_mailbox(
                 // A replacement mailbox can rediscover a provider runtime
                 // that survived its previous actor worker.
                 active_runtime_id = Some(*attached_runtime_id);
+            } else if switches_provider {
+                if matches!(&handled.outcome, ResponseOutcome::Ok { .. }) {
+                    active_runtime_id = None;
+                }
             } else if closes_runtime {
                 if (removes_session || active_runtime_id == Some(runtime_id))
                     && matches!(&handled.outcome, ResponseOutcome::Ok { .. })
@@ -1077,7 +1088,8 @@ fn task_catalog_action(command: &Command) -> TaskCatalogAction {
         | Command::SetSessionPinned { .. }
         | Command::SetSessionArchived { .. }
         | Command::ForkSessionFromResponse { .. }
-        | Command::RewindSessionToMessage { .. } => TaskCatalogAction::Changed,
+        | Command::RewindSessionToMessage { .. }
+        | Command::SwitchSessionProvider { .. } => TaskCatalogAction::Changed,
         Command::CreateTask { .. }
         | Command::UpdateTask { .. }
         | Command::MoveTask { .. }

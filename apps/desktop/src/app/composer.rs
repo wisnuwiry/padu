@@ -806,10 +806,10 @@ impl Padu {
         let provider = session.map(|session| session.provider).unwrap_or_default();
         let selected_model = session.and_then(|session| self.model_for_session(session));
         let selected_model_name = self.model_display_name(provider, selected_model);
-        let locked_provider = session
+        let kept_provider = session
             .filter(|session| !session.messages.is_empty())
             .map(|session| session.provider);
-        let picker_enabled = session.is_some_and(|session| session.can_choose_model(provider));
+        let picker_enabled = session.is_some_and(|session| session.can_choose_model());
 
         if !picker_enabled {
             return div()
@@ -930,7 +930,7 @@ impl Padu {
                 &probes,
                 &favorites,
                 &disabled_providers,
-                locked_provider,
+                kept_provider,
                 selected_tab,
                 &normalized_query,
             )
@@ -1025,7 +1025,7 @@ impl Padu {
 
                 // One predicate with the `tab` cycle, so clicking and cycling
                 // agree on which tabs are usable.
-                let rail_tabs = visible_picker_tabs(&probes, &disabled_providers, locked_provider);
+                let rail_tabs = visible_picker_tabs(&probes, &disabled_providers, kept_provider);
                 for kind in ProviderKind::ALL {
                     // A provider with no CLI on the machine, or one switched
                     // off in the Providers settings, leaves the rail entirely
@@ -1037,7 +1037,7 @@ impl Padu {
                     if !picker_rail_shows_provider(
                         &probes,
                         &disabled_providers,
-                        locked_provider,
+                        kept_provider,
                         kind,
                     ) {
                         continue;
@@ -1383,15 +1383,11 @@ impl Padu {
         if !self.model_search.read(cx).content().trim().is_empty() {
             return;
         }
-        let locked_provider = self
+        let kept_provider = self
             .selected_session()
             .filter(|session| !session.messages.is_empty())
             .map(|session| session.provider);
-        let tabs = visible_picker_tabs(
-            &self.probes,
-            &self.state.disabled_providers,
-            locked_provider,
-        );
+        let tabs = visible_picker_tabs(&self.probes, &self.state.disabled_providers, kept_provider);
         let current = tabs.iter().position(|tab| *tab == self.model_picker_tab);
         let Some(next) = next_picker_highlight(current, tabs.len(), key) else {
             return;
@@ -1411,14 +1407,14 @@ impl Padu {
         let session = self.selected_session();
         let provider = session.map(|session| session.provider).unwrap_or_default();
         let selected_model = session.and_then(|session| self.model_for_session(session));
-        let locked_provider = session
+        let kept_provider = session
             .filter(|session| !session.messages.is_empty())
             .map(|session| session.provider);
         let index = visible_picker_models(
             &self.probes,
             &self.state.favorite_models,
             &self.state.disabled_providers,
-            locked_provider,
+            kept_provider,
             self.model_picker_tab,
             "",
         )
@@ -4083,19 +4079,17 @@ pub(super) fn next_picker_highlight(
 /// then every installed provider a new session may use.
 ///
 /// Shared by the rail's click gating and by `tab`'s cycle handler so the two
-/// agree on which tabs are usable. A locked session keeps its own provider
-/// usable even if it was switched off afterwards — disabling is for new work —
-/// while every other provider drops out for the lock's duration.
+/// agree on which tabs are usable. A started session keeps its own provider
+/// usable even if it was switched off afterwards — disabling is for new work.
 pub(super) fn visible_picker_tabs(
     probes: &[ProviderProbe],
     disabled_providers: &[ProviderKind],
-    locked_provider: Option<ProviderKind>,
+    kept_provider: Option<ProviderKind>,
 ) -> Vec<ModelPickerTab> {
     let mut tabs = vec![ModelPickerTab::Favorites];
     tabs.extend(ProviderKind::ALL.into_iter().filter_map(|kind| {
-        let drawn = picker_rail_shows_provider(probes, disabled_providers, locked_provider, kind);
-        let allowed = locked_provider.is_none() || locked_provider == Some(kind);
-        (drawn && allowed).then_some(ModelPickerTab::Provider(kind))
+        let drawn = picker_rail_shows_provider(probes, disabled_providers, kept_provider, kind);
+        drawn.then_some(ModelPickerTab::Provider(kind))
     }));
     tabs
 }
@@ -4212,19 +4206,19 @@ fn open_provider_settings_from_picker(
 /// Installed on this machine and not switched off in the Providers settings.
 /// Both of those are settings-level facts the user has already decided, so the
 /// tab is absent rather than dimmed — the rail offers what could be picked,
-/// not a catalog of everything Padu can speak to. A session locked to a
+/// not a catalog of everything Padu can speak to. A session using a
 /// provider switched off afterwards keeps its own tab, since the picker is
 /// that session's only route to another model.
 pub(super) fn picker_rail_shows_provider(
     probes: &[ProviderProbe],
     disabled_providers: &[ProviderKind],
-    locked_provider: Option<ProviderKind>,
+    kept_provider: Option<ProviderKind>,
     kind: ProviderKind,
 ) -> bool {
     let installed = probes
         .iter()
         .any(|probe| probe.provider == kind && probe.installed);
-    let switched_off = disabled_providers.contains(&kind) && locked_provider != Some(kind);
+    let switched_off = disabled_providers.contains(&kind) && kept_provider != Some(kind);
     installed && !switched_off
 }
 
@@ -4247,13 +4241,13 @@ pub(super) fn model_picker_subtitle(provider: ProviderKind, sub_provider: Option
 pub(super) fn picker_has_no_providers(
     probes: &[ProviderProbe],
     disabled_providers: &[ProviderKind],
-    locked_provider: Option<ProviderKind>,
+    kept_provider: Option<ProviderKind>,
     detection_settled: bool,
 ) -> bool {
     detection_settled
-        && !ProviderKind::ALL.into_iter().any(|kind| {
-            picker_rail_shows_provider(probes, disabled_providers, locked_provider, kind)
-        })
+        && !ProviderKind::ALL
+            .into_iter()
+            .any(|kind| picker_rail_shows_provider(probes, disabled_providers, kept_provider, kind))
 }
 
 /// The models the picker lists, in display order.
@@ -4264,7 +4258,7 @@ pub(super) fn visible_picker_models(
     probes: &[ProviderProbe],
     favorites: &[FavoriteModel],
     disabled_providers: &[ProviderKind],
-    locked_provider: Option<ProviderKind>,
+    kept_provider: Option<ProviderKind>,
     selected_tab: ModelPickerTab,
     normalized_query: &str,
 ) -> Vec<(ProviderKind, ProviderModel)> {
@@ -4279,10 +4273,9 @@ pub(super) fn visible_picker_models(
                 .cloned()
                 .map(move |model| (probe.provider, model))
         })
-        .filter(|(kind, _)| locked_provider.is_none() || locked_provider == Some(*kind))
-        // Switched-off providers keep serving the session already locked to
+        // Switched-off providers keep serving the session already using
         // them, but offer nothing to new work — including favorites.
-        .filter(|(kind, _)| !disabled_providers.contains(kind) || locked_provider == Some(*kind))
+        .filter(|(kind, _)| !disabled_providers.contains(kind) || kept_provider == Some(*kind))
         .filter(|(kind, model)| {
             if searching {
                 let searchable = format!(

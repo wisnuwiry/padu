@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { handoffPrompt } from '@padu/client';
 import type {
   AgentSession,
   PendingPermission,
@@ -378,7 +379,15 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
 
     current = beginTurn(current, prompt, clock);
     cacheSession(current);
+    const sendingTo = current.provider;
     current = await persistOrdered(current);
+    // Another client moved the task to a different agent, and the daemon kept
+    // its own copy instead of this prompt.
+    if (current.provider !== sendingTo) {
+      cacheSession(current);
+      removeRuntime(current.id);
+      throw new Error('This task was switched to another agent. Send your message again.');
+    }
     try {
       if (!runtime) {
         const runtimeId = Crypto.randomUUID();
@@ -407,7 +416,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         runtime.starting = false;
         setRuntimes((values) => ({ ...values, [current.id]: publicRuntime(runtime!) }));
       }
-      await client.request({ type: 'prompt', prompt }, current.id, runtime.runtimeId);
+      await client.request({ type: 'prompt', prompt: handoffPrompt(current, prompt) }, current.id, runtime.runtimeId);
       setErrors((values) => removeKey(values, current.id));
       return current;
     } catch (cause) {

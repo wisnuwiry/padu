@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Popover } from '@base-ui/react/popover'
+import { switchProvider } from '@padu/client'
 import type {
   AgentSession,
   BranchSnapshot,
@@ -197,6 +198,7 @@ export function Composer({
     respond,
     respondUserInput,
     saveSession,
+    switchSessionProvider,
     removeQueuedMessage,
     permissions,
     userInputs,
@@ -652,8 +654,16 @@ export function Composer({
     }
   }
 
+  /** The daemon switches its own copy of a task, which may hold turns this tab
+   * has not seen. Only a task it has not stored yet is saved from here. */
+  async function commitSwitch(next: AgentSession) {
+    if (!(await switchSessionProvider(next))) await saveSession(next)
+  }
+
   function savePatch(patch: Partial<AgentSession>) {
-    const next = { ...session, ...patch, updated_at: Math.floor(Date.now() / 1_000) }
+    const switched = patch.provider && patch.provider !== session.provider
+    const base = patch.provider ? switchProvider(session, patch.provider) : session
+    const next = { ...base, ...patch, updated_at: Math.floor(Date.now() / 1_000) }
     if (config && next.model) {
       const storage = browserComposerPreferenceStorage()
       const preferences = rememberComposerSession(
@@ -663,7 +673,7 @@ export function Composer({
       writeComposerPreferences(storage, config.address, preferences)
     }
     if (draft) onDraftChange?.(next)
-    else void saveSession(next).catch((error) => toast.error(errorMessage(error)))
+    else void (switched ? commitSwitch(next) : saveSession(next)).catch((error) => toast.error(errorMessage(error)))
   }
 
   function acceptAutocomplete(index = autocompleteHighlight) {
@@ -929,7 +939,7 @@ export function Composer({
                   service_tier: remembered?.serviceTier
                     ?? model.default_service_tier
                     ?? null,
-                  agent_preset: provider === session.provider ? session.agent_preset : null,
+                  ...(provider === session.provider ? { agent_preset: session.agent_preset } : {}),
                 })
               }}
             />

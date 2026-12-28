@@ -1124,6 +1124,7 @@ session.forked_from_response: この回答からタスクをフォークしま�
 session.message_not_editable: そのメッセージは現在編集できません
 session.edited_message_empty: 編集したメッセージを空にはできません
 session.message_unavailable: そのメッセージは利用できなくなりました
+session.switched_elsewhere: このタスクは別のエージェントに切り替えられました。もう一度送信してください。
 session.select_before_rewind: 会話を巻き戻す前にタスクを選択してください
 session.stop_before_rewind: 会話を巻き戻す前に現在のターンを停止してください
 session.provider_cannot_rewind: "%{provider} はまだネイティブの会話を安全にロールバックできません"

@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { handoffPrompt } from '@padu/client'
 import type {
   AgentSession,
   DaemonSettings,
@@ -131,6 +132,9 @@ interface RuntimeContextValue {
   sendGoalOperation: (session: AgentSession, operation: GoalOperation) => Promise<void>
   cancel: (sessionId: string) => Promise<void>
   closeSession: (sessionId: string) => Promise<void>
+  /** Move a task to the agent and options of `next`. Resolves to null for a
+   * task the daemon has not stored yet. */
+  switchSessionProvider: (next: AgentSession) => Promise<AgentSession | null>
   removeQueuedMessage: (sessionId: string, messageId: string) => Promise<void>
   respond: (sessionId: string, requestId: string, optionId: string) => Promise<void>
   respondUserInput: (
@@ -182,6 +186,8 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   const responseForksInFlight = useRef(new Map<string, number>())
   const messageRewindsInFlight = useRef(new Map<string, number>())
   const [runtimes, setRuntimes] = useState<Record<string, RuntimeSummary>>({})
+  /** Agent switches the daemon has not answered yet. Prompts wait for them. */
+  const providerSwitches = useRef(new Map<string, Promise<unknown>>())
   const [permissions, setPermissions] = useState<
     Record<string, PendingPermission | undefined>
   >({})
@@ -337,6 +343,48 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       }
     },
     [client, config, phase, queryClient, cacheSession, persistOrdered, removeRuntime],
+  )
+
+  const switchSessionProvider = useCallback(
+    async (next: AgentSession) => {
+      if (!client || phase !== 'connected') {
+        throw new Error(translate(localeRef.current, 'errors.daemon_disconnected'))
+      }
+      const request = (async () => {
+        // Earlier saves have to land first: the daemon switches its own copy.
+        await persistenceTails.current.get(next.id)?.catch(() => undefined)
+        const response = await client.request(
+          {
+            type: 'switchSessionProvider',
+            provider: next.provider,
+            model: next.model ?? null,
+            reasoningEffort: next.reasoning_effort ?? null,
+            serviceTier: next.service_tier ?? null,
+            contextWindow: next.context_window ?? null,
+          },
+          next.id,
+        )
+        if (response.type !== 'session') {
+          throw new Error(translate(localeRef.current, 'errors.unexpected_daemon_response', {
+            expected: 'session',
+            actual: response.type,
+          }))
+        }
+        if (!response.session) return null
+        removeRuntime(next.id)
+        cacheSession(response.session)
+        return response.session
+      })()
+      providerSwitches.current.set(next.id, request)
+      try {
+        return await request
+      } finally {
+        if (providerSwitches.current.get(next.id) === request) {
+          providerSwitches.current.delete(next.id)
+        }
+      }
+    },
+    [client, phase, cacheSession, removeRuntime],
   )
 
   const finalizeSettledTurn = useCallback(
@@ -637,6 +685,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
             .filter(Boolean)
             .join(' ')
         : providerPromptOverride.trim()
+      await providerSwitches.current.get(inputSession.id)?.catch(() => undefined)
       const currentSession = queryClient.getQueryData<AgentSession>(
         daemonKeys.session(config.address, inputSession.id),
       ) ?? inputSession
@@ -668,6 +717,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       let project: Project
       let runtime = entries.current.get(currentSession.id)
       let startup: { probe: ProviderProbe; settings: DaemonSettings } | null = null
+      let rollback = currentSession
       try {
         const state = await loadTaskState(client)
         const foundProject = state.projects.find((item) => item.id === currentSession.project_id)
@@ -727,8 +777,15 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         }
         session = await persistOrdered(session)
         cacheSession(session)
+        // Another client moved the task to a different agent, and the daemon
+        // kept its own copy instead of this prompt.
+        if (session.provider !== currentSession.provider) {
+          rollback = session
+          removeRuntime(session.id)
+          throw new Error(translate(localeRef.current, 'session.switched_elsewhere'))
+        }
       } catch (error) {
-        cacheSession(currentSession)
+        cacheSession(rollback)
         throw error
       }
 
@@ -771,7 +828,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           }))
         }
         await client.request(
-          { type: 'prompt', prompt: providerPrompt },
+          { type: 'prompt', prompt: handoffPrompt(session, providerPrompt) },
           session.id,
           runtime.runtimeId,
         )
@@ -1333,6 +1390,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     steerPrompt,
     cancel,
     closeSession,
+    switchSessionProvider,
     removeQueuedMessage,
     respond,
     respondUserInput,

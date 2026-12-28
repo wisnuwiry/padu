@@ -773,7 +773,12 @@ impl Backend for PaduBackend {
                         .iter_mut()
                         .find(|existing| existing.id == session.id)
                     {
-                        if session_projection_precedes(
+                        // Only `SwitchSessionProvider` moves a started task to
+                        // another agent, so a save naming a different one was
+                        // made before the switch.
+                        if existing.has_started() && existing.provider != session.provider {
+                            merge_pre_switch_session(existing, session);
+                        } else if session_projection_precedes(
                             existing,
                             &session,
                             active_runtimes.get(&session.id).copied(),
@@ -1314,6 +1319,20 @@ impl Backend for PaduBackend {
                     checkpoint_warning,
                 })
             }
+            Command::SwitchSessionProvider {
+                provider,
+                model,
+                reasoning_effort,
+                service_tier,
+                context_window,
+            } => Ok(ResponsePayload::Session {
+                session: self.switch_session_provider(session_id, provider, |session| {
+                    session.model = model;
+                    session.reasoning_effort = reasoning_effort;
+                    session.service_tier = service_tier;
+                    session.context_window = context_window;
+                })?,
+            }),
             Command::RewindSessionToMessage { turn_count } => {
                 let (session, cleanup_warning) =
                     self.rewind_session_to_message(session_id, turn_count)?;
@@ -1395,9 +1414,10 @@ impl Backend for PaduBackend {
                 Ok(ResponsePayload::Ack)
             }
             Command::Start { options } => {
+                let provider = decode_enum(&options.provider)?;
+                self.ensure_task_runs_on(session_id, provider)?;
                 let previous = self.sessions.lock().remove(&session_id);
                 drop(previous);
-                let provider = decode_enum(&options.provider)?;
                 let options = DriverStartOptions {
                     binary: options.binary,
                     cwd: options.cwd,
@@ -1541,6 +1561,20 @@ fn merge_stale_session_metadata(existing: &mut AgentSession, incoming: AgentSess
     }
 }
 
+/// Merge a save made before the task moved to another agent: its provider, the
+/// options that belong to it and its transcript are all superseded.
+fn merge_pre_switch_session(existing: &mut AgentSession, mut incoming: AgentSession) {
+    incoming.provider = existing.provider;
+    incoming.model.clone_from(&existing.model);
+    incoming
+        .reasoning_effort
+        .clone_from(&existing.reasoning_effort);
+    incoming.service_tier.clone_from(&existing.service_tier);
+    incoming.context_window.clone_from(&existing.context_window);
+    incoming.agent_preset.clone_from(&existing.agent_preset);
+    merge_stale_session_metadata(existing, incoming);
+}
+
 /// Ending checkpoints are produced and stored by the daemon. A second client
 /// may still save a projection created just before capture completed; never
 /// let that stale projection erase the canonical Git snapshot.
@@ -1656,6 +1690,65 @@ impl PaduBackend {
 
     /// Restore the daemon-host worktree, provider conversation, and stored
     /// transcript to immediately before one user turn.
+    /// A client that has not seen a switch must not run the old agent on the
+    /// task.
+    fn ensure_task_runs_on(&self, session_id: Uuid, provider: ProviderKind) -> anyhow::Result<()> {
+        let state = self.task_state.lock();
+        if let Some(session) = state
+            .sessions
+            .iter()
+            .find(|session| session.id == session_id && session.has_started())
+            && session.provider != provider
+        {
+            bail!(
+                "this task now runs on {}; reopen it and send again",
+                session.provider.display_name()
+            );
+        }
+        Ok(())
+    }
+
+    /// Returns `None` for a task the daemon has not stored yet, which the
+    /// client may still change on its own.
+    fn switch_session_provider(
+        &self,
+        session_id: Uuid,
+        provider: ProviderKind,
+        apply_options: impl FnOnce(&mut AgentSession),
+    ) -> anyhow::Result<Option<AgentSession>> {
+        let (switched, previous_provider) = {
+            let mut state = self.task_state.lock();
+            let Some(index) = state
+                .sessions
+                .iter()
+                .position(|session| session.id == session_id)
+            else {
+                return Ok(None);
+            };
+            self.task_store
+                .hydrate(&mut state.sessions[index])
+                .context("could not load the task")?;
+            let session = &mut state.sessions[index];
+            if session.status.is_busy() {
+                bail!("stop the task before switching agents");
+            }
+            let previous_provider = session.provider;
+            session.switch_provider(provider);
+            apply_options(session);
+            let switched = session.clone();
+            state.mark_session_dirty(session_id);
+            self.task_store
+                .save(&mut state)
+                .context("could not save the switched task")?;
+            (switched, previous_provider)
+        };
+        if previous_provider != provider {
+            let previous = self.sessions.lock().remove(&session_id);
+            drop(previous);
+        }
+        Ok(Some(switched))
+    }
+
     fn rewind_session_to_message(
         &self,
         session_id: Uuid,
@@ -2003,11 +2096,14 @@ impl PaduBackend {
         if rollback_turns == 0 {
             return Ok((None, HashMap::new(), false));
         }
-        let reset_native_session = retained_turn_count == 0
+        // Retained turns the current agent never saw (handled before a provider
+        // switch) leave it nothing to roll back to, so start it afresh.
+        let reset_native_session = (retained_turn_count == 0
             && matches!(
                 source.provider,
                 ProviderKind::Claude | ProviderKind::Cursor | ProviderKind::Grok
-            );
+            ))
+            || (retained_turn_count > 0 && provider_turn_count == 0);
         if reset_native_session {
             return Ok((None, HashMap::new(), true));
         }
@@ -2467,6 +2563,7 @@ fn handle_driver_command(
         | Command::SweepBlobs
         | Command::ForkSessionFromResponse { .. }
         | Command::RewindSessionToMessage { .. }
+        | Command::SwitchSessionProvider { .. }
         | Command::ForkProviderSession { .. }
         | Command::Workspace { .. }
         | Command::OpenTerminal { .. }
@@ -2943,6 +3040,89 @@ mod tests {
         hub.subscribe(&[], sender);
 
         (directory, backend, hub, receiver, project)
+    }
+
+    #[test]
+    fn a_switch_keeps_newer_turns_and_outranks_older_saves() {
+        let (dir, backend, hub, _rx, project) = test_daemon();
+        let mut session = AgentSession::new(project.id, ProviderKind::Codex);
+        session.begin_turn("first prompt");
+        session.mark_active_turn_provider_started();
+        session.push_message(crate::model::MessageRole::Assistant, "first answer");
+        session.finish_active_turn(crate::model::TurnStatus::Completed);
+        let id = session.id;
+        let request = |command| {
+            backend.handle(
+                Request {
+                    request_id: Uuid::new_v4(),
+                    session_id: id,
+                    runtime_id: Uuid::nil(),
+                    command,
+                },
+                hub.event_sink(id, Uuid::nil()),
+            )
+        };
+        let save = |session: &AgentSession| {
+            request(Command::SaveTaskState {
+                projects: vec![project.clone()],
+                live_session_ids: vec![id],
+                sessions: vec![session.clone()],
+            })
+            .unwrap();
+        };
+        // What another client still holds when a second turn lands.
+        let outdated = session.clone();
+        session.begin_turn("second prompt");
+        session.mark_active_turn_provider_started();
+        session.push_message(crate::model::MessageRole::Assistant, "second answer");
+        session.finish_active_turn(crate::model::TurnStatus::Completed);
+        save(&session);
+
+        let switched = match request(Command::SwitchSessionProvider {
+            provider: ProviderKind::Claude,
+            model: Some("opus".into()),
+            reasoning_effort: None,
+            service_tier: None,
+            context_window: None,
+        })
+        .unwrap()
+        {
+            ResponsePayload::Session {
+                session: Some(session),
+            } => session,
+            other => panic!("unexpected response: {other:?}"),
+        };
+        assert_eq!(switched.provider, ProviderKind::Claude);
+        assert_eq!(switched.messages.len(), 4);
+        assert!(switched.handoff_pending);
+
+        let mut outdated = outdated;
+        outdated.title = "Renamed elsewhere".into();
+        outdated.updated_at = switched.updated_at + 1;
+        save(&outdated);
+        {
+            let state = backend.task_state.lock();
+            let stored = state
+                .sessions
+                .iter()
+                .find(|stored| stored.id == id)
+                .unwrap();
+            assert_eq!(stored.provider, ProviderKind::Claude);
+            assert_eq!(stored.model.as_deref(), Some("opus"));
+            assert_eq!(stored.messages.len(), 4);
+            assert!(stored.handoff_pending);
+            assert_eq!(stored.title, "Renamed elsewhere");
+        }
+
+        assert!(
+            backend
+                .ensure_task_runs_on(id, ProviderKind::Codex)
+                .is_err()
+        );
+        backend
+            .ensure_task_runs_on(id, ProviderKind::Claude)
+            .unwrap();
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

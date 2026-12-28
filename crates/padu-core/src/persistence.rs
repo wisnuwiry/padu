@@ -1659,6 +1659,7 @@ impl StateStore {
         session.queued_messages = stored.queued_messages;
         session.workspace = stored.workspace;
         session.provider_cursor = stored.provider_cursor;
+        session.handoff_pending = stored.handoff_pending;
         session.runtime_mode = stored.runtime_mode;
         session.interaction_mode = stored.interaction_mode;
         session.reasoning_effort = stored.reasoning_effort;
@@ -2413,6 +2414,7 @@ fn session_skeleton(row: SessionColumns) -> Option<AgentSession> {
         pinned_at: pinned_at.map(|at| at as u64),
         archived_at: archived_at.map(|at| at as u64),
         provider_cursor: None,
+        handoff_pending: false,
         available_commands: Vec::new(),
         thread_goal: None,
         context_usage: None,
