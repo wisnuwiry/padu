@@ -1058,7 +1058,7 @@ impl Padu {
         let Some((session_id, provider_changed)) = self
             .selected_session()
             .filter(|session| {
-                session.can_choose_model(provider)
+                session.can_choose_model()
                     && (session.provider != provider
                         || session.model.as_deref() != Some(model.as_str()))
             })
@@ -1071,11 +1071,8 @@ impl Padu {
         let (reasoning_effort, service_tier, context_window) =
             self.state.model_traits_for(provider, &model);
         if let Some(session) = self.selected_session_mut() {
-            session.provider = provider;
+            session.switch_provider(provider);
             session.model = Some(model.clone());
-            if provider_changed {
-                session.agent_preset = None;
-            }
             session.reasoning_effort.clone_from(&reasoning_effort);
             session.service_tier.clone_from(&service_tier);
             session.context_window.clone_from(&context_window);
@@ -1111,7 +1108,7 @@ impl Padu {
         }
         if !self
             .selected_session()
-            .is_some_and(|session| session.can_choose_model(session.provider))
+            .is_some_and(|session| session.can_choose_model())
         {
             return;
         }

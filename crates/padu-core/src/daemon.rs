@@ -2003,11 +2003,14 @@ impl PaduBackend {
         if rollback_turns == 0 {
             return Ok((None, HashMap::new(), false));
         }
-        let reset_native_session = retained_turn_count == 0
+        // Retained turns the current agent never saw (handled before a provider
+        // switch) leave it nothing to roll back to, so start it afresh.
+        let reset_native_session = (retained_turn_count == 0
             && matches!(
                 source.provider,
                 ProviderKind::Claude | ProviderKind::Cursor | ProviderKind::Grok
-            );
+            ))
+            || (retained_turn_count > 0 && provider_turn_count == 0);
         if reset_native_session {
             return Ok((None, HashMap::new(), true));
         }

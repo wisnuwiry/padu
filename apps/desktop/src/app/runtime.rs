@@ -373,14 +373,24 @@ fn perform_message_rewind(
         provider_rewind_cursor,
         claude_fork,
         prepared_driver,
-        reset_native_session: request.rollback_turns > 0
-            && request.retained_turn_count == 0
-            && matches!(
-                request.provider,
-                ProviderKind::Claude | ProviderKind::Cursor | ProviderKind::Grok
-            ),
+        reset_native_session: resets_native_session(&request),
         cleanup_error,
     })
+}
+
+/// Whether a rewind starts the agent afresh instead of rolling its native
+/// session back: there is nothing native to keep, either because no turn is
+/// retained or because the retained ones predate a provider switch.
+fn resets_native_session(request: &MessageRewindRequest) -> bool {
+    request.rollback_turns > 0
+        && if request.retained_turn_count == 0 {
+            matches!(
+                request.provider,
+                ProviderKind::Claude | ProviderKind::Cursor | ProviderKind::Grok
+            )
+        } else {
+            request.provider_turn_count == 0
+        }
 }
 
 type ProviderRewindResult = (
@@ -393,13 +403,7 @@ fn perform_provider_rewind(
     request: &mut MessageRewindRequest,
 ) -> anyhow::Result<ProviderRewindResult> {
     let provider = request.provider;
-    let reset_native_session = request.rollback_turns > 0
-        && request.retained_turn_count == 0
-        && matches!(
-            provider,
-            ProviderKind::Claude | ProviderKind::Cursor | ProviderKind::Grok
-        );
-    if request.rollback_turns == 0 || reset_native_session {
+    if request.rollback_turns == 0 || resets_native_session(request) {
         return Ok((None, None, None));
     }
 
@@ -1655,14 +1659,14 @@ impl Padu {
     /// composer's trigger, the picker panel, and the send button all swap to
     /// their unavailable state.
     pub(super) fn model_picker_has_no_providers(&self) -> bool {
-        let locked_provider = self
+        let kept_provider = self
             .selected_session()
             .filter(|session| !session.messages.is_empty())
             .map(|session| session.provider);
         super::composer::picker_has_no_providers(
             &self.probes,
             &self.state.disabled_providers,
-            locked_provider,
+            kept_provider,
             self.provider_detection_checked_at.is_some(),
         )
     }
@@ -3583,6 +3587,13 @@ impl Padu {
         // Claude's commands pass through untouched; its CLI owns expansion.
         let prompt = submission.prompt;
         let driver_prompt = self.resolve_provider_submission(provider, &prompt);
+        let driver_prompt = self
+            .state
+            .sessions
+            .iter()
+            .find(|session| session.id == session_id)
+            .map(|session| session.handoff_prompt(&driver_prompt))
+            .unwrap_or(driver_prompt);
         let augmented_prompt = self.augment_prompt_with_session_context(session_id, &driver_prompt);
         let mut failed_to_start = false;
         match driver {

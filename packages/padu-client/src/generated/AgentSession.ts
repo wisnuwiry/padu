@@ -58,6 +58,11 @@ pinned_at?: number | null,
  */
 archived_at?: number | null, provider_cursor: ProviderResumeCursor | null,
 /**
+ * The provider changed and the new agent has not started a turn yet, so
+ * the next prompt must carry the earlier conversation.
+ */
+handoff_pending?: boolean,
+/**
  * Slash commands the provider reported for this session's live process,
  * kept so a resumed session still completes them before its next
  * handshake.
