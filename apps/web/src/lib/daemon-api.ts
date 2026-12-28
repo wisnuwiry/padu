@@ -43,6 +43,8 @@ import type {
   WorkingTreeEntry,
   WorkspaceOperation,
   WorkspaceResult,
+  ProviderAccount,
+  ProviderAccountOperation,
 } from '@padu/client'
 import { normalizeSessionTitle, promptFallbackTitle } from '@padu/client/event-reducer'
 
@@ -65,6 +67,7 @@ export const daemonKeys = {
     [...daemonKeys.providers(address), 'catalog', provider, binaryOverride] as const,
   providerDetection: (address: string, provider: ProviderKind) =>
     [...daemonKeys.providers(address), 'detection', provider] as const,
+  providerAccounts: (address: string) => ['daemon', address, 'provider-accounts'] as const,
   planUsage: (address: string, provider: ProviderKind) =>
     ['daemon', address, 'plan-usage', provider] as const,
   skills: (address: string) => ['daemon', address, 'skills'] as const,
@@ -433,6 +436,24 @@ export async function loadUsageHistory(
     'usageHistory',
   )
   return response.history
+}
+
+/** Longer than the daemon's own sign-in deadline, so its answer arrives first. */
+const ACCOUNT_REQUEST_TIMEOUT_MS = 11 * 60_000
+
+export async function runProviderAccountOperation(
+  client: PaduClient,
+  operation: ProviderAccountOperation,
+  binaryOverride: string | null,
+): Promise<ProviderAccount[]> {
+  const response = expectResponse(
+    await client.requestWithTimeout(
+      { type: 'providerAccounts', operation, binaryOverride },
+      ACCOUNT_REQUEST_TIMEOUT_MS,
+    ),
+    'providerAccounts',
+  )
+  return response.accounts
 }
 
 export async function fetchPlanUsage(

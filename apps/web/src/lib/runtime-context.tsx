@@ -10,6 +10,7 @@ import type {
   ProviderProbe,
   SequencedEvent,
   UserInputAnswer,
+  ProviderKind,
 } from '@padu/client'
 import {
   createContext,
@@ -131,6 +132,8 @@ interface RuntimeContextValue {
   sendGoalOperation: (session: AgentSession, operation: GoalOperation) => Promise<void>
   cancel: (sessionId: string) => Promise<void>
   closeSession: (sessionId: string) => Promise<void>
+  /** Restart a provider's processes after its account changed. */
+  releaseProviderRuntimes: (provider: ProviderKind) => Promise<void>
   removeQueuedMessage: (sessionId: string, messageId: string) => Promise<void>
   respond: (sessionId: string, requestId: string, optionId: string) => Promise<void>
   respondUserInput: (
@@ -182,6 +185,8 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   const responseForksInFlight = useRef(new Map<string, number>())
   const messageRewindsInFlight = useRef(new Map<string, number>())
   const [runtimes, setRuntimes] = useState<Record<string, RuntimeSummary>>({})
+  /** Tasks whose process still holds the previous account's credentials. */
+  const staleAccountRuntimes = useRef(new Set<string>())
   const [permissions, setPermissions] = useState<
     Record<string, PendingPermission | undefined>
   >({})
@@ -656,6 +661,15 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         cacheSession(queued)
         await persistOrdered(queued)
         return
+      }
+
+      // This process predates an account switch; the prompt starts a new one.
+      const stale = staleAccountRuntimes.current.delete(currentSession.id)
+        ? entries.current.get(currentSession.id)
+        : undefined
+      if (stale) {
+        await client.request({ type: 'closeSession' }, currentSession.id, stale.runtimeId)
+        removeRuntime(currentSession.id)
       }
 
       if (!entries.current.has(currentSession.id)) {
@@ -1320,6 +1334,25 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     }
   }, [client])
 
+  const releaseProviderRuntimes = useCallback(
+    async (provider: ProviderKind) => {
+      if (!client || !config) return
+      for (const [sessionId, runtime] of [...entries.current]) {
+        const session = queryClient.getQueryData<AgentSession>(
+          daemonKeys.session(config.address, sessionId),
+        )
+        if (session?.provider !== provider) continue
+        if (['connecting', 'working', 'waiting'].includes(session.status)) {
+          staleAccountRuntimes.current.add(sessionId)
+          continue
+        }
+        await client.request({ type: 'closeSession' }, sessionId, runtime.runtimeId)
+        removeRuntime(sessionId)
+      }
+    },
+    [client, config, queryClient, removeRuntime],
+  )
+
   const value: RuntimeContextValue = {
     runtimes,
     permissions,
@@ -1333,6 +1366,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     steerPrompt,
     cancel,
     closeSession,
+    releaseProviderRuntimes,
     removeQueuedMessage,
     respond,
     respondUserInput,

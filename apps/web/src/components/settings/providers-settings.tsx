@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ProviderIcon, PROVIDERS, PaduIcon } from '@/components/padu-icon'
 import { Input } from '@/components/ui/input'
+import { ProviderAccounts } from './provider-accounts'
 import { useAgentProfiles, useDaemonSettings, useProviderProbes } from '@/hooks/use-daemon-data'
 import {
   authenticateAgy,
@@ -558,6 +559,12 @@ export function ProvidersSettings() {
                     settings={settings.data}
                     version={probe?.version ?? null}
                   />
+                  {(provider.id === 'claude' || provider.id === 'codex') && (
+                    <ProviderAccounts
+                      binaryOverride={settings.data.provider_binary_overrides?.[provider.id] ?? null}
+                      provider={provider.id}
+                    />
+                  )}
                 </div>
               )}
             </div>
