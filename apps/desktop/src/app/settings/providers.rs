@@ -662,6 +662,10 @@ impl Padu {
                     .text_color(theme.text_ghost)
                     .child(SharedString::from(caption)),
             )
+            .when(
+                super::accounts::provider_supports_accounts(kind),
+                |element| element.child(self.render_provider_accounts(kind, &theme, cx)),
+            )
     }
 
     /// Compact "user • plan" account line for the expanded provider row.
@@ -956,6 +960,13 @@ impl Padu {
             self.expanded_provider_settings = Some(provider);
             if provider == ProviderKind::Agy {
                 self.refresh_agy_auth_status(cx);
+            }
+            self.account_pending_removal = None;
+            if super::accounts::provider_supports_accounts(provider) {
+                self.run_account_operation(
+                    padu_client::accounts::ProviderAccountOperation::List,
+                    cx,
+                );
             }
             // Providers with an account-level plan fetcher refresh their
             // cached snapshot here; the expanded row reads only that cache

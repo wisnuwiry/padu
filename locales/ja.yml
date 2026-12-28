@@ -545,6 +545,19 @@ providers.agy_sign_out_confirm: Antigravity の Google OAuth セッションが�
 providers.agy_remove_title: Antigravity ACP サーバーを削除
 providers.agy_remove_confirm: ダウンロードした ACP サーバーと設定されたパスが削除されます。
 providers.account_plan: "%{user} • %{plan}"
+providers.accounts: アカウント
+providers.account_default: 既定のログイン
+providers.account_numbered: アカウント %{number}
+providers.account_add: アカウントを追加
+providers.account_use: 使用
+providers.account_active: 使用中
+providers.account_sign_in: ログイン
+providers.account_signing_in: ブラウザーを待っています…
+providers.account_signed_in: ログイン済み
+providers.account_signed_out: 未ログイン
+providers.account_copy_command: コマンドをコピー
+providers.account_confirm_remove: 削除を確認
+providers.account_failed: "アカウントを変更できませんでした: %{error}"
 
 computer_use.allow_apps: Padu にアプリの操作を許可
 computer_use.availability: コンピュータ操作は Codex、OpenCode、Grok、Pi で利用できます

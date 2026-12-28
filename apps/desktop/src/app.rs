@@ -1407,6 +1407,14 @@ pub struct Padu {
     /// The provider row expanded on the Providers page, if any. The binary
     /// override input below edits this provider's entry.
     expanded_provider_settings: Option<ProviderKind>,
+    /// Claude Code and Codex accounts as the daemon last reported them.
+    provider_accounts: Vec<padu_client::accounts::ProviderAccount>,
+    /// The account whose browser sign-in is running.
+    signing_in_account: Option<(ProviderKind, Option<Uuid>)>,
+    /// The account awaiting a second press on its remove button.
+    account_pending_removal: Option<Uuid>,
+    /// Tasks whose process still holds the previous account's credentials.
+    stale_account_runtimes: HashSet<Uuid>,
     provider_path_input: Entity<TextInput>,
     computer_permissions: ComputerPermissions,
     computer_permission_tx: Sender<Result<ComputerPermissions, String>>,
@@ -3864,6 +3872,10 @@ impl Padu {
                 agy_auth_url_events,
                 provider_detection_checked_at: None,
                 expanded_provider_settings: None,
+                provider_accounts: Vec::new(),
+                signing_in_account: None,
+                account_pending_removal: None,
+                stale_account_runtimes: HashSet::new(),
                 provider_path_input,
                 computer_permissions: ComputerPermissions::default(),
                 computer_permission_tx,

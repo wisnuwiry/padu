@@ -8,6 +8,7 @@ use bezel::ui::widgets::{Content, Scaffolding};
 actions!(padu_settings, [FocusSettingsSearch]);
 
 mod about;
+mod accounts;
 mod appearance;
 mod archive;
 pub(crate) mod browser;

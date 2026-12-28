@@ -1208,6 +1208,32 @@ providers.agy_remove_confirm:
   en: The downloaded ACP server and its configured path will be removed.
 providers.account_plan:
   en: "%{user} • %{plan}"
+providers.accounts:
+  en: Accounts
+providers.account_default:
+  en: Default login
+providers.account_numbered:
+  en: Account %{number}
+providers.account_add:
+  en: Add account
+providers.account_use:
+  en: Use
+providers.account_active:
+  en: Active
+providers.account_sign_in:
+  en: Sign in
+providers.account_signing_in:
+  en: Waiting for the browser…
+providers.account_signed_in:
+  en: Signed in
+providers.account_signed_out:
+  en: Not signed in
+providers.account_copy_command:
+  en: Copy command
+providers.account_confirm_remove:
+  en: Confirm remove
+providers.account_failed:
+  en: "Account change failed: %{error}"
 
 computer_use.allow_apps:
   en: Let Padu use apps

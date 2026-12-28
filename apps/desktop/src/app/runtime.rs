@@ -3285,6 +3285,17 @@ impl Padu {
             return;
         }
         let selected = self.state.selected_session == Some(session_id);
+        // This process predates an account switch; the prompt starts a new one.
+        if self.stale_account_runtimes.contains(&session_id)
+            && self
+                .state
+                .sessions
+                .iter()
+                .any(|session| session.id == session_id && !session.status.is_busy())
+        {
+            self.stale_account_runtimes.remove(&session_id);
+            self.reset_session_runtime(session_id);
+        }
         let Some(session) = self
             .state
             .sessions
