@@ -160,6 +160,10 @@ pub enum Command {
         binary_override: Option<String>,
         cli_version: Option<String>,
     },
+    ProviderAccounts {
+        operation: crate::accounts::ProviderAccountOperation,
+        binary_override: Option<String>,
+    },
     ProbeComputerPermissions {
         prompt: bool,
     },
@@ -604,6 +608,9 @@ pub enum ResponsePayload {
     },
     ComputerPermissions {
         permissions: ComputerPermissions,
+    },
+    ProviderAccounts {
+        accounts: Vec<crate::accounts::ProviderAccount>,
     },
     UsageHistory {
         history: UsageHistory,

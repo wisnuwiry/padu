@@ -27,6 +27,7 @@ macro_rules! tr {
     };
 }
 
+pub mod accounts;
 pub mod agent_profile;
 pub mod attachments;
 pub mod automation;

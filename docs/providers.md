@@ -147,6 +147,20 @@ The other explicit kills are narrow and deliberate: Amp's process when the user
 stops a turn, the short-lived servers that back a fork — OpenCode's and Grok's — and the
 OpenCode server itself, whose driver kills it explicitly on drop.
 
+## Multiple accounts
+
+Claude Code and Codex can run under more than one login
+([accounts.rs](../crates/padu-core/src/accounts.rs)). A managed account is a
+config directory under the daemon's `accounts/` folder, selected with
+`CLAUDE_CONFIG_DIR` or `CODEX_HOME` on every process the daemon spawns.
+
+- Credentials stay private to the account. They are never linked or copied.
+- Session history, skills, plugins, and custom commands are links into the
+  default directory (junctions on Windows), so a task resumes under any account.
+- Settings and instruction files are copied when the default one is newer.
+- Switching closes idle runtimes of that provider. A turn in progress finishes
+  under the old account.
+
 ## At a glance
 
 | | Codex CLI | Pi | Oh My Pi | Claude Code | Amp | Cursor CLI | Fx | OpenCode | Grok Build | Kimi Code | Antigravity |

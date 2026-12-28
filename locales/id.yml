@@ -536,6 +536,19 @@ providers.agy_sign_out_confirm: Sesi Google OAuth Antigravity Anda akan dikeluar
 providers.agy_remove_title: Hapus server Antigravity ACP
 providers.agy_remove_confirm: Server ACP yang diunduh dan jalur konfigurasinya akan dihapus.
 providers.account_plan: "%{user} • %{plan}"
+providers.accounts: Akun
+providers.account_default: Login bawaan
+providers.account_numbered: Akun %{number}
+providers.account_add: Tambah akun
+providers.account_use: Gunakan
+providers.account_active: Aktif
+providers.account_sign_in: Masuk
+providers.account_signing_in: Menunggu browser…
+providers.account_signed_in: Sudah masuk
+providers.account_signed_out: Belum masuk
+providers.account_copy_command: Salin perintah
+providers.account_confirm_remove: Konfirmasi hapus
+providers.account_failed: "Gagal mengubah akun: %{error}"
 computer_use.allow_apps: Izinkan Padu menggunakan aplikasi
 computer_use.availability: Penggunaan Komputer tersedia dengan Codex, OpenCode, Grok, dan Pi
 computer_use.macos_access: Akses macOS
