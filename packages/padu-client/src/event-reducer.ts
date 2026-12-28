@@ -94,12 +94,7 @@ export function reduceRuntimeEvent(
       const turn = activeTurn(session)
       if (turn) {
         turn.provider_turn_started = true
-        // A slash command goes out without the transcript, so it stays owed.
-        const ranCommand = session.messages.some((message) =>
-          message.turn_id === turn.id
-          && message.role === 'user'
-          && message.content.trimStart().startsWith('/'))
-        if (!ranCommand) session.handoff_pending = false
+        if (turnCarriesTranscript(session, turn.id)) session.handoff_pending = false
         session.status = 'working'
       } else if (
         session.provider === 'codex'
@@ -354,6 +349,15 @@ function appendReasoning(session: AgentSession, delta: string, clock: ReducerClo
   })
 }
 
+/** A slash command goes out bare and a turn the provider started on its own
+ * has no prompt, so neither took the transcript along. */
+function turnCarriesTranscript(session: AgentSession, turnId: string) {
+  return session.messages.some((message) =>
+    message.turn_id === turnId
+    && message.role === 'user'
+    && !message.content.trimStart().startsWith('/'))
+}
+
 function upsertActivity(
   session: AgentSession,
   incoming: ActivityItem,
@@ -361,7 +365,14 @@ function upsertActivity(
 ) {
   finishStreamingMessages(session)
   completeReasoning(session)
+  // A new agent may reuse an identifier the previous one handed out.
+  const foreign = new Set(
+    session.turns
+      .filter((turn) => !turn.provider_turn_started && turn.status !== 'running')
+      .map((turn) => turn.id),
+  )
   for (const block of [...session.transcript_blocks].reverse()) {
+    if (block.turn_id && foreign.has(block.turn_id)) continue
     const activities = ensureActivities(block)
     const matching = [...activities].reverse().find((activity) =>
       incoming.source_id

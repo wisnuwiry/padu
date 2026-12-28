@@ -1087,6 +1087,7 @@ session.forked_from_response: Mencabangkan tugas dari respons ini
 session.message_not_editable: Pesan tersebut tidak dapat diedit saat ini
 session.edited_message_empty: Pesan yang diedit tidak boleh kosong
 session.message_unavailable: Pesan tersebut tidak lagi tersedia
+session.switched_elsewhere: Task ini sudah pindah ke agent lain. Kirim ulang pesan Anda.
 session.select_before_rewind: Pilih tugas sebelum memutar kembali percakapannya
 session.stop_before_rewind: Hentikan putaran saat ini sebelum memutar kembali percakapan
 session.provider_cannot_rewind: "%{provider} belum dapat memutar kembali percakapan bawaannya dengan aman"

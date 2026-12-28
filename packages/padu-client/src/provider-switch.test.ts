@@ -30,3 +30,32 @@ describe("provider switch", () => {
     expect(handoffPrompt(session, "next")).toBe("next");
   });
 });
+
+describe("turn start after a switch", () => {
+  const start = async (content: string | null) => {
+    const { reduceRuntimeEvent } = await import("./event-reducer");
+    const switched = switchProvider(session, "claude");
+    const messages = content === null
+      ? switched.messages
+      : [...switched.messages, { id: "m3", role: "user", content, turn_id: "t2" }];
+    const running = {
+      ...switched,
+      messages,
+      turns: [...switched.turns, { id: "t2", status: "running", provider_turn_started: false }],
+    } as unknown as AgentSession;
+    const event = {
+      sessionId: "s",
+      runtimeId: "r",
+      epoch: "e",
+      sequence: 1,
+      event: { kind: "turnStarted", payload: null },
+    };
+    return reduceRuntimeEvent(running, event as never).session.handoff_pending;
+  };
+
+  test("clears the debt only once a prompt could carry it", async () => {
+    expect(await start("next")).toBe(false);
+    expect(await start("/help")).toBe(true);
+    expect(await start(null)).toBe(true);
+  });
+});

@@ -2355,6 +2355,8 @@ session.edited_message_empty:
   en: The edited message cannot be empty
 session.message_unavailable:
   en: That message is no longer available
+session.switched_elsewhere:
+  en: This task was switched to another agent. Send your message again.
 session.select_before_rewind:
   en: Select the task before rewinding its conversation
 session.stop_before_rewind:

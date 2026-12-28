@@ -1088,6 +1088,7 @@ session.forked_from_response: 已从该回复派生新任务
 session.message_not_editable: 目前无法编辑该消息
 session.edited_message_empty: 编辑后的消息不能为空
 session.message_unavailable: 该消息已不可用
+session.switched_elsewhere: 此任务已切换到其他代理。请重新发送消息。
 session.select_before_rewind: 请先选择该任务，再回退对话
 session.stop_before_rewind: 请先停止当前这一轮，再回退对话
 session.provider_cannot_rewind: "%{provider} 目前还无法安全回退原生会话"

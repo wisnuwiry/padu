@@ -198,8 +198,7 @@ export function Composer({
     respond,
     respondUserInput,
     saveSession,
-    attachSession,
-    closeSession,
+    switchSessionProvider,
     removeQueuedMessage,
     permissions,
     userInputs,
@@ -655,11 +654,10 @@ export function Composer({
     }
   }
 
-  /** A different provider is a different process: release the live runtime,
-   * which may belong to another client, before the change is saved. */
-  async function releaseRuntime() {
-    await attachSession(session)
-    await closeSession(session.id)
+  /** The daemon switches its own copy of a task, which may hold turns this tab
+   * has not seen. Only a task it has not stored yet is saved from here. */
+  async function commitSwitch(next: AgentSession) {
+    if (!(await switchSessionProvider(next))) await saveSession(next)
   }
 
   function savePatch(patch: Partial<AgentSession>) {
@@ -675,7 +673,7 @@ export function Composer({
       writeComposerPreferences(storage, config.address, preferences)
     }
     if (draft) onDraftChange?.(next)
-    else void (switched ? releaseRuntime().then(() => saveSession(next)) : saveSession(next)).catch((error) => toast.error(errorMessage(error)))
+    else void (switched ? commitSwitch(next) : saveSession(next)).catch((error) => toast.error(errorMessage(error)))
   }
 
   function acceptAutocomplete(index = autocompleteHighlight) {
