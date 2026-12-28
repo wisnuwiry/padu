@@ -94,7 +94,12 @@ export function reduceRuntimeEvent(
       const turn = activeTurn(session)
       if (turn) {
         turn.provider_turn_started = true
-        session.handoff_pending = false
+        // A slash command goes out without the transcript, so it stays owed.
+        const ranCommand = session.messages.some((message) =>
+          message.turn_id === turn.id
+          && message.role === 'user'
+          && message.content.trimStart().startsWith('/'))
+        if (!ranCommand) session.handoff_pending = false
         session.status = 'working'
       } else if (
         session.provider === 'codex'

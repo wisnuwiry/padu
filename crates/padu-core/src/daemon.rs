@@ -1492,6 +1492,15 @@ fn session_projection_precedes(
 ) -> bool {
     let existing_cursor = existing.runtime_event_cursor;
     let incoming_cursor = incoming.runtime_event_cursor;
+    // A provider switch clears the event cursor and is only offered while idle.
+    // Its save can arrive before the old runtime has finished closing, so the
+    // cursor comparison below must not mistake it for a stale projection.
+    if existing.provider != incoming.provider
+        && !existing.status.is_busy()
+        && incoming.updated_at >= existing.updated_at
+    {
+        return false;
+    }
     if let Some(active_runtime_id) = active_runtime_id {
         let existing_is_active =
             existing_cursor.is_some_and(|cursor| cursor.runtime_id == active_runtime_id);
@@ -2778,6 +2787,26 @@ mod tests {
         assert_eq!(existing.title, "Renamed elsewhere");
         assert_eq!(existing.messages.len(), 1);
         assert_eq!(existing.runtime_event_cursor.unwrap().sequence, 10);
+    }
+
+    #[test]
+    fn provider_switch_saved_before_the_old_runtime_closes_is_not_stale() {
+        let runtime_id = Uuid::new_v4();
+        let mut existing = AgentSession::new(Uuid::new_v4(), ProviderKind::Codex);
+        existing.runtime_event_cursor = Some(crate::model::RuntimeEventCursor {
+            runtime_id,
+            epoch: Uuid::new_v4(),
+            sequence: 10,
+        });
+
+        let mut switched = existing.clone();
+        switched.switch_provider(ProviderKind::Claude);
+
+        assert!(!session_projection_precedes(
+            &existing,
+            &switched,
+            Some(runtime_id)
+        ));
     }
 
     #[test]

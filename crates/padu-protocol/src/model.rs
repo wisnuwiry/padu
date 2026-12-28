@@ -1338,6 +1338,7 @@ impl AgentSession {
             turn.provider_resume_at = None;
         }
         self.handoff_pending = !self.messages.is_empty();
+        self.updated_at = unix_time();
     }
 
     /// The prompt to send to the agent: unchanged, or followed by the earlier
@@ -1611,7 +1612,16 @@ impl AgentSession {
             .filter(|turn| turn.status == TurnStatus::Running)
         {
             turn.provider_turn_started = true;
-            self.handoff_pending = false;
+            // A slash command goes out without the transcript, so it stays owed.
+            let turn_id = Some(turn.id);
+            let ran_command = self.messages.iter().any(|message| {
+                message.turn_id == turn_id
+                    && message.role == MessageRole::User
+                    && message.content.trim_start().starts_with('/')
+            });
+            if !ran_command {
+                self.handoff_pending = false;
+            }
         }
     }
 
@@ -4838,6 +4848,13 @@ mod tests {
 
         session.mark_active_turn_provider_started();
         assert_eq!(session.handoff_prompt("third"), "third");
+
+        // A slash command cannot carry the transcript, so it is still owed.
+        session.finish_active_turn(TurnStatus::Completed);
+        session.switch_provider(ProviderKind::Codex);
+        session.begin_turn("/help");
+        session.mark_active_turn_provider_started();
+        assert!(session.handoff_pending);
 
         // Rewinding past every turn the new agent saw leaves it blank again.
         session.finish_active_turn(TurnStatus::Completed);
