@@ -1612,14 +1612,8 @@ impl AgentSession {
             .filter(|turn| turn.status == TurnStatus::Running)
         {
             turn.provider_turn_started = true;
-            // A slash command goes out without the transcript, so it stays owed.
-            let turn_id = Some(turn.id);
-            let ran_command = self.messages.iter().any(|message| {
-                message.turn_id == turn_id
-                    && message.role == MessageRole::User
-                    && message.content.trim_start().starts_with('/')
-            });
-            if !ran_command {
+            let turn_id = turn.id;
+            if self.turn_carries_transcript(turn_id) {
                 self.handoff_pending = false;
             }
         }
@@ -1633,6 +1627,27 @@ impl AgentSession {
         {
             turn.provider_resume_at = Some(message_id);
         }
+    }
+
+    /// Whether this turn's prompt could take the transcript along: a slash
+    /// command goes out bare, and a turn the provider started on its own has no
+    /// prompt at all.
+    fn turn_carries_transcript(&self, turn_id: Uuid) -> bool {
+        self.messages.iter().any(|message| {
+            message.turn_id == Some(turn_id)
+                && message.role == MessageRole::User
+                && !message.content.trim_start().starts_with('/')
+        })
+    }
+
+    /// Finished turns the current agent's native session never ran, so none of
+    /// their identifiers belong to that agent.
+    pub fn turns_outside_native_session(&self) -> std::collections::HashSet<Uuid> {
+        self.turns
+            .iter()
+            .filter(|turn| !turn.provider_turn_started && turn.status != TurnStatus::Running)
+            .map(|turn| turn.id)
+            .collect()
     }
 
     pub fn provider_turns_after(&self, turn_count: usize) -> usize {
@@ -1716,7 +1731,11 @@ impl AgentSession {
                 .turn_id
                 .is_none_or(|turn_id| retained.contains(&turn_id))
         });
-        if !self.turns.is_empty() && !self.turns.iter().any(|turn| turn.provider_turn_started) {
+        let delivered = self
+            .turns
+            .iter()
+            .any(|turn| turn.provider_turn_started && self.turn_carries_transcript(turn.id));
+        if !self.turns.is_empty() && !delivered {
             self.handoff_pending = true;
         }
         let message_count = self.messages.len();
@@ -4853,6 +4872,20 @@ mod tests {
         session.finish_active_turn(TurnStatus::Completed);
         session.switch_provider(ProviderKind::Codex);
         session.begin_turn("/help");
+        session.mark_active_turn_provider_started();
+        assert!(session.handoff_pending);
+        // Keeping only a turn that went out bare still owes the transcript.
+        let mut rewound = session.clone();
+        rewound.handoff_pending = false;
+        rewound.truncate_after_turn(rewound.turns.len());
+        assert!(rewound.handoff_pending);
+        // A turn the provider starts by itself has no prompt to carry it.
+        session.finish_active_turn(TurnStatus::Completed);
+        session.begin_turn("goal");
+        let pursuit = session.active_turn_id();
+        session
+            .messages
+            .retain(|message| message.turn_id != pursuit);
         session.mark_active_turn_provider_started();
         assert!(session.handoff_pending);
 

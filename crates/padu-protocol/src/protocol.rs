@@ -24,9 +24,10 @@ use crate::usage::PlanUsage;
 use crate::usage_history::{UsageHistory, UsageWindow};
 use crate::workspace::{WorkspaceOperation, WorkspaceResult};
 
-/// Wire protocol version. Bumped to 10 for daemon-owned sidebar sort/grouping
-/// engine (`GetSidebarGroups` command and `SidebarGroups` payload).
-pub const PROTOCOL_VERSION: u32 = 10;
+/// Wire protocol version. Bumped to 11 for daemon-owned provider switching
+/// (`SwitchSessionProvider` and the `handoff_pending` session field), which an
+/// older daemon would silently drop.
+pub const PROTOCOL_VERSION: u32 = 11;
 pub const MAX_WIRE_MESSAGE_BYTES: usize = 48 * 1024 * 1024;
 pub const DAEMON_TOKEN_ENV: &str = "PADU_DAEMON_TOKEN";
 pub const DAEMON_ADDRESS_ENV: &str = "PADU_DAEMON_ADDRESS";
@@ -326,6 +327,15 @@ pub enum Command {
     /// Restore a task and its provider conversation to immediately before a
     /// prior user message. The client can then submit the edited replacement
     /// as an ordinary new turn.
+    /// Move a task to another agent. The daemon applies it to its own copy of
+    /// the conversation, so no client's older transcript can replace it.
+    SwitchSessionProvider {
+        provider: ProviderKind,
+        model: Option<String>,
+        reasoning_effort: Option<String>,
+        service_tier: Option<String>,
+        context_window: Option<String>,
+    },
     RewindSessionToMessage {
         turn_count: usize,
     },
